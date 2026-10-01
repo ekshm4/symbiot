@@ -14,5 +14,3 @@
 90-operations/reports
 90-operations/feedback
 90-operations/runs
-# Master plan, Pass A:
-00-foundation/BUILD-PLAN.md

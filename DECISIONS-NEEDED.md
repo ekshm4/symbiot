@@ -2,7 +2,7 @@
 
 A section cannot be handed to a build agent while it relies on a Proposed decision (`00-foundation/definition-of-ready.md`). Accept, amend or reject each one below in `00-foundation/decisions-log.md`.
 
-**39 Proposed decisions.** New ones from the rebuild are marked.
+**43 Proposed decisions.** New ones from the rebuild are marked.
 
 | Decision | Title | Blocks (sections and specs that rely on it) |
 |---|---|---|
@@ -45,6 +45,10 @@ A section cannot be handed to a build agent while it relies on a Proposed decisi
 | D-060 | No specials | — |
 | D-061 | Scope is frozen only after the prototype is tested | — |
 | D-062 | v1 primary persona | — |
+| D-063 | Build by increments, frontend → backend → agent inside each | — |
+| D-064 | Phased scope | — |
+| D-065 | Spec library and increments | — |
+| D-066 | One prompts folder | — |
 
 ## Settled in the rebuild
 
@@ -61,3 +65,5 @@ A section cannot be handed to a build agent while it relies on a Proposed decisi
 2. The App shape: D-021, D-022, D-025, D-026, D-041, D-043.
 3. Network and privacy: D-028 (TLS interception) before the Deep Inspection Console; D-045 (route probing) after a privacy review.
 4. Scope additions from the rebuild: D-046 (compliance), D-047 (cloud sources), D-050 (local saved commands), D-051 (tool coverage rule).
+
+**Accept first:** the planning decisions from Wave 1 and Pass A shape everything else. They are D-059 (principle order), D-061 (scope frozen after testing), D-062 (persona), D-063 (increments; frontend → backend → agent), D-064 (phased scope; amends D-014), D-065 (spec library + increments) and D-066 (prompts folder).

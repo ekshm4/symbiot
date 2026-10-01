@@ -11,7 +11,7 @@ How Symbiot reaches people and earns their trust.
 | `../SECURITY.md` (repo root) | how to report a vulnerability |
 
 The trust documents come first because charter users test them in
-prototype round 2 (`70-discovery/VALIDATION-PLAN.md`, H5).
+prototype round 2 (`10-discovery/VALIDATION-PLAN.md`, H5).
 
 ## Written after the validation gate (Wave 2, D-061)
 

@@ -1,5 +1,9 @@
 # T7 — Launch and outreach drafts
 
+**Serves:** Ops Agent T7 · outreach and launch drafts
+**Inputs:** personas, demo script, channel rules
+**Outputs:** drafts only
+**Gate:** Ek posts or sends
 **Trigger:** on demand: Ek names the channel and the goal
 
 ## Always
@@ -19,7 +23,7 @@
 Draft messages and posts in Ek's voice, for Ek to edit and send.
 
 ## Steps
-1. Read `70-discovery/PERSONAS.md`, the current `DEMO-BUILD.md` §3 script, and the
+1. Read `10-discovery/PERSONAS.md`, the current `DEMO-BUILD.md` §3 script, and the
    honesty rules in `DEMO-BUILD.md` §4.
 2. Read the target channel's rules (self-promotion limits, required tags, posting days).
    If you can't find them, say so in the draft header.

@@ -58,9 +58,10 @@ founder's story. Update the fixture's home point; nothing else changes.
 
 ### 2.3 How to build it
 
-1. Open Claude Design (or an HTML artifact) with `DESIGN-BRIEF.md` Tiers 0,
-   1, 2 and 4, plus the screens above from Tiers 3 and 8. Paste the fixture
-   values as static data.
+1. Paste `prompts/design/claude-design-L0.md` into Claude Design (or use
+   it for an HTML artifact). It already has the tokens, the fixture values
+   and the 8 screens. The full `DESIGN-BRIEF.md` stays the reference for
+   later increments.
 2. Wire clicks between screens for T1–T8 only.
 3. Add a small "Prototype · demo data" label in the corner. It's always
    visible (honesty rule §4).
@@ -112,6 +113,9 @@ H3 passes (`VALIDATION-PLAN.md`).
 
 ## 5. L1: the fixture-driven App
 
+- **When:** L1 is what step 1 (frontend) and step 2 (backend) of each
+  increment produce: the real App on `mock-agent` (D-063,
+  `20-increments/`).
 - **Repo:** the App is Tauri v2 (D-003). The existing `symbiot-1.0` repo is
   Electron, so L1 starts as a **fresh Tauri repo**. Only UI pieces that fit
   the specs are ported from `symbiot-1.0`.

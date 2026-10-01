@@ -10,7 +10,7 @@ tools.
 
 ## New folders
 
-- **`70-discovery/`**
+- **`10-discovery/`**
   - `OPPORTUNITY-ASSESSMENT.md`
   - `PERSONAS.md`
   - `CHARTER-USERS.md`
@@ -25,7 +25,7 @@ tools.
   - a README listing the Wave 2 documents and what each one waits for
 - **`90-operations/`**
   - `OPS-AGENT.md`
-  - `prompts/T1–T10`
+  - ten task prompts, T1 to T10 (moved to the root `prompts/ops/` folder in Pass A)
 - **`tools/docs/check_docs.py`**
   - one script that checks paths, behaviors vs tests, decision IDs, section
     lists and fixture names
@@ -48,7 +48,7 @@ tools.
 
 | Practice (chapter) | Where |
 |--------------------|-------|
-| Opportunity assessment (11) | `70-discovery/OPPORTUNITY-ASSESSMENT.md` |
+| Opportunity assessment (11) | `10-discovery/OPPORTUNITY-ASSESSMENT.md` |
 | Discovery before execution (12, 28) | D-061, `VALIDATION-PLAN.md` |
 | Ranked product principles (13) | `principles.md`, D-059 |
 | Charter user program (15) | `CHARTER-USERS.md` |

@@ -447,3 +447,162 @@ All 170 Agent tools, with the App specs that call them. Before the rebuild, 90 o
 | `vuln_check.list_findings` | read | `03-agent/06-assessment-modules/vuln-check` | `01-frontend/08-feature-views`, `01-frontend/08-feature-views/modules-ui` |
 | `vuln_check.status` | read | `03-agent/06-assessment-modules/vuln-check` | `01-frontend/08-feature-views`, `01-frontend/08-feature-views/modules-ui` |
 | `vuln_check.summary` | read | `03-agent/06-assessment-modules/vuln-check` | `01-frontend/08-feature-views`, `01-frontend/08-feature-views/modules-ui` |
+
+## 6. Build status by increment (D-063 to D-065)
+
+Where every spec's behaviors are built: `inc-0`, `inc-1` and `inc-2` make up v1; `queue #n` is a group in `20-increments/RETURN-QUEUE.md`. Behavior numbers are in brackets when a spec is split. Source of truth: `20-increments/`.
+
+| Spec | Behaviors | Built in |
+|---|--:|---|
+| `01-frontend/01-ui-shell/agent-health-strip` | 7 | queue #2 |
+| `01-frontend/01-ui-shell/command-palette` | 7 | queue #4 |
+| `01-frontend/01-ui-shell/design-system-components` | 6 | inc-0 [2–4, 6] · inc-1 [1, 5] |
+| `01-frontend/01-ui-shell/navigation-and-tabs` | 6 | inc-0 [1, 6] · inc-1 [2, 4–5] · queue #13 [3] |
+| `01-frontend/01-ui-shell/status-bar` | 8 | inc-0 [1–2, 7] · inc-1 [3, 5–6] · queue #1 [4] · queue #8 [8] |
+| `01-frontend/01-ui-shell/ui-state-architecture` | 5 | inc-0 |
+| `01-frontend/01-ui-shell/window-and-titlebar` | 6 | inc-0 [1–4, 6] · inc-1 [5] |
+| `01-frontend/02-connections-ui/connection-health` | 5 | inc-2 |
+| `01-frontend/02-connections-ui/paired-devices-ui` | 6 | inc-2 |
+| `01-frontend/02-connections-ui/project-switcher` | 5 | inc-2 |
+| `01-frontend/03-user-layer/alert-cards` | 7 | inc-1 [1–2, 4, 6–7] · inc-2 [3, 5] |
+| `01-frontend/03-user-layer/details-view` | 6 | inc-1 |
+| `01-frontend/03-user-layer/event-stream-view` | 6 | inc-0 [1–2, 4–5] · inc-1 [3, 6] |
+| `01-frontend/03-user-layer/onboarding` | 6 | inc-1 [1–3, 5–6] · queue #3 [4] |
+| `01-frontend/03-user-layer/plain-summaries` | 5 | inc-1 |
+| `01-frontend/03-user-layer/risk-levels` | 4 | inc-1 |
+| `01-frontend/04-action-confirm-ui/audit-viewer` | 5 | inc-2 |
+| `01-frontend/04-action-confirm-ui/confirm-dialogs` | 6 | inc-2 |
+| `01-frontend/04-action-confirm-ui/plan-view` | 8 | inc-2 |
+| `01-frontend/05-ai-ui/ai-activity-view` | 3 | queue #4 |
+| `01-frontend/05-ai-ui/model-settings-ui` | 4 | inc-1 |
+| `01-frontend/06-terminal-and-coding-ui/diff-and-checkpoints` | 5 | queue #4 |
+| `01-frontend/06-terminal-and-coding-ui/natural-language-routing` | 5 | queue #4 |
+| `01-frontend/06-terminal-and-coding-ui/saved-commands-and-notebooks` | 7 | queue #4 |
+| `01-frontend/06-terminal-and-coding-ui/terminal-blocks` | 7 | queue #4 |
+| `01-frontend/07-canvas-builder/component-palette` | 4 | queue #13 |
+| `01-frontend/07-canvas-builder/drafted-commands` | 4 | queue #13 |
+| `01-frontend/07-canvas-builder/node-detail-modal` | 4 | queue #13 |
+| `01-frontend/07-canvas-builder/node-graph` | 6 | queue #13 |
+| `01-frontend/07-canvas-builder/node-linking` | 4 | queue #13 |
+| `01-frontend/08-feature-views/compliance-view` | 6 | queue #7 |
+| `01-frontend/08-feature-views/deep-inspection-consent` | 6 | queue #8 |
+| `01-frontend/08-feature-views/doh-settings-ui` | 6 | queue #8 |
+| `01-frontend/08-feature-views/media-controls-ui` | 6 | queue #14 |
+| `01-frontend/08-feature-views/ml-labeling-ui` | 9 | queue #12 |
+| `01-frontend/08-feature-views/modules-ui` | 7 | queue #7 |
+| `01-frontend/08-feature-views/privacy-policies-ui` | 7 | queue #8 |
+| `01-frontend/08-feature-views/rules-ui` | 6 | queue #7 |
+| `01-frontend/08-feature-views/traffic-inspector-ui` | 5 | queue #8 |
+| `01-frontend/08-feature-views/watched-apps-ui` | 7 | queue #8 |
+| `01-frontend/09-visual-views/core` | 4 | queue #13 |
+| `01-frontend/09-visual-views/globe` | 10 | inc-1 |
+| `01-frontend/09-visual-views/globe-panels` | 7 | inc-1 [1–4] · inc-2 [5] · queue #9 [6–7] |
+| `01-frontend/09-visual-views/river` | 5 | queue #13 |
+| `01-frontend/09-visual-views/services-tree` | 7 | inc-1 [1, 5–6] · queue #2 [2–3, 7] · queue #12 [4] |
+| `01-frontend/10-module-detail-views/blocks-and-quarantine-vault` | 6 | queue #2 |
+| `01-frontend/10-module-detail-views/containers-view` | 5 | queue #6 |
+| `01-frontend/10-module-detail-views/cron-history-view` | 5 | queue #3 |
+| `01-frontend/10-module-detail-views/dns-watch-view` | 5 | queue #5 |
+| `01-frontend/10-module-detail-views/file-changes-view` | 5 | queue #2 |
+| `01-frontend/10-module-detail-views/kernel-watch-view` | 5 | queue #2 |
+| `01-frontend/10-module-detail-views/log-sources-view` | 5 | queue #1 |
+| `01-frontend/10-module-detail-views/system-inventory-view` | 5 | queue #7 |
+| `01-frontend/10-module-detail-views/threat-intel-lists` | 6 | queue #5 |
+| `01-frontend/10-module-detail-views/threat-scan-results` | 6 | queue #2 |
+| `01-frontend/11-settings/cloud-integrations-settings` | 5 | queue #11 |
+| `01-frontend/11-settings/execution-profiles-ui` | 5 | queue #7 |
+| `01-frontend/11-settings/route-probing-settings` | 5 | queue #9 |
+| `01-frontend/11-settings/storage-and-retention` | 5 | queue #7 |
+| `02-backend/01-agent-connections/agent-client` | 7 | inc-0 [1–2, 4–5] · inc-1 [6–7] · inc-2 [3] |
+| `02-backend/01-agent-connections/agent-discovery-and-pairing` | 6 | inc-2 |
+| `02-backend/02-ai-engine/ai-runtime` | 7 | inc-1 |
+| `02-backend/02-ai-engine/copilot` | 6 | queue #4 |
+| `02-backend/02-ai-engine/explain-this` | 4 | inc-1 |
+| `02-backend/02-ai-engine/llm-providers` | 5 | inc-1 |
+| `02-backend/02-ai-engine/model-router` | 4 | inc-1 |
+| `02-backend/02-ai-engine/multi-model` | 4 | queue #4 |
+| `02-backend/02-ai-engine/operator` | 6 | queue #4 |
+| `02-backend/02-ai-engine/privacy-guard` | 5 | inc-1 |
+| `02-backend/02-ai-engine/prompt-injection-defense` | 4 | inc-1 |
+| `02-backend/03-coding-runtime/coding-tools` | 6 | queue #4 |
+| `02-backend/03-coding-runtime/git-integration` | 5 | queue #4 |
+| `02-backend/03-coding-runtime/sandbox` | 5 | queue #4 |
+| `02-backend/03-coding-runtime/workspace` | 5 | queue #4 |
+| `02-backend/04-local-app-data/saved-commands-store` | 6 | queue #4 |
+| `02-backend/04-local-app-data/ui-cache-and-checkpoints` | 6 | queue #4 |
+| `03-agent/01-runtime/config-system` | 7 | inc-0 [1, 3] · inc-1 [2, 4–7] |
+| `03-agent/01-runtime/encrypted-storage` | 8 | inc-0 [1–4, 8] · inc-1 [5–7] |
+| `03-agent/01-runtime/health-and-metrics` | 5 | inc-0 [1] · inc-1 [2–5] |
+| `03-agent/01-runtime/module-loader` | 9 | inc-2 |
+| `03-agent/01-runtime/process-and-privileges` | 8 | inc-0 [1–2, 4–5, 7–8] · inc-1 [3, 6] |
+| `03-agent/01-runtime/self-protection` | 6 | queue #2 |
+| `03-agent/02-capture-core/device-events` | 6 | queue #10 |
+| `03-agent/02-capture-core/ebpf-dns` | 5 | inc-1 |
+| `03-agent/02-capture-core/ebpf-file` | 6 | queue #2 |
+| `03-agent/02-capture-core/ebpf-network` | 7 | inc-1 |
+| `03-agent/02-capture-core/ebpf-process` | 8 | inc-0 [1–5, 8] · inc-1 [6–7] |
+| `03-agent/02-capture-core/ebpf-syscall` | 5 | queue #2 |
+| `03-agent/02-capture-core/performance-budget` | 6 | inc-1 |
+| `03-agent/02-capture-core/redaction` | 7 | inc-0 [2–4, 6–7] · inc-1 [1, 5] |
+| `03-agent/03-event-pipeline/enrichment` | 7 | inc-1 |
+| `03-agent/03-event-pipeline/event-queue` | 6 | inc-0 [1–4] · inc-1 [5–6] |
+| `03-agent/03-event-pipeline/hop-path-routes` | 7 | queue #9 |
+| `03-agent/03-event-pipeline/known-destinations-cache` | 10 | inc-1 |
+| `03-agent/03-event-pipeline/mitre-tagging` | 4 | queue #2 |
+| `03-agent/03-event-pipeline/normalization` | 7 | inc-0 [1–3, 6–7] · inc-1 [4–5] |
+| `03-agent/03-event-pipeline/process-network-rollup` | 7 | inc-1 |
+| `03-agent/03-event-pipeline/rules-engine` | 10 | inc-1 [1–5, 7, 9–10] · queue #12 [6, 8] |
+| `03-agent/04-action-executor/audit-log` | 6 | inc-2 |
+| `03-agent/04-action-executor/destructive-actions` | 5 | inc-2 |
+| `03-agent/04-action-executor/dry-run` | 4 | inc-2 |
+| `03-agent/04-action-executor/execution-profiles` | 6 | inc-2 |
+| `03-agent/04-action-executor/plan-confirm-execute` | 10 | inc-2 |
+| `03-agent/05-detection-modules/dns-watch` | 7 | queue #5 |
+| `03-agent/05-detection-modules/file-watch` | 9 | queue #2 |
+| `03-agent/05-detection-modules/kernel-watch` | 9 | queue #2 |
+| `03-agent/05-detection-modules/threat-intel` | 7 | queue #5 |
+| `03-agent/05-detection-modules/threat-scan` | 7 | queue #2 |
+| `03-agent/06-assessment-modules/compliance-mapping` | 6 | queue #7 |
+| `03-agent/06-assessment-modules/config-check` | 7 | queue #7 |
+| `03-agent/06-assessment-modules/dependency-scan` | 6 | queue #3 |
+| `03-agent/06-assessment-modules/secret-scan` | 8 | queue #3 |
+| `03-agent/06-assessment-modules/system-map` | 6 | queue #7 |
+| `03-agent/06-assessment-modules/vuln-check` | 7 | queue #7 |
+| `03-agent/07-collection-modules/cloud-integrations` | 7 | queue #11 |
+| `03-agent/07-collection-modules/container-watch` | 7 | queue #6 |
+| `03-agent/07-collection-modules/cron-watch` | 5 | queue #3 |
+| `03-agent/07-collection-modules/health-probes` | 4 | queue #6 |
+| `03-agent/07-collection-modules/log-stream` | 7 | queue #1 |
+| `03-agent/08-response-modules/kill-switch` | 8 | queue #1 |
+| `03-agent/08-response-modules/quarantine` | 7 | queue #2 |
+| `03-agent/08-response-modules/response` | 8 | inc-2 |
+| `03-agent/08-response-modules/usb-guard` | 7 | queue #10 |
+| `03-agent/09-traffic-and-privacy/doh-enforcement` | 5 | queue #8 |
+| `03-agent/09-traffic-and-privacy/header-policies` | 7 | queue #8 |
+| `03-agent/09-traffic-and-privacy/local-proxy` | 6 | queue #8 |
+| `03-agent/09-traffic-and-privacy/tls-interception` | 7 | queue #8 |
+| `03-agent/09-traffic-and-privacy/traffic-inspection` | 5 | queue #8 |
+| `03-agent/10-media-pipeline/audio-routing` | 5 | queue #14 |
+| `03-agent/10-media-pipeline/device-access-log` | 4 | queue #14 |
+| `03-agent/10-media-pipeline/video-effects` | 6 | queue #14 |
+| `03-agent/10-media-pipeline/virtual-camera` | 6 | queue #14 |
+| `03-agent/11-ml-engine/anomaly-scoring` | 5 | queue #12 |
+| `03-agent/11-ml-engine/dataset-gate-and-export` | 5 | queue #12 |
+| `03-agent/11-ml-engine/label-store` | 6 | queue #12 |
+| `03-agent/11-ml-engine/model-training` | 6 | queue #12 |
+| `03-agent/11-ml-engine/model-versions` | 5 | queue #12 |
+| `03-agent/12-tool-api/event-subscriptions` | 6 | inc-0 [1–3, 6] · inc-1 [4–5] |
+| `03-agent/12-tool-api/local-socket-server` | 7 | inc-0 [1–5, 7] · inc-1 [6] |
+| `03-agent/12-tool-api/mcp-bridge` | 5 | queue #4 |
+| `03-agent/12-tool-api/pairing-and-auth` | 6 | inc-2 |
+| `03-agent/12-tool-api/remote-server` | 8 | inc-2 |
+| `03-agent/12-tool-api/tool-registry` | 5 | inc-0 [1–3, 5] · inc-1 [4] |
+| `03-agent/13-cli-and-packaging/cli-output-design` | 8 | inc-1 |
+| `03-agent/13-cli-and-packaging/commands` | 9 | inc-0 [1–2, 8–9] · inc-1 [3] · inc-2 [6] · queue #1 [7] · queue #3 [4] · queue #6 [5] |
+| `03-agent/13-cli-and-packaging/headless-confirmations` | 5 | inc-2 |
+| `03-agent/13-cli-and-packaging/install-and-service` | 5 | inc-0 [1–3, 5] · inc-1 [4] |
+| `99-integration/agent-app-wiring` | 6 | inc-1 |
+| `99-integration/end-to-end-tests` | 9 | inc-1 [2–3, 6] · inc-2 [4, 7, 9] · queue #1 [5] · queue #8 [8] · queue #12 [1] |
+| `99-integration/multi-agent-tests` | 6 | inc-2 [1–5] · queue #4 [6] |
+| `99-integration/packaging` | 6 | inc-1 |
+| `99-integration/release-checklist` | 6 | inc-1 |

@@ -1,4 +1,4 @@
-# 70-discovery
+# 10-discovery
 
 **Find out whether Symbiot is worth building, and what the smallest
 version is, before building it.**

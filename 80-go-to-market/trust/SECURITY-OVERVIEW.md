@@ -102,6 +102,6 @@ We'd rather say this plainly than have you find out later:
 |------|-------|
 | Vulnerability reporting policy | `SECURITY.md` (repo root) |
 | Signed packages and a documented update and rollback process | `RELEASE-AND-UPDATE.md` (Wave 2) |
-| Feasibility check of the self-protection limits | spike S12, `70-discovery/FEASIBILITY-SPIKES.md` |
+| Feasibility check of the self-protection limits | spike S12, `10-discovery/FEASIBILITY-SPIKES.md` |
 | An independent security review (**NEEDS EK:** budget and timing) | before the public 1.0 |
 | A software bill of materials for each release | `99-integration/release-checklist` (Wave 2) |

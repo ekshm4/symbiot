@@ -67,6 +67,9 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
 - **Decision:** Every change has `product.md` + `tech.md`. Sections depend
   only on `00-foundation` contracts. Docs are produced in batches:
   1 `00-foundation` → 2 `agent/` → 3 `app/` → 4 `99-integration`.
+- **Amendment proposed:** D-063 replaces the batch build order with
+  increments (frontend → backend → agent inside each). The doc rules above
+  stay.
 
 ### D-009 — Module names
 - **Status:** Accepted · 2026-09-19
@@ -110,6 +113,9 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
   canvas builder, media pipeline, labeling + training, traffic inspection,
   privacy header policies, globe, services tree, river, core, terminal
   blocks, agent plan panel, project switcher.
+- **Amendment proposed:** D-064. These all stay in the product, delivered
+  in phases. v1 is increments 0 and 1; the rest waits in
+  `20-increments/RETURN-QUEUE.md`.
 
 ---
 
@@ -124,7 +130,8 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
 - **Why:** the owner asked for this order; splitting screens from Rust code
   gives each build agent a smaller, single-language brief.
 - **Consequences:** reading order is not build order — contracts and mocks
-  still come first and sections still build in parallel. Code paths each
+  still come first and sections still build in parallel. (D-063, Proposed,
+  makes frontend → backend → agent the build order inside each increment.) Code paths each
   section owns are unchanged.
 
 ## Proposed (need owner approval)
@@ -391,7 +398,7 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
 - **Why:** the landing page, video, interviews and live calls must show the
   same honest thing. A prototype must never quietly turn into the product
   (Cagan, ch. 21).
-- **Consequences:** `70-discovery/DEMO-BUILD.md`. A spec,
+- **Consequences:** `10-discovery/DEMO-BUILD.md`. A spec,
   `99-integration/demo-mode`, comes in Wave 2.
 
 ### D-058 — Limits on the Ops Agent
@@ -437,7 +444,7 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
 - **Decision:**
   - `MVP-SCOPE.md` is drafted from `PERSONAS.md`, then tested through the
     L0 prototype.
-  - It's frozen only when the gates in `70-discovery/VALIDATION-PLAN.md`
+  - It's frozen only when the gates in `10-discovery/VALIDATION-PLAN.md`
     pass.
   - After the freeze, schedule slips are preferred over cutting features
     from the validated minimum, and new requirements go to the next
@@ -459,8 +466,70 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
     targets.
 - **Why:** a release designed for everyone pleases no one (Cagan, ch. 17).
   Linux desktop users are mostly developers.
-- **Consequences:** `70-discovery/PERSONAS.md`. Simple mode stays the
+- **Consequences:** `10-discovery/PERSONAS.md`. Simple mode stays the
   default (D-025), but design ties go to Amani.
+
+### D-063 — Build by increments, frontend → backend → agent inside each
+- **Status:** Proposed (amends D-008; extends D-044 from reading order to build order)
+- **Decision:** Building happens in **increments**, not all sections at once.
+  - Increment 0 is a walking skeleton.
+  - Each later increment is a thin slice that works end to end and that
+    charter users can install.
+  - **Inside every increment the order is: frontend → backend → agent →
+    integration.**
+    1. Screens are built first against `mock-agent` and fixtures.
+    2. The App's Rust side replaces the mock at the contract boundary.
+    3. `symbiotd` then produces the same contract for real.
+    4. `99-integration` proves the whole slice on a real machine.
+
+  Feasibility spikes for the Agent run in parallel with the frontend step,
+  so risky Agent work is known before its turn. Each increment ships with
+  release notes and a rollback path, followed by one week of fixes.
+- **Why:** a parallel build of 28 sections leaves nothing usable until
+  almost everything is done. Building the frontend first against
+  contracts lets users see and test each slice early. The contracts and
+  mocks already exist for this.
+- **Consequences:** `00-foundation/BUILD-PLAN.md`, `20-increments/`,
+  `agent-handoff-guide.md` §6.
+
+### D-064 — Phased scope
+- **Status:** Proposed (amends D-014)
+- **Decision:** Every specced feature stays part of the product. v1 is
+  increments 0 and 1. Everything else waits in
+  `20-increments/RETURN-QUEUE.md` until charter-user evidence pulls it.
+  Nothing is deleted.
+- **Why:** D-014 makes every feature equally urgent. One part-time founder
+  can't build 152 specs before the first user. (Cagan, ch. 20: a minimal
+  product that has been tested.)
+- **Consequences:** D-014 is read as "in scope for the product, delivered
+  in phases" once this is accepted.
+
+### D-065 — Spec library and increments
+- **Status:** Proposed
+- **Decision:** Specs stay in `01-frontend`, `02-backend`, `03-agent` and
+  `99-integration` as a library.
+  - An increment pulls whole specs, or **numbered behaviors** of a spec,
+    by path.
+  - Every spec belongs to at least one increment or to exactly one
+    return-queue group, never both.
+  - A spec is build-ready only while its increment is active.
+  - Specs in the queue may be rewritten from what users teach us before
+    they're pulled.
+- **Why:** moving the specs would break 925 named tests, the Test Tracker
+  and every cross-reference. Pointing at them keeps all three.
+- **Consequences:** `definition-of-ready.md` gains a check;
+  `tools/docs/check_docs.py` enforces the coverage.
+
+### D-066 — One prompts folder
+- **Status:** Proposed
+- **Decision:** Every prompt an agent runs lives in `prompts/`, grouped as
+  design, build, discovery, planning and ops. Each prompt states what it
+  serves, its inputs, its outputs and its approval gate. The Ops Agent's
+  prompts move from the Ops folder (`90-operations`) to `prompts/ops/`.
+- **Why:** agents act on prompts. Scattered prompts drift away from the
+  plan.
+- **Consequences:** `prompts/README.md` is the index; `check_docs.py`
+  checks every prompt's header.
 
 ## Rejected or deferred
 

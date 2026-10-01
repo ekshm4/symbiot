@@ -88,4 +88,4 @@ Fill this in after every round. Never edit past rows; add new ones.
 | | B3 | 5 | | | | | | | | | | | |
 | | C (buyers) | | — | — | — | — | — | — | — | — | — | — | H9: _/6 · H10: _/6 |
 
-Raw notes: `70-discovery/results/` (anonymous IDs only).
+Raw notes: `10-discovery/results/` (anonymous IDs only).

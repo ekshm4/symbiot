@@ -1,5 +1,9 @@
 # T2 — Docs consistency
 
+**Serves:** Ops Agent T2 · docs consistency
+**Inputs:** the whole repo
+**Outputs:** check result; weekly regenerate PR; tracker rows to add
+**Gate:** PR review
 **Trigger:** every PR (check only) and weekly on Monday (regenerate)
 
 ## Always

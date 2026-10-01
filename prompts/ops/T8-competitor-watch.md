@@ -1,5 +1,9 @@
 # T8 — Competitor watch
 
+**Serves:** Ops Agent T8 · monthly competitor watch
+**Inputs:** the web
+**Outputs:** PR with sourced changes
+**Gate:** PR review
 **Trigger:** monthly, on the 1st
 
 ## Always

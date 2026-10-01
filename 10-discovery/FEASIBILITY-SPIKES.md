@@ -55,7 +55,7 @@ only if S1–S6 come first and S7–S12 are done or deferred by week 8.
 ## 3. Results log
 
 Fill in one row per spike when its time box ends. Link the raw numbers
-(CSV, screenshots) under `70-discovery/results/spikes/`.
+(CSV, screenshots) under `10-discovery/results/spikes/`.
 
 | # | Date | Result (pass / fail / partial) | Key numbers | Scope consequence | Decision touched |
 |---|------|-------------------------------|-------------|-------------------|------------------|

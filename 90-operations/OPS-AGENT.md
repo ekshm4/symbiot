@@ -33,21 +33,21 @@ pull request, a draft or a report that Ek approves.
 
 ## 2. The tasks
 
-Each task has a prompt in `prompts/` written to run cold. A scheduled run
+Each task has a prompt in `prompts/ops/` (root `prompts/` folder, D-066) written to run cold. A scheduled run
 starts with no memory of past conversations.
 
 | # | Task | Trigger | Reads | Writes | Gate | Prompt |
 |---|------|---------|-------|--------|------|--------|
-| **T1** | Build runner: implements one spec or one feasibility spike | manual | the spec or spike row, its `SECTION.md`, contracts, mocks | a branch + PR with code, tests and a short write-up | **Ek merges** | `prompts/T1-build-runner.md` |
-| **T2** | Docs consistency: runs `tools/docs/check_docs.py`; regenerates README, COVERAGE and DECISIONS-NEEDED when specs change; lists Test Tracker rows to add | every PR (check) + weekly (regenerate) | the whole repo | CI result; a PR with regenerated files; a list of tracker rows | PR review; tracker rows added only after approval | `prompts/T2-docs-consistency.md` |
-| **T3** | Definition-of-ready lint on spec changes | PR touching `*/product.md` or `*/tech.md` | changed specs + `definition-of-ready.md` | a PR comment listing failures | none (advice only) | `prompts/T3-dor-lint.md` |
-| **T4** | Blocked work digest: Proposed decisions blocking sections, open NEEDS EK markers, oldest first | weekly, Monday | `DECISIONS-NEEDED.md`, `decisions-log.md`, NEEDS EK markers | `reports/YYYY-Www-blocked.md` | none (read-only) | `prompts/T4-blocked-digest.md` |
-| **T5** | Feedback triage: tags session notes, GitHub issues and waitlist answers; links each to a hypothesis or spec; flags patterns | weekly, Friday | `70-discovery/results/*.md`, GitHub issues, waitlist export (no emails) | `feedback/YYYY-Www.md`; draft replies to issues | **any reply is a draft for Ek** | `prompts/T5-feedback-triage.md` |
-| **T6** | Metrics roll-up: validation scores, waitlist numbers, GitHub stars vs the pass marks | weekly, Friday | `VALIDATION-PLAN.md` §5, waitlist counts, repo stats | `reports/YYYY-Www-metrics.md` | none (read-only) | `prompts/T6-metrics-rollup.md` |
-| **T7** | Launch and outreach drafts: interview requests, community posts, release posts, each following that channel's rules | on demand | `PERSONAS.md`, `DEMO-BUILD.md`, channel rules | drafts in the conversation or Gmail drafts | **Ek posts or sends; the agent never does** | `prompts/T7-drafts.md` |
-| **T8** | Competitor watch: Little Snitch for Linux, OpenSnitch, Portmaster, Wazuh, CrowdSec, Warp | monthly, 1st | the web | a PR to `80-go-to-market/COMPETITIVE-LANDSCAPE.md` (Wave 2), with sources | PR review | `prompts/T8-competitor-watch.md` |
-| **T9** | Release notes from merged PRs | when a release is tagged | merged PRs since the last tag | a draft `CHANGELOG` entry + post | Ek publishes | `prompts/T9-release-notes.md` |
-| **T10** | Worry-list review: Cagan's 10 product questions answered with evidence links, flagging the ones that have no evidence | monthly, 1st | discovery docs, reports, results | `reports/YYYY-MM-worry-list.md` | none (read-only) | `prompts/T10-worry-list.md` |
+| **T1** | Build runner: implements one spec or one feasibility spike | manual | the spec or spike row, its `SECTION.md`, contracts, mocks | a branch + PR with code, tests and a short write-up | **Ek merges** | `prompts/ops/T1-build-runner.md` |
+| **T2** | Docs consistency: runs `tools/docs/check_docs.py`; regenerates README, COVERAGE and DECISIONS-NEEDED when specs change; lists Test Tracker rows to add | every PR (check) + weekly (regenerate) | the whole repo | CI result; a PR with regenerated files; a list of tracker rows | PR review; tracker rows added only after approval | `prompts/ops/T2-docs-consistency.md` |
+| **T3** | Definition-of-ready lint on spec changes | PR touching `*/product.md` or `*/tech.md` | changed specs + `definition-of-ready.md` | a PR comment listing failures | none (advice only) | `prompts/ops/T3-dor-lint.md` |
+| **T4** | Blocked work digest: Proposed decisions blocking sections, open NEEDS EK markers, oldest first | weekly, Monday | `DECISIONS-NEEDED.md`, `decisions-log.md`, NEEDS EK markers | `reports/YYYY-Www-blocked.md` | none (read-only) | `prompts/ops/T4-blocked-digest.md` |
+| **T5** | Feedback triage: tags session notes, GitHub issues and waitlist answers; links each to a hypothesis or spec; flags patterns | weekly, Friday | `10-discovery/results/*.md`, GitHub issues, waitlist export (no emails) | `feedback/YYYY-Www.md`; draft replies to issues | **any reply is a draft for Ek** | `prompts/ops/T5-feedback-triage.md` |
+| **T6** | Metrics roll-up: validation scores, waitlist numbers, GitHub stars vs the pass marks | weekly, Friday | `VALIDATION-PLAN.md` §5, waitlist counts, repo stats | `reports/YYYY-Www-metrics.md` | none (read-only) | `prompts/ops/T6-metrics-rollup.md` |
+| **T7** | Launch and outreach drafts: interview requests, community posts, release posts, each following that channel's rules | on demand | `PERSONAS.md`, `DEMO-BUILD.md`, channel rules | drafts in the conversation or Gmail drafts | **Ek posts or sends; the agent never does** | `prompts/ops/T7-drafts.md` |
+| **T8** | Competitor watch: Little Snitch for Linux, OpenSnitch, Portmaster, Wazuh, CrowdSec, Warp | monthly, 1st | the web | a PR to `80-go-to-market/COMPETITIVE-LANDSCAPE.md` (Wave 2), with sources | PR review | `prompts/ops/T8-competitor-watch.md` |
+| **T9** | Release notes from merged PRs | when a release is tagged | merged PRs since the last tag | a draft `CHANGELOG` entry + post | Ek publishes | `prompts/ops/T9-release-notes.md` |
+| **T10** | Worry-list review: Cagan's 10 product questions answered with evidence links, flagging the ones that have no evidence | monthly, 1st | discovery docs, reports, results | `reports/YYYY-MM-worry-list.md` | none (read-only) | `prompts/ops/T10-worry-list.md` |
 
 ## 3. Hard limits (D-058)
 

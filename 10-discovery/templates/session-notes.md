@@ -1,6 +1,6 @@
 # Session notes: <ID, e.g. C04-B2>
 
-Copy this file into `70-discovery/results/` as `<ID>.md`. Use anonymous IDs
+Copy this file into `10-discovery/results/` as `<ID>.md`. Use anonymous IDs
 only: no names, emails or employer names.
 
 - **Date:**

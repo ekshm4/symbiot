@@ -1,5 +1,9 @@
 # T5 — Feedback triage
 
+**Serves:** Ops Agent T5 · weekly feedback triage
+**Inputs:** session notes, issues, waitlist answers (no personal data)
+**Outputs:** `90-operations/feedback/` page + draft replies
+**Gate:** replies are drafts for Ek
 **Trigger:** weekly, Friday
 
 ## Always
@@ -19,7 +23,7 @@
 Turn this week's raw feedback into patterns linked to hypotheses and specs.
 
 ## Inputs
-- new files in `70-discovery/results/` (anonymous session notes)
+- new files in `10-discovery/results/` (anonymous session notes)
 - open GitHub issues and discussions on the repo
 - the waitlist export: **counts and free-text answers only, with no names or emails**.
   If the export contains personal data, stop and report it.

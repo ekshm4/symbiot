@@ -1,5 +1,9 @@
 # T1 — Build runner
 
+**Serves:** Ops Agent T1 · build runner for the active increment or a spike
+**Inputs:** one spec (or pulled behaviors) from the active `INCREMENT.md`, or one spike row
+**Outputs:** a branch and PR
+**Gate:** Ek merges
 **Trigger:** manual: Ek names one spec path or one spike ID (S1–S12)
 
 ## Always
@@ -17,9 +21,11 @@
 
 ## Goal
 Implement exactly one spec (`<group>/<section>/<spec>/`) or one feasibility spike from
-`70-discovery/FEASIBILITY-SPIKES.md`, and open a pull request for Ek.
+`10-discovery/FEASIBILITY-SPIKES.md`, and open a pull request for Ek.
 
 ## Steps
+0. For increment work, follow `prompts/build/build-kickoff-increment.md`. Refuse any spec or
+   behavior that the active `20-increments/<inc>/INCREMENT.md` doesn't pull (D-065).
 1. Read `00-foundation/agent-handoff-guide.md`, `principles.md` (including the priority
    order), `definition-of-ready.md`, then the section's `SECTION.md`, the spec's
    `product.md` and `tech.md`, and every contract and mock they name.

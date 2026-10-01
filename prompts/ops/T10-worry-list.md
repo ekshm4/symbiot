@@ -1,5 +1,9 @@
 # T10 — Worry-list review
 
+**Serves:** Ops Agent T10 · monthly worry list
+**Inputs:** discovery docs, reports, results
+**Outputs:** `90-operations/reports/` page
+**Gate:** none (read-only)
 **Trigger:** monthly, on the 1st
 
 ## Always

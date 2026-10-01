@@ -11,6 +11,9 @@ Checks:
   4. every D-xxx mentioned anywhere exists in decisions-log.md
   5. every SECTION.md spec list matches its folders
   6. every fixture scenario named in a SECTION.md exists in fixtures.md
+  7. every behavior of every spec is placed exactly once: in one increment
+     (20-increments/*/INCREMENT.md) or one return-queue group (RETURN-QUEUE.md)
+  8. every prompt in prompts/ starts with Serves / Inputs / Outputs / Gate
 It also reports (not a failure) how many NEEDS EK markers are open.
 Used by the Ops Agent tasks T2 and T3 (90-operations/OPS-AGENT.md).
 """
@@ -19,8 +22,8 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-GROUPS = ("00-foundation", "01-frontend", "02-backend", "03-agent",
-          "70-discovery", "80-go-to-market", "90-operations", "99-integration")
+GROUPS = ("00-foundation", "01-frontend", "02-backend", "03-agent", "10-discovery",
+          "20-increments", "80-go-to-market", "90-operations", "99-integration", "prompts")
 SPEC_GROUPS = ("01-frontend", "02-backend", "03-agent", "99-integration")
 SKIP_DIRS = ("archive", ".git", "node_modules")
 
@@ -111,8 +114,84 @@ for rel in md_files():
                 if x not in scen:
                     problems.append(f"scenario {x} named in {rel} is not in fixtures.md")
 
+# 7. increments + return queue place every behavior exactly once
+def behavior_count(spec):
+    p = read(spec + "/product.md")
+    beh = p.split("## Behavior\n")[1].split("\n## ")[0] if "## Behavior\n" in p else ""
+    return len(re.findall(r"^\d+\. ", beh, re.M))
+
+def parse_behaviors(cell, n):
+    cell = cell.strip()
+    if cell == "all":
+        return list(range(1, n + 1))
+    out = []
+    for part in cell.split(","):
+        part = part.strip().replace("–", "-")
+        if "-" in part:
+            a, b = part.split("-")
+            out += list(range(int(a), int(b) + 1))
+        elif part:
+            out.append(int(part))
+    return out
+
+row_re = re.compile(r"^\| `((?:01-frontend|02-backend|03-agent|99-integration)/[a-z0-9/-]+)` \| ([^|]+) \|", re.M)
+inc_dir = os.path.join(ROOT, "20-increments")
+placed = {}
+if os.path.isdir(inc_dir):
+    sources = [os.path.join("20-increments", d, "INCREMENT.md") for d in sorted(os.listdir(inc_dir))
+               if os.path.exists(os.path.join(inc_dir, d, "INCREMENT.md"))]
+    if os.path.exists(os.path.join(inc_dir, "RETURN-QUEUE.md")):
+        sources.append("20-increments/RETURN-QUEUE.md")
+    for src in sources:
+        text = read(src)
+        if src.endswith("RETURN-QUEUE.md"):  # group sections: "## <rank>. <name>"
+            chunks = re.split(r"^## (\d+)\. ", text, flags=re.M)
+            parts = [(f"{src}#group-{chunks[i]}", chunks[i + 1]) for i in range(1, len(chunks), 2)]
+        else:
+            parts = [(src, text)]
+        for where, body in parts:
+            for spec, cell in row_re.findall(body):
+                if not os.path.exists(os.path.join(ROOT, spec, "product.md")):
+                    problems.append(f"{where}: {spec} is not a spec")
+                    continue
+                n = behavior_count(spec)
+                try:
+                    nums = parse_behaviors(cell, n)
+                except ValueError:
+                    problems.append(f"{where}: cannot read behaviors '{cell.strip()}' for {spec}")
+                    continue
+                for i in nums:
+                    if i < 1 or i > n:
+                        problems.append(f"{where}: {spec} has no behavior {i} (it has {n})")
+                    placed.setdefault(spec, {}).setdefault(i, []).append(where)
+    for g in SPEC_GROUPS:
+        for root, _, files in os.walk(os.path.join(ROOT, g)):
+            if "product.md" not in files:
+                continue
+            spec = os.path.relpath(root, ROOT)
+            n = behavior_count(spec)
+            for i in range(1, n + 1):
+                w = placed.get(spec, {}).get(i, [])
+                if len(w) == 0:
+                    problems.append(f"{spec} behavior {i} is in no increment or queue group")
+                elif len(w) > 1:
+                    problems.append(f"{spec} behavior {i} is placed twice: {w}")
+
+# 8. prompt headers
+pdir = os.path.join(ROOT, "prompts")
+if os.path.isdir(pdir):
+    for root, _, files in os.walk(pdir):
+        for f in files:
+            if f.endswith(".md") and f != "README.md":
+                rel = os.path.relpath(os.path.join(root, f), ROOT)
+                head = read(rel)[:1500]
+                for label in ("**Serves:**", "**Inputs:**", "**Outputs:**", "**Gate:**"):
+                    if label not in head:
+                        problems.append(f"{rel}: missing {label} in its header")
+
 needs = sum(read(rel).count("NEEDS EK") for rel in md_files())
-print(f"specs: {spec_count} | decisions: {len(known)} | open NEEDS EK markers: {needs}")
+placed_n = sum(len(v) for v in placed.values())
+print(f"specs: {spec_count} | behaviors placed: {placed_n} | decisions: {len(known)} | open NEEDS EK markers: {needs}")
 if problems:
     print(f"{len(problems)} problem(s):")
     for p in sorted(set(problems)):

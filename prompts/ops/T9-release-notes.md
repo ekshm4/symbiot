@@ -1,5 +1,9 @@
 # T9 — Release notes
 
+**Serves:** Ops Agent T9 · release notes
+**Inputs:** merged PRs since the last tag
+**Outputs:** changelog PR + draft post
+**Gate:** Ek publishes
 **Trigger:** when a release tag is created
 
 ## Always

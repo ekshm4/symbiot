@@ -1,5 +1,9 @@
 # T4 — Blocked work digest
 
+**Serves:** Ops Agent T4 · weekly blocked-work digest
+**Inputs:** decisions, NEEDS EK markers, active increment
+**Outputs:** `90-operations/reports/` page
+**Gate:** none (read-only)
 **Trigger:** weekly, Monday morning (Africa/Kigali time)
 
 ## Always
@@ -23,7 +27,8 @@ Show Ek, in one page, what is waiting on him.
    decisions by how many sections each blocks, most first.
 2. Count `NEEDS EK` markers per file (`python3 tools/docs/check_docs.py` prints the total;
    search the files for the detail). Quote each marker's line.
-3. Note anything blocking the current stage of `70-discovery/VALIDATION-PLAN.md` §2 first.
+3. List what blocks the active increment's next step (`20-increments/`), first.
+4. Note anything blocking the current stage of `10-discovery/VALIDATION-PLAN.md` §2 first.
 
 ## Output
 `90-operations/reports/<YYYY>-W<ww>-blocked.md`, at most one page, with the top 3

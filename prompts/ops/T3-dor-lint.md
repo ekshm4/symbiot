@@ -1,5 +1,9 @@
 # T3 — Definition-of-ready lint
 
+**Serves:** Ops Agent T3 · definition-of-ready lint
+**Inputs:** changed specs
+**Outputs:** one PR comment
+**Gate:** none (advice only)
 **Trigger:** PR that touches any product.md or tech.md
 
 ## Always

@@ -41,7 +41,10 @@ Symbiot closes that gap without dumbing anything down:
 
 This table is the long-term audience. **v1 is designed for one primary
 persona**, a developer who also runs a server, with a team lead as the
-buyer. See `70-discovery/PERSONAS.md` (D-062).
+buyer. See `10-discovery/PERSONAS.md` (D-062). **v1 is built in three
+increments**: walking skeleton → See → Stop, and the server. Everything
+else returns from `20-increments/RETURN-QUEUE.md` when users ask for it
+(D-063, D-064).
 
 ## Product shape
 

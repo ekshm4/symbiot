@@ -2,6 +2,13 @@
 
 How to give one section to a build agent, and what the build agent must do.
 
+> **Build by increments (D-063, Proposed).** A build agent now gets **one
+> section's part of the active increment**: the specs, or numbered
+> behaviors, that `20-increments/<active>/INCREMENT.md` pulls for that
+> section. It doesn't get the whole section. Use the kickoff in
+> `prompts/build/build-kickoff-increment.md`. The section rules below
+> (packet, owned paths, returns) still apply.
+
 ## 1. What the build agent receives (the "packet")
 
 Give the build agent exactly these, nothing more:
@@ -12,7 +19,9 @@ Give the build agent exactly these, nothing more:
 3. The mocks listed in `SECTION.md`
 4. `design/*` (App sections only)
 5. `plain-language-guide.md` (if the section has user-facing text)
-6. The section folder: `SECTION.md` + all spec folders
+6. The section folder: `SECTION.md`, plus **only the spec folders the
+   active increment pulls**, with the pulled behavior numbers
+7. The active `INCREMENT.md`
 
 **Never** include `reference-map.md` or other sections' folders.
 
@@ -69,20 +78,28 @@ Work done so far: <files, safe to keep or not>
 - Treat every return as a gap in the planning process and tighten the
   Definition of Ready if needed.
 
-## 6. Parallel build order
+## 6. Build order: increments, frontend → backend → agent (D-063)
 
 ```
-00-foundation (contracts + mocks)            ← must exist first
+00-foundation (contracts + mocks)                 ← exists before any increment
    │
-   ├── 03-agent/01 … 03-agent/13      (in parallel, each against mock-app-client / mock-module-host)
-   ├── 02-backend/01 … 02-backend/04  (in parallel, against mock-agent / mock-llm)
-   ├── 01-frontend/01 … 01-frontend/11 (in parallel, against mock-agent / mock-llm and testkit fakes)
-   │
-   └── 99-integration                  ← last, only section allowed to wire real parts together
+   └── for each increment (20-increments/, v1 = inc-0 → inc-1 → inc-2, then the return queue)
+         Step 0  mocks and fixtures this slice needs   (tools/mocks, tools/fixtures)
+         Step 1  01-frontend   pulled specs/behaviors  (against testkit fakes, then mock-agent)
+         Step 2  02-backend    pulled specs/behaviors  (real protocol to mock-agent / mock-llm)
+         Step 3  03-agent      pulled specs/behaviors  (replaces mock-agent; against mock-app-client)
+         Step 4  99-integration pulled behaviors       (real machines, release)
+         then: ship → fix week → learn → re-rank the return queue
 ```
 
-The folders are numbered frontend → backend → agent for reading (D-044);
-that is not a build order.
+- Inside a step, the pulled sections may still build in parallel. Each
+  builds only against contracts and mocks, as before.
+- Feasibility spikes for the Agent (`10-discovery/FEASIBILITY-SPIKES.md`)
+  run in parallel with step 1, so Agent risk is known before step 3.
+- A step can start when the previous step's contract-facing parts pass
+  their tests. It doesn't have to wait for the whole step to be polished.
+- Specs not pulled by the active increment are **not** build-ready, even
+  if they pass every other definition-of-ready check.
 
-Suggested early starts: `03-agent/02-capture-core` (highest technical risk),
-`03-agent/12-tool-api` and `02-backend/01-agent-connections` (everything plugs into them).
+The folders are numbered frontend → backend → agent for reading (D-044).
+Within each increment, D-063 makes that the build order as well.

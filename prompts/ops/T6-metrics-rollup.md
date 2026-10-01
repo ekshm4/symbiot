@@ -1,5 +1,9 @@
 # T6 — Metrics roll-up
 
+**Serves:** Ops Agent T6 · weekly metrics
+**Inputs:** validation results, counts, increment progress, user-time vs doc-time
+**Outputs:** `90-operations/reports/` page
+**Gate:** none (read-only)
 **Trigger:** weekly, Friday after T5
 
 ## Always
@@ -19,7 +23,7 @@
 Compare this week's numbers with the pass marks, so the decision gate is never a surprise.
 
 ## Steps
-1. Read `70-discovery/VALIDATION-PLAN.md` §1 (pass marks) and §5 (results log).
+1. Read `10-discovery/VALIDATION-PLAN.md` §1 (pass marks) and §5 (results log).
 2. Collect the counts:
    - waitlist visitors and sign-ups from targeted posts
    - "talk to the founder" ticks
@@ -28,7 +32,9 @@ Compare this week's numbers with the pass marks, so the decision gate is never a
    - feasibility spikes done, with pass or fail
 3. For each hypothesis show: pass mark · current value · trend · on track / at risk /
    no data.
-4. Never compute a rate from fewer than 5 data points. Write "too few" instead.
+4. Add increment progress: behaviors done / pulled for the active increment, weeks used / time
+   box, and this week's hours with users vs hours on documents (`MASTER-PLAN.md` §3 guardrail).
+5. Never compute a rate from fewer than 5 data points. Write "too few" instead.
 
 ## Output
 `90-operations/reports/<YYYY>-W<ww>-metrics.md`: one table plus three sentences on what

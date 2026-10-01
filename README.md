@@ -1,74 +1,81 @@
-# Symbiot — Full Documentation Set (rebuilt)
+# Symbiot — Documentation, Plans and Prompts
 
 **See everything. Share nothing.** A local-first security and observability
-cockpit for Linux, agentic throughout: the breadth of a mature host-security
-agent (Wazuh territory — file integrity, malware, vulnerabilities, hardening,
-compliance, logs, containers, inventory, response), a Wireshark-style view of
-what every app sends, and a Warp-style terminal with a coding agent — plain
-language first, technical truth always one click away.
+cockpit for Linux: a light Agent (`symbiotd`) on every machine, and a
+desktop App that shows what every program is doing, explains anything
+unusual in one plain sentence, and lets you act safely.
 
-This set is spec-only: every feature is a `product.md` (what/why, testable
-behavior, plain language) plus a `tech.md` (greenfield plan, one named test
-per behavior), following `00-foundation/spec-template.md`. Any build agent
-can implement a section cold from that section plus the `00-foundation`
-contracts it names.
+## Where things stand (2026-10-01)
 
-## Layout (reading order: frontend → backend → agent, D-044)
+| | |
+|---|---|
+| **Stage** | Discovery: charter-user interviews, the L0 prototype and feasibility spikes (`10-discovery/`) |
+| **Next gate** | Validation gate (`10-discovery/VALIDATION-PLAN.md` §4, D-061) |
+| **Active increment** | none yet. Increment 0 starts after the gate (`20-increments/`) |
+| **v1** | increments 0 → 1 → 2: 65 specs, 399 of 925 behaviors. The rest waits in a ranked return queue. Nothing is deleted. |
+| **Build order** | inside every increment: frontend → backend → agent → integration (D-063) |
+| **Waiting on Ek** | `DECISIONS-NEEDED.md` and the `NEEDS EK` markers (Ops Agent T4 lists them) |
 
-| Folder | What | Sections | Specs | Behaviors / tests |
-|--------|------|---------:|------:|------:|
-| `00-foundation/` | vision, principles, decisions, **contracts**, design tokens, mocks, diagrams, Wazuh mapping | — | — | — |
-| `01-frontend/` | the App's screens (React) — start with `DESIGN-BRIEF.md` | 11 | 59 | 338 |
-| `02-backend/` | the App's Rust side: Agent connections, AI engine, coding runtime, local data | 4 | 17 | 91 |
-| `03-agent/` | `symbiotd` + CLI — Wazuh agent and manager in one daemon, in build order | 13 | 71 | 463 |
-| `70-discovery/` | **before building:** opportunity assessment, personas, charter users, interview and test scripts, demo and prototype build, feasibility spikes, validation gate | — | — | — |
-| `80-go-to-market/` | trust documents now; positioning, scope, pricing and launch after the validation gate | — | — | — |
-| `90-operations/` | the Ops Agent: automated project tasks with approval gates | — | — | — |
-| `99-integration/` | wiring, end-to-end and multi-agent tests, packaging, release | 1 | 5 | 33 |
-| | | **29** | **152** | **925** |
+## Read in this order
 
-122 specs come from the original set (all kept); 30 are new in the rebuild.
-The Agent exposes 170 tools, and every one is called by a screen or marked
-palette-only (`COVERAGE.md` §5).
+1. **`MASTER-PLAN.md`**: why the project is shaped this way, and what
+   comes next.
+2. **`10-discovery/README.md`**: how we find out whether it's worth
+   building, and for whom.
+3. **`20-increments/README.md`**: what gets built, in which order, and the
+   return queue.
+4. **`00-foundation/BUILD-PLAN.md`**: the rules for building. Then
+   `vision.md`, `principles.md`, `decisions-log.md`.
+5. **`prompts/README.md`**: every prompt an agent runs, and when to use it.
+6. The spec library (`01-frontend`, `02-backend`, `03-agent`,
+   `99-integration`): only the specs the active increment pulls.
 
-## Where things stand (Wave 1, 2026-10-01)
-Discovery comes before building (D-061). `70-discovery/` holds the 6–8 week
-plan to test whether Symbiot is valuable, usable, buildable and viable with
-real charter users. The specs below don't change until that gate passes.
-Start with `70-discovery/README.md`.
+## Layout
 
-## Start here
-1. `00-foundation/vision.md`, `principles.md`, `glossary.md`, `architecture.md`, `tech-stack.md`, `decisions-log.md`
-2. `00-foundation/diagrams/README.md` — five Mermaid diagrams of how it works
-3. `00-foundation/AGENT-VS-WAZUH.md` — what the Agent is, compared with Wazuh
-4. `01-frontend/DESIGN-BRIEF.md` — the whole App, screen by screen, for Claude Design
-5. Your section's `SECTION.md`, then the contracts and mocks it names, then each spec in build order
+| Folder | What | Specs | Behaviors |
+|--------|------|------:|----------:|
+| `00-foundation/` | vision, principles, decisions, build plan, **contracts**, design tokens, mocks, diagrams | — | — |
+| `10-discovery/` | opportunity, personas, charter users, interview and test scripts, demo build, spikes, validation gate | — | — |
+| `20-increments/` | increments 0–2 (v1) and the ranked return queue; every behavior placed exactly once | — | — |
+| `prompts/` | design, build, discovery, planning and ops prompts, each with inputs, outputs and gate | — | — |
+| `01-frontend/` | spec library: the App's screens (React); full design brief in `DESIGN-BRIEF.md` | 59 | 338 |
+| `02-backend/` | spec library: the App's Rust side | 17 | 91 |
+| `03-agent/` | spec library: `symbiotd` + CLI, a Wazuh-style agent and manager in one daemon | 71 | 463 |
+| `99-integration/` | spec library: wiring, end-to-end tests, packaging, release | 5 | 33 |
+| `80-go-to-market/` | trust documents now; positioning, scope, pricing and launch after the gate | — | — |
+| `90-operations/` | the Ops Agent (project automation with approval gates) | — | — |
+| `tools/docs/` | `check_docs.py`: paths, behaviors vs tests, decisions, sections, increments, prompts. CI runs it. | — | — |
+| | | **152** | **925** |
 
-`00-foundation/agent-handoff-guide.md` has the kickoff prompt for build agents.
+Every spec is a `product.md` (what and why, numbered behaviors, plain
+language) and a `tech.md` (plan, one named test per behavior), following
+`00-foundation/spec-template.md`. The Agent exposes 170 tools; each is
+called by a screen or marked palette-only (`COVERAGE.md` §5).
+`COVERAGE.md` §6 shows where every spec is built.
 
-## Before implementation
-- **`DECISIONS-NEEDED.md`** lists every Proposed decision and which sections it blocks.
-- **`COVERAGE.md`** maps every original file to its new place and shows tool coverage.
-- **`00-foundation/CHANGES-rebuild.md`** and **`CHANGES-wave1.md`** list everything that changed.
-- **`tools/docs/check_docs.py`** checks the whole set (paths, behaviors vs tests, decisions, sections); CI runs it on every change.
+## History
 
-## Build order
-Reading order is not build order. `00-foundation` contracts and mocks come
-first; then `03-agent/*`, `02-backend/*` and `01-frontend/*` build in
-parallel against mocks; `99-integration` wires the real parts together last.
+- `00-foundation/CHANGES-rebuild.md`: the rebuild (frontend → backend →
+  agent docs, 30 new specs)
+- `00-foundation/CHANGES-wave1.md`: discovery, trust and the Ops Agent
+- `00-foundation/CHANGES-passA.md`: increments, the return queue and the
+  prompts folder
 
 ## File tree
 
 ```
 symbiot-docs/
 ├── README.md
+├── MASTER-PLAN.md
 ├── SECURITY.md
 ├── COVERAGE.md
 ├── DECISIONS-NEEDED.md
 ├── 00-foundation/
 │   ├── AGENT-VS-WAZUH.md
+│   ├── BUILD-PLAN.md
 │   ├── CHANGES-batch2.md
 │   ├── CHANGES-batch3.md
+│   ├── CHANGES-passA.md
 │   ├── CHANGES-rebuild.md
 │   ├── CHANGES-wave1.md
 │   ├── README.md
@@ -127,190 +134,7 @@ symbiot-docs/
 │       ├── mock-app-client.md
 │       ├── mock-llm.md
 │       └── mock-module-host.md
-├── 01-frontend/
-│   ├── DESIGN-BRIEF.md
-│   ├── README.md
-│   ├── 01-ui-shell/
-│   │   ├── agent-health-strip/  (NEW)
-│   │   ├── command-palette/
-│   │   ├── design-system-components/
-│   │   ├── navigation-and-tabs/
-│   │   ├── status-bar/  (UPDATED)
-│   │   ├── ui-state-architecture/
-│   │   └── window-and-titlebar/
-│   ├── 02-connections-ui/
-│   │   ├── connection-health/
-│   │   ├── paired-devices-ui/  (NEW)
-│   │   └── project-switcher/
-│   ├── 03-user-layer/
-│   │   ├── alert-cards/
-│   │   ├── details-view/
-│   │   ├── event-stream-view/
-│   │   ├── onboarding/
-│   │   ├── plain-summaries/
-│   │   └── risk-levels/
-│   ├── 04-action-confirm-ui/
-│   │   ├── audit-viewer/
-│   │   ├── confirm-dialogs/
-│   │   └── plan-view/
-│   ├── 05-ai-ui/
-│   │   ├── ai-activity-view/
-│   │   └── model-settings-ui/
-│   ├── 06-terminal-and-coding-ui/
-│   │   ├── diff-and-checkpoints/
-│   │   ├── natural-language-routing/
-│   │   ├── saved-commands-and-notebooks/  (NEW)
-│   │   └── terminal-blocks/
-│   ├── 07-canvas-builder/
-│   │   ├── component-palette/
-│   │   ├── drafted-commands/
-│   │   ├── node-detail-modal/
-│   │   ├── node-graph/
-│   │   └── node-linking/
-│   ├── 08-feature-views/
-│   │   ├── compliance-view/  (NEW)
-│   │   ├── deep-inspection-consent/  (NEW)
-│   │   ├── doh-settings-ui/  (NEW)
-│   │   ├── media-controls-ui/  (UPDATED)
-│   │   ├── ml-labeling-ui/  (UPDATED)
-│   │   ├── modules-ui/  (UPDATED)
-│   │   ├── privacy-policies-ui/  (UPDATED)
-│   │   ├── rules-ui/
-│   │   ├── traffic-inspector-ui/
-│   │   └── watched-apps-ui/  (NEW)
-│   ├── 09-visual-views/
-│   │   ├── core/
-│   │   ├── globe/  (UPDATED)
-│   │   ├── globe-panels/  (NEW)
-│   │   ├── river/
-│   │   └── services-tree/  (UPDATED)
-│   ├── 10-module-detail-views/
-│   │   ├── blocks-and-quarantine-vault/  (NEW)
-│   │   ├── containers-view/  (NEW)
-│   │   ├── cron-history-view/  (NEW)
-│   │   ├── dns-watch-view/  (NEW)
-│   │   ├── file-changes-view/  (NEW)
-│   │   ├── kernel-watch-view/  (NEW)
-│   │   ├── log-sources-view/  (NEW)
-│   │   ├── system-inventory-view/  (NEW)
-│   │   ├── threat-intel-lists/  (NEW)
-│   │   └── threat-scan-results/  (NEW)
-│   └── 11-settings/
-│       ├── cloud-integrations-settings/  (NEW)
-│       ├── execution-profiles-ui/  (NEW)
-│       ├── route-probing-settings/  (NEW)
-│       └── storage-and-retention/  (NEW)
-├── 02-backend/
-│   ├── README.md
-│   ├── 01-agent-connections/
-│   │   ├── agent-client/
-│   │   └── agent-discovery-and-pairing/
-│   ├── 02-ai-engine/
-│   │   ├── ai-runtime/
-│   │   ├── copilot/
-│   │   ├── explain-this/
-│   │   ├── llm-providers/
-│   │   ├── model-router/
-│   │   ├── multi-model/
-│   │   ├── operator/
-│   │   ├── privacy-guard/
-│   │   └── prompt-injection-defense/
-│   ├── 03-coding-runtime/
-│   │   ├── coding-tools/
-│   │   ├── git-integration/
-│   │   ├── sandbox/
-│   │   └── workspace/
-│   └── 04-local-app-data/
-│       ├── saved-commands-store/  (NEW)
-│       └── ui-cache-and-checkpoints/  (NEW)
-├── 03-agent/
-│   ├── AGENT-LIFECYCLE.md
-│   ├── README.md
-│   ├── 01-runtime/
-│   │   ├── config-system/
-│   │   ├── encrypted-storage/
-│   │   ├── health-and-metrics/
-│   │   ├── module-loader/
-│   │   ├── process-and-privileges/
-│   │   └── self-protection/
-│   ├── 02-capture-core/
-│   │   ├── device-events/
-│   │   ├── ebpf-dns/
-│   │   ├── ebpf-file/
-│   │   ├── ebpf-network/
-│   │   ├── ebpf-process/
-│   │   ├── ebpf-syscall/
-│   │   ├── performance-budget/
-│   │   └── redaction/
-│   ├── 03-event-pipeline/
-│   │   ├── enrichment/
-│   │   ├── event-queue/
-│   │   ├── hop-path-routes/  (NEW)
-│   │   ├── known-destinations-cache/  (NEW)
-│   │   ├── mitre-tagging/
-│   │   ├── normalization/
-│   │   ├── process-network-rollup/  (NEW)
-│   │   └── rules-engine/
-│   ├── 04-action-executor/
-│   │   ├── audit-log/
-│   │   ├── destructive-actions/
-│   │   ├── dry-run/
-│   │   ├── execution-profiles/
-│   │   └── plan-confirm-execute/
-│   ├── 05-detection-modules/
-│   │   ├── dns-watch/
-│   │   ├── file-watch/
-│   │   ├── kernel-watch/
-│   │   ├── threat-intel/
-│   │   └── threat-scan/
-│   ├── 06-assessment-modules/
-│   │   ├── compliance-mapping/  (NEW)
-│   │   ├── config-check/
-│   │   ├── dependency-scan/
-│   │   ├── secret-scan/
-│   │   ├── system-map/
-│   │   └── vuln-check/
-│   ├── 07-collection-modules/
-│   │   ├── cloud-integrations/  (NEW)
-│   │   ├── container-watch/
-│   │   ├── cron-watch/
-│   │   ├── health-probes/
-│   │   └── log-stream/
-│   ├── 08-response-modules/
-│   │   ├── kill-switch/
-│   │   ├── quarantine/
-│   │   ├── response/
-│   │   └── usb-guard/
-│   ├── 09-traffic-and-privacy/
-│   │   ├── doh-enforcement/
-│   │   ├── header-policies/
-│   │   ├── local-proxy/
-│   │   ├── tls-interception/
-│   │   └── traffic-inspection/
-│   ├── 10-media-pipeline/
-│   │   ├── audio-routing/
-│   │   ├── device-access-log/
-│   │   ├── video-effects/
-│   │   └── virtual-camera/
-│   ├── 11-ml-engine/
-│   │   ├── anomaly-scoring/
-│   │   ├── dataset-gate-and-export/
-│   │   ├── label-store/
-│   │   ├── model-training/
-│   │   └── model-versions/
-│   ├── 12-tool-api/
-│   │   ├── event-subscriptions/
-│   │   ├── local-socket-server/
-│   │   ├── mcp-bridge/
-│   │   ├── pairing-and-auth/
-│   │   ├── remote-server/
-│   │   └── tool-registry/
-│   └── 13-cli-and-packaging/
-│       ├── cli-output-design/  (NEW)
-│       ├── commands/
-│       ├── headless-confirmations/
-│       └── install-and-service/
-├── 70-discovery/
+├── 10-discovery/
 │   ├── CHARTER-USERS.md
 │   ├── DEMO-BUILD.md
 │   ├── FEASIBILITY-SPIKES.md
@@ -326,25 +150,76 @@ symbiot-docs/
 │   └── templates/
 │       ├── charter-agreement.md
 │       └── session-notes.md
-├── 80-go-to-market/
+├── 20-increments/
 │   ├── README.md
-│   └── trust/
-│       ├── SECURITY-OVERVIEW.md
-│       └── WHAT-LEAVES-YOUR-MACHINE.md
-├── 90-operations/
-│   ├── OPS-AGENT.md
+│   ├── RETURN-QUEUE.md
+│   ├── inc-0-walking-skeleton/
+│   │   └── INCREMENT.md
+│   ├── inc-1-see/
+│   │   └── INCREMENT.md
+│   └── inc-2-stop-and-server/
+│       └── INCREMENT.md
+├── prompts/
 │   ├── README.md
-│   └── prompts/
-│       ├── T1-build-runner.md
-│       ├── T10-worry-list.md
-│       ├── T2-docs-consistency.md
-│       ├── T3-dor-lint.md
-│       ├── T4-blocked-digest.md
-│       ├── T5-feedback-triage.md
-│       ├── T6-metrics-rollup.md
-│       ├── T7-drafts.md
-│       ├── T8-competitor-watch.md
-│       └── T9-release-notes.md
+│   ├── design/
+│   │   ├── claude-design-L0.md
+│   │   └── claude-design-full.md
+│   ├── build/
+│   │   ├── build-kickoff-increment.md
+│   │   └── spike-runner.md
+│   ├── discovery/
+│   │   ├── interview-synthesis.md
+│   │   └── prototype-round-review.md
+│   ├── ops/
+│   │   ├── T1-build-runner.md
+│   │   ├── T10-worry-list.md
+│   │   ├── T2-docs-consistency.md
+│   │   ├── T3-dor-lint.md
+│   │   ├── T4-blocked-digest.md
+│   │   ├── T5-feedback-triage.md
+│   │   ├── T6-metrics-rollup.md
+│   │   ├── T7-drafts.md
+│   │   ├── T8-competitor-watch.md
+│   │   └── T9-release-notes.md
+│   └── planning/
+│       ├── pull-next-increment.md
+│       └── spec-refresh.md
+├── 01-frontend/
+│   ├── DESIGN-BRIEF.md
+│   ├── README.md
+│   ├── 01-ui-shell/  (7 specs)
+│   ├── 02-connections-ui/  (3 specs)
+│   ├── 03-user-layer/  (6 specs)
+│   ├── 04-action-confirm-ui/  (3 specs)
+│   ├── 05-ai-ui/  (2 specs)
+│   ├── 06-terminal-and-coding-ui/  (4 specs)
+│   ├── 07-canvas-builder/  (5 specs)
+│   ├── 08-feature-views/  (10 specs)
+│   ├── 09-visual-views/  (5 specs)
+│   ├── 10-module-detail-views/  (10 specs)
+│   └── 11-settings/  (4 specs)
+├── 02-backend/
+│   ├── README.md
+│   ├── 01-agent-connections/  (2 specs)
+│   ├── 02-ai-engine/  (9 specs)
+│   ├── 03-coding-runtime/  (4 specs)
+│   └── 04-local-app-data/  (2 specs)
+├── 03-agent/
+│   ├── AGENT-LIFECYCLE.md
+│   ├── README.md
+│   ├── 01-runtime/  (6 specs)
+│   ├── 02-capture-core/  (8 specs)
+│   ├── 03-event-pipeline/  (8 specs)
+│   ├── 04-action-executor/  (5 specs)
+│   ├── 05-detection-modules/  (5 specs)
+│   ├── 06-assessment-modules/  (6 specs)
+│   ├── 07-collection-modules/  (5 specs)
+│   ├── 08-response-modules/  (4 specs)
+│   ├── 09-traffic-and-privacy/  (5 specs)
+│   ├── 10-media-pipeline/  (4 specs)
+│   ├── 11-ml-engine/  (5 specs)
+│   ├── 12-tool-api/  (6 specs)
+│   └── 13-cli-and-packaging/  (4 specs)
 ├── 99-integration/
 │   ├── SECTION.md
 │   ├── agent-app-wiring/  (UPDATED)
@@ -352,6 +227,14 @@ symbiot-docs/
 │   ├── multi-agent-tests/
 │   ├── packaging/
 │   └── release-checklist/
+├── 80-go-to-market/
+│   ├── README.md
+│   └── trust/
+│       ├── SECURITY-OVERVIEW.md
+│       └── WHAT-LEAVES-YOUR-MACHINE.md
+├── 90-operations/
+│   ├── OPS-AGENT.md
+│   └── README.md
 ├── tools/
 │   └── docs/
 │       ├── check_docs.py
@@ -362,7 +245,7 @@ symbiot-docs/
 ```
 
 Every section folder also holds its `SECTION.md`; every spec folder holds
-`product.md` and `tech.md`. (NEW) = added in the rebuild, (UPDATED) = changed.
+`product.md` and `tech.md`. Spec-library sections are shown with their spec count; see `COVERAGE.md` for every spec.
 `90-operations/reports/`, `feedback/` and `runs/` are created by the Ops Agent's first runs.
 
 ## Sources

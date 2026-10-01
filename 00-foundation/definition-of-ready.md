@@ -17,6 +17,11 @@ pickup and returns anything that fails.
 - [ ] No dependency on a **Proposed** decision (all relied-on decisions are Accepted)
 - [ ] Agent sections: every tool listed is called by an App spec or marked palette-only in `COVERAGE.md` (D-051, Proposed)
 
+## Increment (D-065, Proposed)
+- [ ] The spec, or the behaviors being built, are pulled by the **active** increment in `20-increments/`
+- [ ] Every behavior number the increment pulls exists in the spec, and it isn't pulled by any other increment or queue group (`tools/docs/check_docs.py`)
+- [ ] Mocks and fixtures named in the increment's step 0 exist
+
 ## Spec (`product.md`)
 - [ ] Goals and explicit Non-goals present
 - [ ] Every Behavior item is a single falsifiable statement

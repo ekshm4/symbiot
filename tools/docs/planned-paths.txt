@@ -1,0 +1,16 @@
+# Paths that documents refer to on purpose before they exist.
+# One per line. Remove a line when the path is created.
+# Wave 2 (written after the validation gate, D-061):
+99-integration/demo-mode
+99-integration/ops-automation
+80-go-to-market/POSITIONING.md
+80-go-to-market/MVP-SCOPE.md
+80-go-to-market/PRICING-AND-PACKAGING.md
+80-go-to-market/METRICS.md
+80-go-to-market/LAUNCH-KIT.md
+80-go-to-market/RELEASE-AND-UPDATE.md
+80-go-to-market/COMPETITIVE-LANDSCAPE.md
+# Created by the Ops Agent on its first runs:
+90-operations/reports
+90-operations/feedback
+90-operations/runs

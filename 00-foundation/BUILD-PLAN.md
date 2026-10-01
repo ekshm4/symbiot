@@ -70,8 +70,7 @@ step 2 **backend** → step 3 **agent** → step 4 **integration**.
 ## 6. Repos
 
 - **`symbiot-docs`** (this repo): specs, plans and prompts.
-- **The code repo** (**NEEDS EK:** name) is a fresh repo for the Tauri v2
-  App and the Rust Agent (D-003). The existing `symbiot-1.0` is Electron;
-  only UI pieces that match the specs are ported from it.
+- **The code repo** (**NEEDS EK:** name, and whether code already exists)
+  holds the Tauri v2 App and the Rust Agent (D-003).
 - Layout inside the code repo follows each section's `SECTION.md` "Owns"
   paths. Increment 0 creates the skeleton of that layout.

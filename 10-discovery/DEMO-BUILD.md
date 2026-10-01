@@ -116,9 +116,8 @@ H3 passes (`VALIDATION-PLAN.md`).
 - **When:** L1 is what step 1 (frontend) and step 2 (backend) of each
   increment produce: the real App on `mock-agent` (D-063,
   `20-increments/`).
-- **Repo:** the App is Tauri v2 (D-003). The existing `symbiot-1.0` repo is
-  Electron, so L1 starts as a **fresh Tauri repo**. Only UI pieces that fit
-  the specs are ported from `symbiot-1.0`.
+- **Repo:** the App is Tauri v2 (D-003), built in the Symbiot code repo
+  (`00-foundation/BUILD-PLAN.md` §6).
 - **Demo mode:**
   - `SYMBIOT_DEMO=1` makes `02-backend/01-agent-connections/agent-client`
     connect to `mock-agent` (`00-foundation/mocks/mock-agent.md`) playing a

@@ -46,7 +46,12 @@ this file first, every session.
   as if it were Accepted. New decisions go in
   `00-foundation/decisions-log.md` as Proposed.
 - **After any doc change**, run `python3 tools/docs/check_docs.py`. It must
-  print `clean`.
+  print `clean`. If specs, decisions or increments changed, first run
+  `python3 tools/docs/toolcov.py && python3 tools/docs/gen_docs.py`. Never
+  hand-edit `README.md`, `COVERAGE.md` or `DECISIONS-NEEDED.md`.
+- **Artifacts** (`artifacts/`): when the tests or increments change, the
+  Test Tracker page is regenerated and republished, and its source here is
+  updated in the same PR.
 - **Approvals.** Never push to `main`, merge, post publicly or send email.
   Open a branch and a PR; Ek decides (D-058).
 - **Secrets.** Never write secrets, tokens or personal data into the repo,

@@ -18,6 +18,8 @@ unusual in one plain sentence, and lets you act safely.
 
 ## Read in this order
 
+Agents (Claude Code and others) start with **`AGENTS.md`**; `CLAUDE.md` points to it.
+
 1. **`MASTER-PLAN.md`**: why the project is shaped this way, and what
    comes next.
 2. **`10-discovery/README.md`**: how we find out whether it's worth
@@ -44,7 +46,8 @@ unusual in one plain sentence, and lets you act safely.
 | `99-integration/` | spec library: wiring, end-to-end tests, packaging, release | 5 | 33 |
 | `80-go-to-market/` | trust documents now; positioning, scope, pricing and launch after the gate | — | — |
 | `90-operations/` | the Ops Agent (project automation with approval gates) | — | — |
-| `tools/docs/` | `check_docs.py`: paths, behaviors vs tests, decisions, sections, increments, prompts. CI runs it. | — | — |
+| `artifacts/` | sources of the claude.ai pages: Test Tracker, Architecture Diagrams (+ rendered images) | — | — |
+| `tools/docs/` | `check_docs.py` (CI runs it), `gen_docs.py` (generated files), `toolcov.py` | — | — |
 | | | **152** | **925** |
 
 Every spec is a `product.md` (what and why, numbered behaviors, plain
@@ -61,11 +64,17 @@ called by a screen or marked palette-only (`COVERAGE.md` §5).
 - `00-foundation/CHANGES-passA.md`: increments, the return queue and the
   prompts folder
 
+Generated files (`README.md`, `COVERAGE.md`, `DECISIONS-NEEDED.md`, group
+READMEs) come from `tools/docs/gen_docs.py`. Edit the generator, not the
+output.
+
 ## File tree
 
 ```
 symbiot-docs/
 ├── README.md
+├── AGENTS.md
+├── CLAUDE.md
 ├── MASTER-PLAN.md
 ├── SECURITY.md
 ├── COVERAGE.md
@@ -235,10 +244,35 @@ symbiot-docs/
 ├── 90-operations/
 │   ├── OPS-AGENT.md
 │   └── README.md
+├── artifacts/
+│   ├── README.md
+│   ├── architecture-diagrams/
+│   │   ├── index.html
+│   │   └── images/
+│   │       ├── 01-agent-data-path.png
+│   │       ├── 01-agent-data-path.svg
+│   │       ├── 02-agent-control-path.png
+│   │       ├── 02-agent-control-path.svg
+│   │       ├── 03-agent-lifecycle.png
+│   │       ├── 03-agent-lifecycle.svg
+│   │       ├── 04-app-backend.png
+│   │       ├── 04-app-backend.svg
+│   │       ├── 05-operator-flow.png
+│   │       └── 05-operator-flow.svg
+│   └── test-tracker/
+│       └── index.html
 ├── tools/
 │   └── docs/
+│       ├── README.md
 │       ├── check_docs.py
-│       └── planned-paths.txt
+│       ├── gen_docs.py
+│       ├── maps.json
+│       ├── planned-paths.txt
+│       ├── toolcov.json
+│       ├── toolcov.py
+│       └── archive/
+│           ├── gen_increments.py
+│           └── increment_data.py
 └── .github/
     └── workflows/
         └── docs-check.yml

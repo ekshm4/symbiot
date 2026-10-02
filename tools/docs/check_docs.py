@@ -22,7 +22,7 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-GROUPS = ("00-foundation", "01-frontend", "02-backend", "03-agent", "10-discovery",
+GROUPS = ("00-foundation", "01-frontend", "02-backend", "03-agent", "10-discovery", "15-design",
           "20-increments", "80-go-to-market", "90-operations", "99-integration", "prompts")
 SPEC_GROUPS = ("01-frontend", "02-backend", "03-agent", "99-integration")
 SKIP_DIRS = ("archive", ".git", "node_modules")

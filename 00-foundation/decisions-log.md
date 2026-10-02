@@ -531,6 +531,82 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
 - **Consequences:** `prompts/README.md` is the index; `check_docs.py`
   checks every prompt's header.
 
+### D-067 — A global assistant, available from every screen
+- **Status:** Proposed
+- **Decision:**
+  - One AI assistant opens from anywhere: the title-bar Ask button, `Ctrl+J`,
+    a question typed into `Ctrl+K`, and "Ask about this" / Explain on any item.
+  - It opens with the current screen and selection attached as context.
+  - It runs as Copilot: it answers with read tools and proposes. Anything that
+    changes the machine becomes a plan the user reviews in Plan View.
+  - Copilot's ask/answer part moves from the return queue into increment 1
+    (`copilot` behavior 6); plan drafts arrive with increment 2 (behavior 5).
+  - Operator stays in the return queue.
+- **Why:** the AI is meant to make the work easier, so it has to be one
+  keystroke away on every screen. v2 of the design scattered it across three
+  places.
+- **Consequences:** new spec `01-frontend/05-ai-ui/assistant-panel`;
+  `20-increments/` updated; design prompt
+  `prompts/design/claude-design-assistant.md`.
+
+### D-068 — The agent adapts to the model
+- **Status:** Proposed
+- **Decision:**
+  - Every model gets a measured capability profile and a tool strategy:
+    native tools, schema-constrained JSON, a text protocol, or none (the App
+    gathers the facts and the model only writes the wording).
+  - Small models get at most 5 tools per turn, with simplified schemas.
+  - Every call is validated, repaired once, then degraded to the next
+    strategy. Nothing unvalidated runs.
+  - The App renders all cards, tables and plans from validated data. Model
+    output is plain text only.
+  - Explain has deterministic templates for the common alert types.
+  - A local eval suite scores each model per role, and the router uses those
+    scores.
+  - Models without native tools are no longer excluded.
+- **Why:** small local models (1–3B) are the private default (P1), but many
+  can't call tools or format output reliably. Excluding them would make AI
+  useless on exactly the machines Symbiot is for.
+- **Consequences:** new spec `02-backend/02-ai-engine/model-adapter`;
+  `llm-provider-interface` 1.1.0 adds §6 (additive); `llm-providers`
+  behavior 4 refreshed; `mock-llm` gains a tiny-model profile; spike S8
+  covers the strategies.
+
+### D-069 — Design handoff from Claude Design
+- **Status:** Proposed
+- **Decision:**
+  - The design is made in one Claude Design project and file, edited in place.
+  - Each version is copied to `15-design/versions/` and logged in
+    `15-design/DESIGN-LOG.md`.
+  - `15-design/SCREEN-MAP.md` maps every screen to its specs and increment.
+  - A new version is adopted through `prompts/design/design-to-specs.md`,
+    which produces one PR: map, spec differences, draft specs or queue entries
+    for anything new, and proposed token changes.
+  - The HTML is a reference, never product code (D-057).
+- **Why:** the design will keep moving. A fixed path from a new HTML file to
+  updated specs and a buildable increment avoids re-deciding everything each
+  time, and stops design from quietly adding scope.
+- **Consequences:** new folder `15-design/`; new prompts in
+  `prompts/design/`; `check_docs.py` checks the screen map's spec paths.
+
+### D-070 — Color roles: teal is the brand, pink is only the alarm
+- **Status:** Proposed
+- **Decision:**
+  - Teal `#17A398` is the brand and every primary or fix action.
+  - Pink `#F5256F` is used only for ACT NOW, flagged, failing and
+    destructive.
+  - Amber is caution and anything leaving the machine; blue `#4C8DFF` is FYI.
+  - Text on filled buttons is dark in the dark theme; the light theme uses
+    darker accent variants.
+  - Applied in design v2 (palette D).
+- **Why:** with one pink for both brand and danger, the App looked
+  permanently alarmed and real alarms stood out less. Separating the roles is
+  the change with the strongest support, more than any "attractive palette"
+  claim.
+- **Consequences:** `00-foundation/design/design-tokens.md` gets a 1.1.0
+  role update once this is accepted; the proposed values are noted in that
+  file meanwhile.
+
 ## Rejected or deferred
 
 ### D-048 — Central manager, fleet management and clustering

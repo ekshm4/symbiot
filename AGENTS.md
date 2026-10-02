@@ -23,6 +23,7 @@ this file first, every session.
 | Review interviews or prototype rounds | `prompts/discovery/` |
 | Plan the next increment or refresh specs | `prompts/planning/` |
 | Ops automation (reports, triage, drafts) | `prompts/ops/` (T1 to T10) + `90-operations/OPS-AGENT.md` |
+| Adopt a new design version from Claude Design | `15-design/README.md` + `prompts/design/design-to-specs.md` |
 | Edit docs or specs | this file §3, then `00-foundation/definition-of-ready.md` |
 
 ## 3. Rules

@@ -4,6 +4,13 @@
 for readability (D-033, proposed). All App UI uses these tokens — no raw
 colors or sizes in components.
 
+> **Proposed role change (D-070), applied in design v2:** teal `--ok` becomes the
+> brand and primary color; pink `--hot` is used only for ACT NOW, flagged,
+> failing and destructive; blue `#4C8DFF` is added for FYI. Text on filled
+> buttons is dark (`--bg`) in the dark theme. Light-theme accents: teal `#0B7A71`,
+> pink `#C8104F`, amber `#9A5B0B`, blue `#1D4ED8`. The values below change to
+> 1.1.0 once D-070 is accepted.
+
 ## 1. Color — dark (default)
 
 | Token | Value | Use |

@@ -2,7 +2,7 @@
 
 A section cannot be handed to a build agent while it relies on a Proposed decision (`00-foundation/definition-of-ready.md`). Accept, amend or reject each one below in `00-foundation/decisions-log.md`.
 
-**43 Proposed decisions.** New ones from the rebuild are marked.
+**47 Proposed decisions.** New ones from the rebuild are marked.
 
 | Decision | Title | Blocks (sections and specs that rely on it) |
 |---|---|---|
@@ -14,7 +14,7 @@ A section cannot be handed to a build agent while it relies on a Proposed decisi
 | D-019 | Coding agent sandbox | `02-backend/03-coding-runtime (section)`, `02-backend/03-coding-runtime/sandbox` |
 | D-020 | Coding agent execution context | `01-frontend/06-terminal-and-coding-ui (section)`, `02-backend/03-coding-runtime (section)` |
 | D-021 | Terminal lives in the App | `01-frontend/06-terminal-and-coding-ui (section)` |
-| D-022 | AI runs in the App only (v1) | `01-frontend/05-ai-ui (section)`, `02-backend/02-ai-engine (section)`, `03-agent/12-tool-api (section)`, `03-agent/12-tool-api/mcp-bridge`, `03-agent/13-cli-and-packaging (section)` |
+| D-022 | AI runs in the App only (v1) | `01-frontend/05-ai-ui (section)`, `02-backend/02-ai-engine (section)`, `02-backend/02-ai-engine/model-adapter`, `03-agent/12-tool-api (section)`, `03-agent/12-tool-api/mcp-bridge`, `03-agent/13-cli-and-packaging (section)` |
 | D-023 | Remote transport | `01-frontend/02-connections-ui (section)`, `02-backend/01-agent-connections (section)`, `03-agent/12-tool-api (section)`, `03-agent/12-tool-api/remote-server`, `99-integration (section)` |
 | D-024 | Kill Switch keeps the control channel | `03-agent/08-response-modules (section)`, `03-agent/08-response-modules/kill-switch` |
 | D-025 | Simple vs Pro | `01-frontend/01-ui-shell (section)`, `01-frontend/03-user-layer (section)`, `01-frontend/08-feature-views (section)` |
@@ -49,6 +49,10 @@ A section cannot be handed to a build agent while it relies on a Proposed decisi
 | D-064 | Phased scope | — |
 | D-065 | Spec library and increments | — |
 | D-066 | One prompts folder | — |
+| D-067 | A global assistant, available from every screen | `01-frontend/05-ai-ui/assistant-panel` |
+| D-068 | The agent adapts to the model | `01-frontend/05-ai-ui/assistant-panel`, `02-backend/02-ai-engine/llm-providers`, `02-backend/02-ai-engine/model-adapter` |
+| D-069 | Design handoff from Claude Design | — |
+| D-070 | Color roles: teal is the brand, pink is only the alarm | — |
 
 ## Settled in the rebuild
 

@@ -5,10 +5,10 @@ The Rust side of the Tauri App, running with the user's normal privileges: conne
 | Section | Specs | New | Behaviors | Purpose |
 |---|--:|--:|--:|---|
 | `01-agent-connections` | 2 | — | 13 | The App's Rust-side connection to every Symbiot Agent: the JSON-RPC client over the local Unix socket or paired mTLS, pairing with remote machines, and the TypeScript… |
-| `02-ai-engine` | 9 | — | 45 | All AI logic in Symbiot, on the App's Rust side: connect any local or cloud model (several at once), route each job to the right model, guard privacy, defend against… |
+| `02-ai-engine` | 10 | — | 55 | All AI logic in Symbiot, on the App's Rust side: connect any local or cloud model (several at once), route each job to the right model, guard privacy, defend against… |
 | `03-coding-runtime` | 4 | — | 21 | The Claude-Code-style coding agent's engine on the App's Rust side: workspaces with protected paths, the plan → edit → test → report loop and its tools, a bubblewrap… |
 | `04-local-app-data` | 2 | 2 | 12 | Everything the App keeps on disk for itself, on the App's Rust side: the local library of saved commands and notebooks (Symbiot's local-only replacement for Warp… |
-| **Total** | **17** | **2** | **91** | |
+| **Total** | **18** | **2** | **101** | |
 
 ## In this folder
 - `<nn>-<section>/SECTION.md` — the brief a build agent starts from (owned paths, contracts, mocks, build order, tools, acceptance, do-not-touch).

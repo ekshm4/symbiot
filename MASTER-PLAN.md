@@ -113,12 +113,12 @@ and stop" slice into two, so each one ships sooner.
 | Increment | User can | Specs | Behaviors |
 |-----------|----------|------:|----------:|
 | 0 — Walking skeleton | install a package and watch programs start in the App | 20 | 83 |
-| 1 — See | see what every program talks to; plain alerts; Explain | 46 | 195 |
-| 2 — Stop, and the server | block and stop safely with undo and audit; add a server | 23 | 121 |
-| **v1** | | **65** | **399 (43%)** |
-| Return queue (14 groups) | comes back on evidence | 96 | 526 |
+| 1 — See | see what every program talks to; plain alerts; Explain | 49 | 215 |
+| 2 — Stop, and the server | block and stop safely with undo and audit; add a server | 25 | 123 |
+| **v1** | | **68** | **421 (45%)** |
+| Return queue (14 groups) | comes back on evidence | 96 | 524 |
 
-All 925 behaviors are placed exactly once, and `tools/docs/check_docs.py`
+All 945 behaviors are placed exactly once (Pass B added 20), and `tools/docs/check_docs.py`
 checks this. Inside every increment the order is step 0 mocks → frontend →
 backend → agent → integration.
 

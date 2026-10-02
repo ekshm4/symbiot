@@ -1,6 +1,6 @@
 # Contract: LLM Provider Interface
 
-**Version:** 1.0.0 · **Status:** Draft-frozen
+**Version:** 1.1.0 (1.1.0: model profile, tool strategy and answer envelope, §6, D-068) · **Status:** Draft-frozen
 **Used by:** 02-backend/02-ai-engine (all subsections), 01-frontend/05-ai-ui, 02-backend/03-coding-runtime, mocks/mock-llm
 
 Any model, several at once (D-012). AI is optional (D-013).
@@ -115,3 +115,35 @@ interface RouteConfig {
 With no model configured, AI entry points show the empty state:
 *"No AI model added yet. Symbiot works without one — add a model anytime in
 Settings → AI."*
+
+## 6. Model profile, tool strategy and answer envelope (1.1.0, additive, D-068)
+
+```ts
+type ToolStrategy = "native" | "constrained" | "prompted" | "none";
+
+interface ModelProfile {
+  provider_id: string;
+  model: string;
+  native_tools: boolean;                         // measured by the probe
+  structured_output: "json_schema" | "json" | "none";
+  context_tokens: number;
+  tokens_per_sec?: number;
+  strategy: ToolStrategy;                        // chosen (auto) or overridden
+  eval?: { role: AiRole; score: number; at: string }[];   // 0–100 per role
+}
+
+interface AnswerEnvelope {
+  answer: string;                                // plain sentences, rendered escaped
+  evidence_refs: { kind: "event" | "alert" | "destination" | "process" | "check" | "machine"; id: string }[];
+  plan_draft?: PlanDraft;                        // action-schema; only "Review plan" is offered
+  confidence: "low" | "medium" | "high";
+  strategy_used: ToolStrategy;
+  degraded?: boolean;                            // true when the App gathered the facts itself
+}
+```
+
+- `ModelInfo.supports_tools` keeps its meaning (native tool API). A model
+  with `supports_tools: false` is **not** excluded. It runs with the
+  `constrained`, `prompted` or `none` strategy (`model-adapter`).
+- The App renders evidence, tables and plans from tool results and validated
+  envelope fields only. `answer` is shown as escaped plain text.

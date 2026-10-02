@@ -40,6 +40,7 @@ D-012, D-013, D-022, D-030, D-042 (Proposed)
 7. `operator/` — Tell Symbiot what you want in plain English ("free up disk space, safely"); the Operator investigates with read tools and proposes a plan you confirm step by step.
 8. `prompt-injection-defense/` — Make sure text found in logs, file names, web headers, DNS names or command output can never steer the AI into doing something the user didn't ask.
 9. `explain-this/` — One button on any alert, event, finding or terminal block that explains it in plain words: what happened, why it matters, what to do — with the technical reasoning below.
+10. `model-adapter/` — The agent adapts to the model: capability profiles, four tool strategies for models with or without native tools, small-model narrowing, validate → repair → degrade, App-rendered answers, explain templates and a local eval suite.
 
 ## Agent tools called
 | Agent tool / method | First used in |

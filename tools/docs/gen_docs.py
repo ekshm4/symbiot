@@ -69,7 +69,7 @@ int_b = sum(behaviors(f"99-integration/{x}/product.md") for x in int_specs)
 # ------------------------------------------------------------------ tree
 def tree():
     out = ["symbiot-docs/"]
-    top = ["README.md", "AGENTS.md", "CLAUDE.md", "MASTER-PLAN.md", "SECURITY.md", "COVERAGE.md", "DECISIONS-NEEDED.md", "00-foundation", "10-discovery", "20-increments", "prompts", "01-frontend", "02-backend", "03-agent", "99-integration", "80-go-to-market", "90-operations", "artifacts", "tools", ".github"]
+    top = ["README.md", "AGENTS.md", "CLAUDE.md", "MASTER-PLAN.md", "SECURITY.md", "COVERAGE.md", "DECISIONS-NEEDED.md", "00-foundation", "10-discovery", "15-design", "20-increments", "prompts", "01-frontend", "02-backend", "03-agent", "99-integration", "80-go-to-market", "90-operations", "artifacts", "tools", ".github"]
     def walk(path, prefix, depth):
         full = os.path.join(ROOT, path)
         entries = sorted(os.listdir(full), key=lambda x: (os.path.isdir(os.path.join(full, x)) and x not in ("contracts", "design", "mocks", "diagrams", "archive"), x))
@@ -256,12 +256,14 @@ Agents (Claude Code and others) start with **`AGENTS.md`**; `CLAUDE.md` points t
    comes next.
 2. **`10-discovery/README.md`**: how we find out whether it's worth
    building, and for whom.
-3. **`20-increments/README.md`**: what gets built, in which order, and the
+3. **`15-design/README.md`**: the design versions, and how a new one
+   flows into the specs.
+4. **`20-increments/README.md`**: what gets built, in which order, and the
    return queue.
-4. **`00-foundation/BUILD-PLAN.md`**: the rules for building. Then
+5. **`00-foundation/BUILD-PLAN.md`**: the rules for building. Then
    `vision.md`, `principles.md`, `decisions-log.md`.
-5. **`prompts/README.md`**: every prompt an agent runs, and when to use it.
-6. The spec library (`01-frontend`, `02-backend`, `03-agent`,
+6. **`prompts/README.md`**: every prompt an agent runs, and when to use it.
+7. The spec library (`01-frontend`, `02-backend`, `03-agent`,
    `99-integration`): only the specs the active increment pulls.
 
 ## Layout
@@ -270,6 +272,7 @@ Agents (Claude Code and others) start with **`AGENTS.md`**; `CLAUDE.md` points t
 |--------|------|------:|----------:|
 | `00-foundation/` | vision, principles, decisions, build plan, **contracts**, design tokens, mocks, diagrams | — | — |
 | `10-discovery/` | opportunity, personas, charter users, interview and test scripts, demo build, spikes, validation gate | — | — |
+| `15-design/` | Claude Design versions (v1, v2), screen → spec map, design log, and the adoption loop | — | — |
 | `20-increments/` | increments 0–2 (v1) and the ranked return queue; every behavior placed exactly once | — | — |
 | `prompts/` | design, build, discovery, planning and ops prompts, each with inputs, outputs and gate | — | — |
 | `01-frontend/` | spec library: the App's screens (React); full design brief in `DESIGN-BRIEF.md` | {fe[0]} | {fe[2]} |
@@ -295,6 +298,8 @@ called by a screen or marked palette-only (`COVERAGE.md` §5).
 - `00-foundation/CHANGES-wave1.md`: discovery, trust and the Ops Agent
 - `00-foundation/CHANGES-passA.md`: increments, the return queue and the
   prompts folder
+- `00-foundation/CHANGES-passB.md`: the global assistant, model-adaptive AI
+  and the design handoff
 
 Generated files (`README.md`, `COVERAGE.md`, `DECISIONS-NEEDED.md`, group
 READMEs) come from `tools/docs/gen_docs.py`. Edit the generator, not the

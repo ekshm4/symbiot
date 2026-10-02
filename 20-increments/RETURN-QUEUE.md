@@ -9,7 +9,7 @@ Everything here is part of the product (D-064). Nothing was deleted. A group com
 | 1 | Server attacks and emergency stop | 6 | 23 | ≥ 3 charter users run internet-facing servers and ask about logins, attacks or cutting the network |
 | 2 | Malware and what changed | 14 | 85 | H1 stories involve something changed, installed or hidden on a machine |
 | 3 | Developer protections | 6 | 26 | leaked-key or supply-chain stories in interviews |
-| 4 | AI agent watcher and coding agent | 17 | 89 | H3 passes (moves to rank 1 if it is the strongest pain) |
+| 4 | AI agent watcher and coding agent | 17 | 87 | H3 passes (moves to rank 1 if it is the strongest pain) |
 | 5 | DNS and threat intelligence | 4 | 25 | users ask whether a domain or address is known to be bad |
 | 6 | Containers and services | 4 | 17 | ≥ 3 users run Docker or long-running services on the watched servers |
 | 7 | Team buyer needs | 10 | 60 | H9 passes and team leads name these as must-haves |
@@ -78,7 +78,7 @@ Everything here is part of the product (D-064). Nothing was deleted. A group com
 | `01-frontend/06-terminal-and-coding-ui/diff-and-checkpoints` | all |  |
 | `01-frontend/06-terminal-and-coding-ui/natural-language-routing` | all |  |
 | `01-frontend/06-terminal-and-coding-ui/saved-commands-and-notebooks` | all |  |
-| `02-backend/02-ai-engine/copilot` | all |  |
+| `02-backend/02-ai-engine/copilot` | 1–4 | drafts of rules, policies, labels and commands; behavior 6 moved to inc-1, behavior 5 to inc-2 (D-067) |
 | `02-backend/02-ai-engine/operator` | all |  |
 | `02-backend/02-ai-engine/multi-model` | all |  |
 | `01-frontend/05-ai-ui/ai-activity-view` | all |  |

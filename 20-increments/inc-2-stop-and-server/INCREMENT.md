@@ -1,7 +1,7 @@
 # Increment 2 — Stop, and the server
 
 **Status:** Not started · after increment 1
-**Size:** 23 specs, 121 behaviors · **Time box:** 4–6 weeks (**NEEDS EK:** weekly hours)
+**Size:** 25 specs, 123 behaviors · **Time box:** 4–6 weeks (**NEEDS EK:** weekly hours)
 
 ## Goal
 A user can act safely — block a destination, stop a program — always through PLAN → CONFIRM → EXECUTE with dry run, undo and audit, and can watch a server from the laptop.
@@ -30,6 +30,7 @@ Screens first, against the testkit fakes and then `mock-agent` replaying fixture
 | `01-frontend/04-action-confirm-ui/confirm-dialogs` | all |  |
 | `01-frontend/04-action-confirm-ui/audit-viewer` | all |  |
 | `01-frontend/09-visual-views/globe-panels` | 5 | hop path (6, 7) waits for D-045 and spike S11 |
+| `01-frontend/05-ai-ui/assistant-panel` | 5 | plan card → Review plan (D-067) |
 
 ### Step 2 — Backend (the App's Rust side)
 Replaces the fakes at the contract boundary (`app-agent-protocol`, `tool-api`). The App now runs end to end against `mock-agent`.
@@ -38,6 +39,7 @@ Replaces the fakes at the contract boundary (`app-agent-protocol`, `tool-api`). 
 |------|-----------|------|
 | `02-backend/01-agent-connections/agent-client` | 3 | confirm as human, reconnect, key isolation |
 | `02-backend/01-agent-connections/agent-discovery-and-pairing` | all |  |
+| `02-backend/02-ai-engine/copilot` | 5 | plan drafts for the assistant (D-067) |
 
 ### Step 3 — Agent (`symbiotd`)
 Produces the same contract for real. `mock-agent` is swapped for the real Agent; the screens do not change.

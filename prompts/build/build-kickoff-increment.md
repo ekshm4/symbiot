@@ -16,7 +16,9 @@ You are the build agent for <<section path, e.g. 01-frontend/03-user-layer>> in
 Read, in order: 00-foundation/vision.md, principles.md (including "When principles
 conflict"), glossary.md, architecture.md, tech-stack.md, decisions-log.md,
 BUILD-PLAN.md; then the INCREMENT.md above; then the section's SECTION.md; then the
-contracts and mocks it lists.
+contracts and mocks it lists. Visual reference: the newest
+15-design/versions/ file and its 15-design/SCREEN-MAP.md rows (layout, spacing,
+states; never copy the prototype code).
 
 Your scope is ONLY the rows in INCREMENT.md for this section and step:
 <<paste the table rows: spec path | behaviors>>

@@ -474,6 +474,7 @@ Where every spec's behaviors are built: `inc-0`, `inc-1` and `inc-2` make up v1;
 | `01-frontend/04-action-confirm-ui/confirm-dialogs` | 6 | inc-2 |
 | `01-frontend/04-action-confirm-ui/plan-view` | 8 | inc-2 |
 | `01-frontend/05-ai-ui/ai-activity-view` | 3 | queue #4 |
+| `01-frontend/05-ai-ui/assistant-panel` | 10 | inc-1 [1–4, 6–10] · inc-2 [5] |
 | `01-frontend/05-ai-ui/model-settings-ui` | 4 | inc-1 |
 | `01-frontend/06-terminal-and-coding-ui/diff-and-checkpoints` | 5 | queue #4 |
 | `01-frontend/06-terminal-and-coding-ui/natural-language-routing` | 5 | queue #4 |
@@ -516,9 +517,10 @@ Where every spec's behaviors are built: `inc-0`, `inc-1` and `inc-2` make up v1;
 | `02-backend/01-agent-connections/agent-client` | 7 | inc-0 [1–2, 4–5] · inc-1 [6–7] · inc-2 [3] |
 | `02-backend/01-agent-connections/agent-discovery-and-pairing` | 6 | inc-2 |
 | `02-backend/02-ai-engine/ai-runtime` | 7 | inc-1 |
-| `02-backend/02-ai-engine/copilot` | 6 | queue #4 |
+| `02-backend/02-ai-engine/copilot` | 6 | inc-1 [6] · inc-2 [5] · queue #4 [1–4] |
 | `02-backend/02-ai-engine/explain-this` | 4 | inc-1 |
 | `02-backend/02-ai-engine/llm-providers` | 5 | inc-1 |
+| `02-backend/02-ai-engine/model-adapter` | 10 | inc-1 |
 | `02-backend/02-ai-engine/model-router` | 4 | inc-1 |
 | `02-backend/02-ai-engine/multi-model` | 4 | queue #4 |
 | `02-backend/02-ai-engine/operator` | 6 | queue #4 |

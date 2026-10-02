@@ -28,6 +28,7 @@ D-012, D-013, D-022, D-042 (Proposed)
 ## Specs in this section (build order)
 1. `model-settings-ui/` — Add, test and remove models; choose which model handles which job; set cloud permissions — understandable for non-coders.
 2. `ai-activity-view/` — A live list of what every AI role is doing and has done: role, model, local/cloud, tools used, plans proposed, and results.
+3. `assistant-panel/` — One AI assistant reachable from every screen (Ask, Ctrl J, Ctrl K questions, "Ask about this"), with context attached, App-rendered evidence and plan cards that only open Plan View.
 
 ## Agent tools called
 None directly — both views use `AiService` (from `02-backend/02-ai-engine`).

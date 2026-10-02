@@ -12,7 +12,7 @@ unusual in one plain sentence, and lets you act safely.
 | **Stage** | Discovery: charter-user interviews, the L0 prototype and feasibility spikes (`10-discovery/`) |
 | **Next gate** | Validation gate (`10-discovery/VALIDATION-PLAN.md` §4, D-061) |
 | **Active increment** | none yet. Increment 0 starts after the gate (`20-increments/`) |
-| **v1** | increments 0 → 1 → 2: 65 specs, 399 of 925 behaviors. The rest waits in a ranked return queue. Nothing is deleted. |
+| **v1** | increments 0 → 1 → 2: 68 specs, 421 of 945 behaviors. The rest waits in a ranked return queue. Nothing is deleted. |
 | **Build order** | inside every increment: frontend → backend → agent → integration (D-063) |
 | **Waiting on Ek** | `DECISIONS-NEEDED.md` and the `NEEDS EK` markers (Ops Agent T4 lists them) |
 
@@ -24,12 +24,14 @@ Agents (Claude Code and others) start with **`AGENTS.md`**; `CLAUDE.md` points t
    comes next.
 2. **`10-discovery/README.md`**: how we find out whether it's worth
    building, and for whom.
-3. **`20-increments/README.md`**: what gets built, in which order, and the
+3. **`15-design/README.md`**: the design versions, and how a new one
+   flows into the specs.
+4. **`20-increments/README.md`**: what gets built, in which order, and the
    return queue.
-4. **`00-foundation/BUILD-PLAN.md`**: the rules for building. Then
+5. **`00-foundation/BUILD-PLAN.md`**: the rules for building. Then
    `vision.md`, `principles.md`, `decisions-log.md`.
-5. **`prompts/README.md`**: every prompt an agent runs, and when to use it.
-6. The spec library (`01-frontend`, `02-backend`, `03-agent`,
+6. **`prompts/README.md`**: every prompt an agent runs, and when to use it.
+7. The spec library (`01-frontend`, `02-backend`, `03-agent`,
    `99-integration`): only the specs the active increment pulls.
 
 ## Layout
@@ -38,17 +40,18 @@ Agents (Claude Code and others) start with **`AGENTS.md`**; `CLAUDE.md` points t
 |--------|------|------:|----------:|
 | `00-foundation/` | vision, principles, decisions, build plan, **contracts**, design tokens, mocks, diagrams | — | — |
 | `10-discovery/` | opportunity, personas, charter users, interview and test scripts, demo build, spikes, validation gate | — | — |
+| `15-design/` | Claude Design versions (v1, v2), screen → spec map, design log, and the adoption loop | — | — |
 | `20-increments/` | increments 0–2 (v1) and the ranked return queue; every behavior placed exactly once | — | — |
 | `prompts/` | design, build, discovery, planning and ops prompts, each with inputs, outputs and gate | — | — |
-| `01-frontend/` | spec library: the App's screens (React); full design brief in `DESIGN-BRIEF.md` | 59 | 338 |
-| `02-backend/` | spec library: the App's Rust side | 17 | 91 |
+| `01-frontend/` | spec library: the App's screens (React); full design brief in `DESIGN-BRIEF.md` | 60 | 348 |
+| `02-backend/` | spec library: the App's Rust side | 18 | 101 |
 | `03-agent/` | spec library: `symbiotd` + CLI, a Wazuh-style agent and manager in one daemon | 71 | 463 |
 | `99-integration/` | spec library: wiring, end-to-end tests, packaging, release | 5 | 33 |
 | `80-go-to-market/` | trust documents now; positioning, scope, pricing and launch after the gate | — | — |
 | `90-operations/` | the Ops Agent (project automation with approval gates) | — | — |
 | `artifacts/` | sources of the claude.ai pages: Test Tracker, Architecture Diagrams (+ rendered images) | — | — |
 | `tools/docs/` | `check_docs.py` (CI runs it), `gen_docs.py` (generated files), `toolcov.py` | — | — |
-| | | **152** | **925** |
+| | | **154** | **945** |
 
 Every spec is a `product.md` (what and why, numbered behaviors, plain
 language) and a `tech.md` (plan, one named test per behavior), following
@@ -63,6 +66,8 @@ called by a screen or marked palette-only (`COVERAGE.md` §5).
 - `00-foundation/CHANGES-wave1.md`: discovery, trust and the Ops Agent
 - `00-foundation/CHANGES-passA.md`: increments, the return queue and the
   prompts folder
+- `00-foundation/CHANGES-passB.md`: the global assistant, model-adaptive AI
+  and the design handoff
 
 Generated files (`README.md`, `COVERAGE.md`, `DECISIONS-NEEDED.md`, group
 READMEs) come from `tools/docs/gen_docs.py`. Edit the generator, not the
@@ -85,6 +90,7 @@ symbiot-docs/
 │   ├── CHANGES-batch2.md
 │   ├── CHANGES-batch3.md
 │   ├── CHANGES-passA.md
+│   ├── CHANGES-passB.md
 │   ├── CHANGES-rebuild.md
 │   ├── CHANGES-wave1.md
 │   ├── README.md
@@ -159,6 +165,13 @@ symbiot-docs/
 │   └── templates/
 │       ├── charter-agreement.md
 │       └── session-notes.md
+├── 15-design/
+│   ├── DESIGN-LOG.md
+│   ├── README.md
+│   ├── SCREEN-MAP.md
+│   └── versions/
+│       ├── symbiot-desktop-v1.html
+│       └── symbiot-desktop-v2.html
 ├── 20-increments/
 │   ├── README.md
 │   ├── RETURN-QUEUE.md
@@ -172,7 +185,12 @@ symbiot-docs/
 │   ├── README.md
 │   ├── design/
 │   │   ├── claude-design-L0.md
-│   │   └── claude-design-full.md
+│   │   ├── claude-design-assistant.md
+│   │   ├── claude-design-full.md
+│   │   ├── claude-design-palette.md
+│   │   ├── claude-design-refine.md
+│   │   ├── claude-design-v2-fixes.md
+│   │   └── design-to-specs.md
 │   ├── build/
 │   │   ├── build-kickoff-increment.md
 │   │   └── spike-runner.md
@@ -200,7 +218,7 @@ symbiot-docs/
 │   ├── 02-connections-ui/  (3 specs)
 │   ├── 03-user-layer/  (6 specs)
 │   ├── 04-action-confirm-ui/  (3 specs)
-│   ├── 05-ai-ui/  (2 specs)
+│   ├── 05-ai-ui/  (3 specs)
 │   ├── 06-terminal-and-coding-ui/  (4 specs)
 │   ├── 07-canvas-builder/  (5 specs)
 │   ├── 08-feature-views/  (10 specs)
@@ -210,7 +228,7 @@ symbiot-docs/
 ├── 02-backend/
 │   ├── README.md
 │   ├── 01-agent-connections/  (2 specs)
-│   ├── 02-ai-engine/  (9 specs)
+│   ├── 02-ai-engine/  (10 specs)
 │   ├── 03-coding-runtime/  (4 specs)
 │   └── 04-local-app-data/  (2 specs)
 ├── 03-agent/

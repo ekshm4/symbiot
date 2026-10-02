@@ -25,3 +25,7 @@ without a real model, deterministically.
 5. Flag itself as `local` or `cloud` via `--locality` to test the privacy guard.
 6. Record every received request to a log for assertions (e.g. "no secret
    reached the cloud-flagged mock").
+7. `--profile tiny` behaves like a small local model for `model-adapter` tests:
+   no native tool calls, JSON that is sometimes malformed or wrapped in prose,
+   short context (4k), and occasional off-topic text. Scripts can force a
+   valid or invalid `AnswerEnvelope` (D-068).

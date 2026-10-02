@@ -1,7 +1,7 @@
 # Increment 1 — See
 
 **Status:** Not started · after increment 0
-**Size:** 46 specs, 195 behaviors · **Time box:** 6–8 weeks (**NEEDS EK:** weekly hours)
+**Size:** 49 specs, 215 behaviors · **Time box:** 6–8 weeks (**NEEDS EK:** weekly hours)
 
 ## Goal
 A user sees what every program on the laptop talks to, on the Globe and per program, and gets plain-language alerts with evidence and an Explain button. Read-only: nothing can be changed yet.
@@ -36,6 +36,7 @@ Screens first, against the testkit fakes and then `mock-agent` replaying fixture
 | `01-frontend/09-visual-views/globe` | all |  |
 | `01-frontend/09-visual-views/globe-panels` | 1–4 | hop path (6, 7) waits for D-045 and spike S11 |
 | `01-frontend/09-visual-views/services-tree` | 1, 5–6 | malware, quarantine and scan actions wait for their modules |
+| `01-frontend/05-ai-ui/assistant-panel` | 1–4, 6–10 | global assistant, read-only (D-067); plan card (5) in inc-2 |
 
 ### Step 2 — Backend (the App's Rust side)
 Replaces the fakes at the contract boundary (`app-agent-protocol`, `tool-api`). The App now runs end to end against `mock-agent`.
@@ -49,6 +50,8 @@ Replaces the fakes at the contract boundary (`app-agent-protocol`, `tool-api`). 
 | `02-backend/02-ai-engine/explain-this` | all |  |
 | `02-backend/02-ai-engine/privacy-guard` | all | P1 and P6 for any cloud model |
 | `02-backend/02-ai-engine/prompt-injection-defense` | all | P5 is a hard line |
+| `02-backend/02-ai-engine/model-adapter` | all | the agent adapts to the model (D-068) |
+| `02-backend/02-ai-engine/copilot` | 6 | ask/answer runs as Copilot with read tools only (D-067) |
 
 ### Step 3 — Agent (`symbiotd`)
 Produces the same contract for real. `mock-agent` is swapped for the real Agent; the screens do not change.

@@ -19,10 +19,10 @@ feasibility spikes are built.
 | Increment | What a user can do | Specs | Behaviors | Time box* |
 |-----------|-------------------|------:|----------:|----------|
 | [0 — Walking skeleton](inc-0-walking-skeleton/INCREMENT.md) | install a package and watch programs start in the App | 20 | 83 | 2–3 weeks |
-| [1 — See](inc-1-see/INCREMENT.md) | see what every program talks to; plain alerts; Explain | 46 | 195 | 6–8 weeks |
-| [2 — Stop, and the server](inc-2-stop-and-server/INCREMENT.md) | block and stop safely with undo and audit; add a server | 23 | 121 | 4–6 weeks |
-| **v1 total** | | **65** | **399 of 925 (43%)** | **12–17 weeks** |
-| [Return queue](RETURN-QUEUE.md) | 14 ranked groups that come back on evidence | 96 | 526 | — |
+| [1 — See](inc-1-see/INCREMENT.md) | see what every program talks to; plain alerts; Explain | 49 | 215 | 6–8 weeks |
+| [2 — Stop, and the server](inc-2-stop-and-server/INCREMENT.md) | block and stop safely with undo and audit; add a server | 25 | 123 | 4–6 weeks |
+| **v1 total** | | **68** | **421 of 945 (45%)** | **12–17 weeks** |
+| [Return queue](RETURN-QUEUE.md) | 14 ranked groups that come back on evidence | 96 | 524 | — |
 
 \* At an assumed 15–20 hours a week with AI build agents doing most of the
 coding. **NEEDS EK:** real weekly hours. Spec counts overlap, because a
@@ -61,7 +61,7 @@ flowchart LR
 ## Rules
 
 - A behavior belongs to **exactly one** increment or one queue group.
-  `tools/docs/check_docs.py` checks this for all 925.
+  `tools/docs/check_docs.py` checks this for all 945.
 - A spec is build-ready only while its increment is active
   (`00-foundation/definition-of-ready.md`).
 - Time boxes are fixed. If an increment doesn't fit, cut it **thinner**

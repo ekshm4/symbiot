@@ -1,0 +1,6 @@
+### normal NO_WAKEUP drain=10ms
+S2 {"phase":"normal","probes":true,"limits":false,"no_wakeup":true,"drain_ms":10,"elapsed_s":60.05,"generated":0,"seen":12091,"submitted":12091,"drop_ringfull":0,"drop_ratelimit":0,"sys_core_seconds":6.410,"sys_pct_of_one_core":10.674,"self_core_seconds":1.380,"self_pct_of_one_core":2.298,"peak_rss_kb":9888,"lat_us_p50":5076,"lat_us_p99":10093,"lat_us_max":10516,"lat_samples":12091,"recovery_ms":-1,"load_ms":50,"ncpu":8}
+### normal NO_WAKEUP drain=5ms
+S2 {"phase":"normal","probes":true,"limits":false,"no_wakeup":true,"drain_ms":5,"elapsed_s":60.05,"generated":0,"seen":12107,"submitted":12107,"drop_ringfull":0,"drop_ratelimit":0,"sys_core_seconds":6.360,"sys_pct_of_one_core":10.591,"self_core_seconds":1.620,"self_pct_of_one_core":2.698,"peak_rss_kb":9888,"lat_us_p50":2526,"lat_us_p99":5136,"lat_us_max":5260,"lat_samples":12107,"recovery_ms":-1,"load_ms":60,"ncpu":8}
+### normal NO_WAKEUP drain=2ms
+S2 {"phase":"normal","probes":true,"limits":false,"no_wakeup":true,"drain_ms":2,"elapsed_s":60.05,"generated":0,"seen":12097,"submitted":12097,"drop_ringfull":0,"drop_ratelimit":0,"sys_core_seconds":5.900,"sys_pct_of_one_core":9.825,"self_core_seconds":2.130,"self_pct_of_one_core":3.547,"peak_rss_kb":9956,"lat_us_p50":1042,"lat_us_p99":2081,"lat_us_max":2143,"lat_samples":12097,"recovery_ms":-1,"load_ms":60,"ncpu":8}

@@ -1,0 +1,9 @@
+Linux s1-fedora44 6.19.10-300.fc44.x86_64 #1 SMP PREEMPT_DYNAMIC Wed Mar 25 18:23:49 UTC 2026 x86_64 GNU/Linux
+---
+PRETTY_NAME="Fedora Linux 44 (Cloud Edition)"
+---
+BTF: present (6823041 bytes)
+---
+2
+               total        used        free      shared  buff/cache   available
+Mem:            1955         312        1602           4         180        1642

@@ -1,0 +1,13 @@
+kernel 7.0.0-31-generic · x86_64 · Ubuntu 24.04.4 LTS · BTF yes
+attach sched_process_exec   FAILED
+  IOError(Custom { kind: Other, error: "tracefs not found" })
+attach sched_process_exit   FAILED
+  IOError(Custom { kind: Other, error: "tracefs not found" })
+attach tcp_connect          OK
+attach udp_sendmsg          OK
+load+attach 57 ms
+tcp_connect pid 21963   uid 1000  s1-caps → 127.0.0.1:39953
+dns         pid 21963   uid 1000  s1-caps → 127.0.0.53:53
+udp_send    pid 21963   uid 1000  s1-caps → 127.0.0.1:9
+udp_send    pid 1462    uid 101   systemd-resolve → 127.0.0.1:35710
+S1_SUMMARY {"os":"Ubuntu 24.04.4 LTS","kernel":"7.0.0-31-generic","arch":"x86_64","btf":true,"load_ms":57,"attach":{"sched_process_exec":false,"sched_process_exit":false,"tcp_connect":true,"udp_sendmsg":true},"events":{"dns":1,"tcp_connect":1,"udp_send":2},"pass":false}

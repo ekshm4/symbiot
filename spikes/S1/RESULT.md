@@ -37,17 +37,22 @@ images verified against published checksums (Debian SHA512, Ubuntu SHA256, Fedor
 
 ### Capability sub-test (not required by the row, run because it was cheap)
 
-Same binary, no root, `cap_bpf,cap_perfmon,cap_sys_resource=ep` only:
+Two capability sets were tried, both as a non-root user via `setcap`:
 
-| Probe type | Result without root |
-|---|---|
-| `tcp_connect`, `udp_sendmsg` (kprobe) | **attach OK**, events flow |
-| `sched_process_exec/exit` (tracepoint) | **FAILED** — `IOError("tracefs not found")` |
+| Capability set | kprobes | tracepoints |
+|---|---|---|
+| The keep-set `03-agent/01-runtime/process-and-privileges` behavior 3 actually specifies — `cap_bpf, cap_perfmon, cap_sys_admin, cap_net_admin, cap_sys_ptrace, cap_dac_read_search, cap_kill, cap_sys_resource, cap_chown, cap_fowner` | **attach OK** | **attach OK** |
+| A narrower `cap_bpf, cap_perfmon, cap_sys_resource` | attach OK | **FAILED** — `IOError("tracefs not found")` |
 
-Cause, confirmed on the host: `/sys/kernel/tracing` is `drwx------ root root`. Attaching
-a tracepoint *by name* reads
-`/sys/kernel/tracing/events/sched/sched_process_exec/id`, and that is a **file-permission**
-check, which `CAP_BPF` and `CAP_PERFMON` do not satisfy. Also noted:
+**The documented keep-set is sufficient: the whole spike runs with no root at all.**
+Evidence in `logs/host-keepset.txt` (full keep-set) and `logs/host-caps-only.txt`
+(narrow set).
+
+Why the narrow set fails, confirmed on the host: `/sys/kernel/tracing` is
+`drwx------ root root`, and attaching a tracepoint *by name* reads
+`/sys/kernel/tracing/events/sched/sched_process_exec/id`. That is an ordinary
+file-permission check, which `CAP_BPF` and `CAP_PERFMON` do not affect —
+`CAP_DAC_READ_SEARCH`, which the real keep-set has, is what bypasses it. Also noted:
 `kernel.unprivileged_bpf_disabled = 2`, `kernel.perf_event_paranoid = 4`.
 
 ## 3. What surprised me
@@ -59,9 +64,12 @@ check, which `CAP_BPF` and `CAP_PERFMON` do not satisfy. Also noted:
    small, loop-free, and read a handful of fixed offsets. The spike's stated risk
    likely applies to larger programs (CO-RE-heavy, loops, big state machines), so it is
    **not retired for the real capture core** — only for probes of this shape.
-3. **Root is needed for tracepoints, but not for kprobes.** This contradicts the
-   natural reading of "drops to a fixed capability set" and is the most useful thing
-   the spike found (see §4).
+3. **`CAP_DAC_READ_SEARCH` is load-bearing for tracepoints, and nothing says so.**
+   The keep-set works, but only because of that one capability: name-based tracepoint
+   attach is a *file read* under `/sys/kernel/tracing`, which is `0700 root`. Trim that
+   capability from the keep-set and the process probes stop attaching, with an error
+   ("tracefs not found") that points nowhere near the cause. I found this by testing a
+   narrower set first and misreading the result as a gap in the spec; the spec is fine.
 4. **`bpf-linker` can no longer be `cargo install`ed here.** 0.11.1 needs `llvm-sys`
    231 (LLVM 23.1) and Ubuntu 24.04 ships LLVM 18, so the build fails on
    `could not find llvm-config`. The project's own README now calls `cargo install` "NOT
@@ -84,22 +92,22 @@ a kernel swap. Two gaps to state plainly rather than imply:
 - **arm64 is wholly untested.** D-015 promises aarch64; S1 cannot support that claim yet.
   Until a Pi 4 runs it, the arm64 half of D-015 rests on nothing.
 
-**The capability keep-set needs a decision.** `03-agent` says the Agent starts as root
-and drops to a fixed capability set. As measured, that keep-set cannot attach
-tracepoints. Three ways out, cheapest first:
+**The capability keep-set does not need a decision — it needs a comment.** As measured,
+the keep-set in `process-and-privileges` behavior 3 attaches everything with no root.
+Two things are worth writing down next to it:
 
-1. **Use raw tracepoints** (`BPF_PROG_TYPE_RAW_TRACEPOINT` / `bpf_raw_tracepoint_open`,
-   `aya::programs::RawTracePoint`). It attaches through the `bpf()` syscall and never
-   touches tracefs, so `CAP_BPF` + `CAP_PERFMON` suffice. **Recommended** — it removes
-   a privilege requirement instead of adding one.
-2. Attach the tracepoints **before** dropping privileges and keep only the link FDs.
-   Works, but every later re-attach needs root again.
-3. Add `CAP_DAC_OVERRIDE` to the keep-set. Cheapest to write, worst to defend — it is
-   a blanket override of file permissions.
+- **Why `CAP_DAC_READ_SEARCH` is in the set.** Today it reads as a general convenience.
+  It is in fact what makes tracepoint attach work at all, and removing it breaks the
+  process probes in a way the error message does not explain.
+- **Raw tracepoints would remove the dependency.** `BPF_PROG_TYPE_RAW_TRACEPOINT` /
+  `bpf_raw_tracepoint_open` (`aya::programs::RawTracePoint`) attaches through the
+  `bpf()` syscall and never touches tracefs, so the capture core would not need
+  `CAP_DAC_READ_SEARCH` for probes at all. That is an **optimisation to consider**, not
+  a fix for a defect — worth raising when the capture core is built, since a smaller
+  keep-set is easier to defend.
 
-This is the same family as the already-flagged mismatch that route probes need
-`CAP_NET_RAW`, which is not in the keep-set either. Both belong in one decision about
-what the keep-set actually is, with a behavior per capability saying why it is there.
+The separately-flagged mismatch stands on its own: route probes need `CAP_NET_RAW`,
+which the keep-set does not contain. That one is a real gap and still needs a decision.
 
 **Note for S2.** All numbers above are from KVM guests. They say nothing about CPU, RSS
 or p99 latency; S2 must run on bare metal and on the Pi.

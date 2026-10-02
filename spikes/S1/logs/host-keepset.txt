@@ -1,0 +1,15 @@
+kernel 7.0.0-31-generic · x86_64 · Ubuntu 24.04.4 LTS · BTF yes
+attach sched_process_exec   OK
+attach sched_process_exit   OK
+attach tcp_connect          OK
+attach udp_sendmsg          OK
+load+attach 52 ms
+exec        pid 50277   uid 1000  true
+exit        pid 50277   uid 1000  true
+tcp_connect pid 50270   uid 1000  s1-keepset → 127.0.0.1:35961
+dns         pid 50270   uid 1000  s1-keepset → 127.0.0.53:53
+udp_send    pid 50270   uid 1000  s1-keepset → 127.0.0.1:9
+dns         pid 1462    uid 101   systemd-resolve → 192.168.1.254:53
+udp_send    pid 1462    uid 101   systemd-resolve → 127.0.0.1:52834
+exit        pid 50278   uid 134   postgres
+S1_SUMMARY {"os":"Ubuntu 24.04.4 LTS","kernel":"7.0.0-31-generic","arch":"x86_64","btf":true,"load_ms":52,"attach":{"sched_process_exec":true,"sched_process_exit":true,"tcp_connect":true,"udp_sendmsg":true},"events":{"dns":2,"exec":1,"exit":2,"tcp_connect":1,"udp_send":2},"pass":true}

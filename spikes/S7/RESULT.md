@@ -54,7 +54,7 @@ traffic arrives differs. §4.6 records that the transparent path is untested.
 
 These are **separate stores with separate tooling**. A user who trusts the CA
 system-wide still has a browser that does not, and vice versa. Nothing in
-`03-agent/09-deep-inspection` says both must be handled (§4.1).
+`03-agent/09-traffic-and-privacy/tls-interception` says both must be handled (§4.1).
 
 ### 2.2 Interception works, and the proxy really does see plaintext
 
@@ -124,7 +124,7 @@ cheat its way to being faster.
 
 ## 4. Scope consequence
 
-### 4.1 `09-deep-inspection` must name both trust stores, and who installs them
+### 4.1 `tls-interception` must name both trust stores, and who installs them
 
 Measured: the system store and the NSS store are independent, with different
 tooling (`update-ca-certificates` vs `certutil -d sql:…`), and NSS is **per
@@ -202,7 +202,7 @@ and is completely unmeasured.
 - **No concurrency or load measurement**, no memory figure, and no measurement of
   what interception costs when hundreds of connections open at once — which is
   the case that matters on a desktop.
-- `09-deep-inspection` is **not in v1** (D-028 makes it opt-in and the row's own
+- `tls-interception` is **not in v1** (D-028 makes it opt-in and the row's own
   fallback is to defer it), so none of this is urgent.
 
 ## 5. What it would take to turn a fail into a pass

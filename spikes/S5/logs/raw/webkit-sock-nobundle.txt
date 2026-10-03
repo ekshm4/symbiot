@@ -1,0 +1,8 @@
+S5_PROBE webkit2gtk 2.52.6
+S5_PROBE loading file:///home/sng/projects/absolute-symbiot/symbiot/spikes/S5/app/dist/index.html?mode=native&rate=1000&endpoints=500&throttle=0&bundle=0&seconds=20
+S5_PROBE load finished
+S5_PROBE boot: 500 destinations, geo=true
+file:///home/sng/projects/absolute-symbiot/symbiot/spikes/S5/app/dist/index.html?mode=native&rate=1000&endpoints=500&throttle=0&bundle=0&seconds=20:565:14: CONSOLE LOG S5_SUMMARY {"mode":"native","renderer":"canvas2d","reduced":false,"target_rate":1000,"endpoints":500,"bundle_threshold":0,"ui_event_rate_sec":0,"seconds":20,"frames":832,"fps_from_median":58.8,"frame_ms_p50":17,"frame_ms_p95":36,"frame_ms_p99":48,"frame_ms_max":83,"events_in":19981,"events_per_s_in":999,"rows_rendered":10000,"skipped_for_display":0,"dropped_from_buffer":9981,"js_heap_mb":null,"startup_worst_frame_ms":64,"globe_ms_p50":1,"globe_ms_p99":5,"list_ms_p50":1,"list_ms_p99":3,"frame_budget_used_pct_p50":12,"frame_budget_used_pct_p99":48,"globe_ms_mean":1.346,"list_ms_mean":1.298,"frame_budget_used_pct_mean":15.9,"timer_resolution_ms":1,"arcs_peak":4078,"arcs_at_end":4001,"bundled_at_end":false,"frames_counted_incl_warmup":912,"meets_60fps":true,"meets_30fps_floor":true,"fps_mark_tolerance":">=58 counted as 60, vsync jitter"}
+S5_PROBE stream done, 28000 received
+S5_BRIDGE {"received":28000,"injected":28000,"batches":1708,"inject_failures":0,"emit_ms":16}
+S5_PROBE timeout reached, quitting

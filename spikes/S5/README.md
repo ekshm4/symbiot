@@ -18,6 +18,20 @@ has been measured**.
   events into the webview once per interval rather than one IPC message per
   event.
 
+## What `logs/` holds
+
+- `matrix-webkit.jsonl` / `matrix-blink.jsonl` — one `S5_SUMMARY` row per run,
+  each WebKitGTK row carrying the host-side `bridge` counters. **This is the
+  evidence `RESULT.md` cites**; every figure in it comes from here.
+- `mem-*.tsv` — memory sampled every 0.5 s over the probe's own process tree
+  (RSS and PSS), one file per run, written by `memsample.py`.
+- `raw/` — the filtered stdout of each run: the `S5_PROBE` load and boot lines,
+  the summary, the bridge counters, and any console errors or warnings.
+  Chrome's full verbose logs (~370 KB each, almost entirely unrelated GPU and
+  network chatter) are **deliberately not kept** — the numbers from them are
+  already in the `.jsonl`.
+- `environment.txt` — kernel, distro, CPU, GPU, engine and toolchain versions.
+
 ## Status
 
 **Not yet built or run.** It needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`,

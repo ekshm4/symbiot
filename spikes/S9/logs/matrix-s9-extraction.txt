@@ -1,0 +1,15 @@
+S9_SUMMARY {"trees":200,"sample_size":256,"train_events":10000,"fit_rows_after_label_holdout":9600,"train_ms":6.6,"train_ms_1240_fixture":6.5,"train_ms_no_subsample":145.3,"nodes_total":16372,"nodes_total_no_subsample":138312,"rss_before_kb":3416,"rss_peak_kb":5220,"score_n":120000,"score_ns_p50":11899,"score_ns_p99":14478,"score_ns_max":137862,"score_us_p99":14.478,"score_ns_p50_naive_leaf":13697,"score_ns_p99_naive_leaf":15865,"cached_leaf_speedup":1.10,"sysupd_exfil_score":-0.7309,"mean_normal_score":-0.4694,"threshold_at_contamination":-0.6588,"flagged_rate":0.0411,"contamination_configured":0.0400,"features":"hour_of_day|process_rarity|dest_country_rarity|dest_port_class|bytes_out_log|bytes_in_log|duration_log|first_seen_for_proc","sink":-115650.237}
+S9_CHECK ok   scoring < 50 µs per event — p99 14.478 µs (p50 11.899 µs)
+S9_CHECK ok   training 200 trees on 10k events < 60 s on a laptop — 6.6 ms
+S9_CHECK ok   RSS < 100 MB during training — peak 5.1 MB
+S9_CHECK ok   sysupd_exfil scores below −0.50 — -0.7309 (mean normal -0.4694)
+S9_CHECK ok   cached leaf correction — p99 14.478 µs cached against 15.865 µs naive, 1.10× 
+S9_CHECK ok   flagged rate within ±1% of contamination — 4.11% against 4.00%
+S9_EXTRACT {"case":"warm-cache","distinct_procs":500,"lru_cap":50000,"ns_p50":60,"ns_p99":71,"ns_max":5897,"evictions":0}
+S9_CHECK ok   extraction + scoring < 50 us (warm-cache) — extraction p99 0.071 us + scoring p99 14.478 us = 14.549 us
+S9_EXTRACT {"case":"50k-distinct-at-cap","distinct_procs":50000,"lru_cap":50000,"ns_p50":69,"ns_p99":143,"ns_max":53906,"evictions":0}
+S9_CHECK ok   extraction + scoring < 50 us (50k-distinct-at-cap) — extraction p99 0.143 us + scoring p99 14.478 us = 14.621 us
+S9_EXTRACT {"case":"over-cap-churn","distinct_procs":200000,"lru_cap":50000,"ns_p50":70,"ns_p99":503,"ns_max":38922,"evictions":3315}
+S9_CHECK ok   extraction + scoring < 50 us (over-cap-churn) — extraction p99 0.503 us + scoring p99 14.478 us = 14.981 us
+S9_BUDGET {"worst_total_p99_us":14.981,"headroom_x":3.34}
+S9_PI scoring would miss 50 µs only if the Pi were 3× slower than this core; training would miss 4 min only if 36329× slower

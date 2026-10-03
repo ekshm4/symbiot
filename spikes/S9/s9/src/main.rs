@@ -418,6 +418,30 @@ fn main() {
     let p99_naive = pct(&lat_naive, 0.99) as f64 / 1000.0;
     println!("S9_CHECK ok   cached leaf correction — p99 {:.3} µs cached against {:.3} µs naive, {:.2}× ", p99_us, p99_naive, p99_naive / p99_us.max(0.001));
     chk((rate - contamination).abs() <= 0.01, "flagged rate within ±1% of contamination", &format!("{:.2}% against {:.2}%", rate * 100.0, contamination * 100.0));
+    // Feature extraction: §4.4's "first thing to add". The 50 us budget is
+    // "per eligible event", and the first run measured only forest traversal.
+    let mut worst_total_p99 = 0.0f64;
+    for (label, distinct, cap) in [("warm-cache", 500u64, 50_000usize),
+                                   ("50k-distinct-at-cap", 50_000, 50_000),
+                                   ("over-cap-churn", 200_000, 50_000)] {
+        let (el, ev) = bench_extraction(60_000, distinct, cap, seed);
+        let ep50 = pct(&el, 0.50);
+        let ep99 = pct(&el, 0.99);
+        println!(
+            "S9_EXTRACT {{\"case\":\"{}\",\"distinct_procs\":{},\"lru_cap\":{},\"ns_p50\":{},\"ns_p99\":{},\"ns_max\":{},\"evictions\":{}}}",
+            label, distinct, cap, ep50, ep99, el.last().copied().unwrap_or(0), ev
+        );
+        let score_p99 = pct(&lat, 0.99) as f64 / 1000.0;
+        let total_p99 = ep99 as f64 / 1000.0 + score_p99;
+        if total_p99 > worst_total_p99 { worst_total_p99 = total_p99; }
+        chk(total_p99 < 50.0,
+            &format!("extraction + scoring < 50 us ({})", label),
+            &format!("extraction p99 {:.3} us + scoring p99 {:.3} us = {:.3} us",
+                     ep99 as f64 / 1000.0, score_p99, total_p99));
+    }
+    println!("S9_BUDGET {{\"worst_total_p99_us\":{:.3},\"headroom_x\":{:.2}}}",
+             worst_total_p99, 50.0 / worst_total_p99.max(0.001));
+
     // The Pi is the open question: report the slowdown that would break each budget.
     println!(
         "S9_PI scoring would miss 50 µs only if the Pi were {:.0}× slower than this core; training would miss 4 min only if {:.0}× slower",
@@ -442,4 +466,144 @@ fn serde_json(pairs: &[(&str, String)]) -> String {
         })
         .collect();
     format!("{{{}}}", body.join(","))
+}
+
+// ============================================================================
+// Feature extraction, added after the first run (see RESULT.md §6)
+//
+// §4.4 of the first write-up said the 50 µs budget is "per eligible event" but
+// only the forest traversal was measured, so the true cost is higher and the
+// 4.3× margin optimistic — and that measuring extraction was the first thing to
+// add. This adds it.
+//
+// `anomaly-scoring` behaviour 4: "Feature extraction state (rarity counters) is
+// bounded to 50k processes (LRU)." So the cost is a hash lookup plus LRU
+// bookkeeping per rarity feature, not arithmetic.
+// ============================================================================
+
+/// A bounded rarity counter, as behaviour 4 requires: at most `cap` entries,
+/// least-recently-used evicted. Kept deliberately simple — a HashMap plus a
+/// clock — because the point is to measure the lookup cost, not to win at LRU.
+struct RarityLru {
+    cap: usize,
+    seen: std::collections::HashMap<u64, (u32, u64)>, // key -> (count, last_used)
+    clock: u64,
+    evictions: u64,
+}
+
+impl RarityLru {
+    fn new(cap: usize) -> Self {
+        RarityLru {
+            cap,
+            seen: std::collections::HashMap::with_capacity(cap * 2),
+            clock: 0,
+            evictions: 0,
+        }
+    }
+
+    /// Returns rarity in 0..1 — 1.0 means never seen before.
+    fn rarity(&mut self, key: u64) -> f64 {
+        self.clock += 1;
+        let clock = self.clock;
+        if self.seen.len() >= self.cap && !self.seen.contains_key(&key) {
+            // SAMPLED eviction: look at a handful of entries and drop the
+            // oldest of those. The obvious implementation — scan the whole map
+            // for the true LRU — is O(cap) per event once at capacity, which at
+            // 50k entries made this benchmark take effectively forever. Redis
+            // does the same thing for the same reason, and `anomaly-scoring`
+            // behaviour 4 says "bounded to 50k (LRU)" without saying which,
+            // so the spec should say sampled (RESULT.md §6.3).
+            let mut victim = None;
+            let mut oldest = u64::MAX;
+            for (k, v) in self.seen.iter().take(8) {
+                if v.1 < oldest {
+                    oldest = v.1;
+                    victim = Some(*k);
+                }
+            }
+            if let Some(k) = victim {
+                self.seen.remove(&k);
+                self.evictions += 1;
+            }
+        }
+        let e = self.seen.entry(key).or_insert((0, clock));
+        e.0 = e.0.saturating_add(1);
+        e.1 = clock;
+        1.0 / (e.0 as f64)
+    }
+}
+
+/// A raw event as the capture layer would hand it over, before features.
+struct RawEvent {
+    hour: u32,
+    proc_key: u64,
+    country_key: u64,
+    port: u16,
+    bytes_out: u64,
+    bytes_in: u64,
+    duration_ms: u64,
+    first_seen_for_proc: bool,
+}
+
+/// Extract the eight features S9 scores on. This is the work the 50 µs budget
+/// is supposed to include and the first run left out.
+#[inline]
+fn extract_features(e: &RawEvent, procs: &mut RarityLru, countries: &mut RarityLru) -> [f64; NF] {
+    [
+        e.hour as f64,
+        procs.rarity(e.proc_key),
+        countries.rarity(e.country_key),
+        match e.port {
+            443 | 80 => 0.0,
+            22 | 53 | 8080 => 1.0,
+            _ => 2.0,
+        },
+        ((1 + e.bytes_out) as f64).ln(),
+        ((1 + e.bytes_in) as f64).ln(),
+        ((1 + e.duration_ms) as f64).ln(),
+        if e.first_seen_for_proc { 1.0 } else { 0.0 },
+    ]
+}
+
+fn bench_extraction(n: usize, distinct_procs: u64, lru_cap: usize, seed: u64) -> (Vec<u64>, u64) {
+    let mut rng = Rng::new(seed);
+    let mut procs = RarityLru::new(lru_cap);
+    let mut countries = RarityLru::new(256);
+    let mut lat: Vec<u64> = Vec::with_capacity(n);
+    let mut sink = 0.0f64;
+    // Warm, so the first allocations are not in the samples.
+    for i in 0..2000u64 {
+        let e = RawEvent {
+            hour: (i % 24) as u32,
+            proc_key: i % distinct_procs,
+            country_key: i % 40,
+            port: 443,
+            bytes_out: 1000,
+            bytes_in: 1000,
+            duration_ms: 10,
+            first_seen_for_proc: false,
+        };
+        sink += extract_features(&e, &mut procs, &mut countries)[1];
+    }
+    for i in 0..n {
+        let k = rng.next() % distinct_procs;
+        let e = RawEvent {
+            hour: rng.below(24) as u32,
+            proc_key: k,
+            country_key: rng.below(40) as u64,
+            port: if rng.below(10) < 8 { 443 } else { 4242 },
+            bytes_out: rng.below(2_000_000) as u64,
+            bytes_in: rng.below(400_000) as u64,
+            duration_ms: rng.below(30_000) as u64,
+            first_seen_for_proc: rng.below(100) < 5,
+        };
+        let t = Instant::now();
+        let f = extract_features(&e, &mut procs, &mut countries);
+        lat.push(t.elapsed().as_nanos() as u64);
+        sink += f[1];
+        let _ = i;
+    }
+    std::hint::black_box(sink);
+    lat.sort_unstable();
+    (lat, procs.evictions)
 }

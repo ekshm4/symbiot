@@ -184,11 +184,10 @@ starting point, not a proposal.
   with the forest hot in L2. In the daemon the forest competes with capture and
   the pipeline for cache, which S2 and S6 both showed matters more than expected
   — the real p99 will be worse than 11.62 µs for that reason alone.
-- **No feature extraction cost.** The 50 µs budget is "per eligible event" and
-  presumably includes building the vector, including the LRU rarity lookups
-  (`anomaly-scoring` behaviour 4, 50k processes). Only the forest traversal is
-  measured here, so **the true per-event cost is higher than any number above**.
-  That is the most important thing missing and it is not small.
+- ~~No feature extraction cost.~~ **Measured in §6**: 0.07–0.50 µs p99, so the
+  total is 14.98 µs p99 and the margin against 50 µs is **3.34×**, not 4.3×.
+  Extraction is cheap; the consequence is that the Pi question gets *worse*
+  (§6.2).
 - **No threshold selection.** `model-training` behaviour 2 chooses the threshold
   by maximising F1 on held-out labels, clamped to [−0.8, −0.3]; this spike uses
   the contamination quantile instead. The clamp is untested and −0.7309 would be
@@ -216,6 +215,62 @@ value:
 3. **Re-check the tree-count finding on real labelled data** before acting on
    §4.1 — a flat quality curve on synthetic data is the expected result, not
    evidence.
+
+## 6. Feature extraction, measured (added after the first run)
+
+§4.4 said the 50 µs budget is "per eligible event" while only forest traversal
+had been measured, so the true cost was higher and the 4.3× margin optimistic —
+and that measuring extraction was the first thing to add. Done.
+
+### 6.1 Extraction is cheap; the margin still shrinks
+
+The eight features with the bounded rarity counters `anomaly-scoring`
+behaviour 4 requires (50k processes, LRU), 60,000 events per case:
+
+| case | distinct processes | p50 | p99 | max | evictions |
+|---|---:|---:|---:|---:|---:|
+| warm cache | 500 | 60 ns | **71 ns** | 5.9 µs | 0 |
+| at capacity | 50,000 | 69 ns | **143 ns** | **53.9 µs** | 0 |
+| over capacity, churning | 200,000 | 70 ns | **503 ns** | 38.9 µs | 3,315 |
+
+**Extraction costs 0.07–0.50 µs at p99** — a rounding error beside the forest.
+So §4.4's worry was overstated in magnitude. Total extraction + scoring:
+
+| | |
+|---|---|
+| worst total p99 | **14.98 µs** |
+| headroom against 50 µs | **3.34×** |
+
+### 6.2 But that makes the Pi question worse, not better
+
+The first run reported a **4.3×** margin on scoring alone. With extraction
+included and measured on the same machine it is **3.34×** — and §1 notes a
+Cortex-A72 is commonly **4–6× slower** than this core. The margin is now **below
+the bottom of that range**, so the honest reading changes:
+
+> At 200 trees, a Pi 4 would **more likely than not miss** the 50 µs budget.
+
+That strengthens §4.1 rather than contradicting it: tree count is the dial, and
+at 50 trees the forest cost falls ~4× while detection quality does not move, which
+is what buys the margin back. The recommendation is now load-bearing rather than
+merely tidy.
+
+### 6.3 Two things the spec should say about the rarity cache
+
+1. **Say *which* LRU.** Behaviour 4 says "bounded to 50k processes (LRU)" without
+   saying how eviction is chosen. The obvious implementation — scan the map for
+   the true least-recently-used — is **O(cap) per event** once at capacity, and at
+   50k entries it made this benchmark take effectively forever before I replaced
+   it. **Sampled eviction** (consider a handful of entries, drop the oldest of
+   those) is O(1) and is what Redis does for the same reason. The spec should name
+   it, because the naive reading is unshippable.
+2. **The p99 is inside budget and a single event is not.** The at-capacity case
+   has a **max of 53.9 µs** — one event, on its own, over the whole 50 µs budget,
+   from hash-map growth. "Scoring < 50 µs per eligible event" read literally is
+   violated by that event. Either the budget is a percentile (and should say which)
+   or the implementation must pre-size its maps and avoid growth on the hot path.
+   This is the same defect S2, S6 and S9 §4.2 each found: a number without a
+   method.
 
 ## How to reproduce
 

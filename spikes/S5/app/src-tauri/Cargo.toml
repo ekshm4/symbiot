@@ -1,0 +1,27 @@
+[package]
+name = "s5-app"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Throwaway spike code. See ../../RESULT.md.
+#
+# Tauri v2 per D-003. The frontend is a single static HTML file in ../dist, so
+# there is no npm, no Vite and no beforeDevCommand — `cargo run --release` is
+# the whole build. serde_json is here because the socket carries real
+# JSON-RPC and the batches handed to the webview must be typed.
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bin]]
+name = "s5-app"
+path = "src/main.rs"
+
+[profile.release]
+debug = false

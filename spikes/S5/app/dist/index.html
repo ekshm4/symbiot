@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S5 — render budget probe</title>
+<!--
+  S5 spike webview. Throwaway. See ../../RESULT.md.
+
+  Deliberately one self-contained file: no npm, no bundler, no CDN. Three
+  reasons. (1) `globe` behavior 10 says the view performs no network requests,
+  and a CDN would break that. (2) It runs unchanged in the Tauri WebKitGTK
+  webview and in a plain browser, so the two engines can be compared — which
+  matters, because Tauri on Linux is WebKitGTK, not Blink. (3) It removes the
+  whole JS toolchain from a measurement that is about render cost.
+
+  What is measured, against the budgets rather than the looser spike row:
+    01-frontend/09-visual-views/SECTION.md — "Globe 60 fps with 500 endpoints
+      on integrated GPU (30 fps floor on a Pi-class display)"
+    globe behavior 7  — above 150 simultaneous arcs, bundle and show a density
+      ring instead of single arcs
+    event-stream-view behavior 1 — the stream visually adds at most one row per
+      `ui.event_rate_sec` while the table shows everything
+    event-stream-view behavior 4 — pausing freezes rendering but keeps
+      buffering, up to 10,000
+
+  Query parameters:
+    ?mode=synthetic|tauri   synthetic generates events in-page (isolates render
+                            cost from transport); tauri reads the real socket
+                            through the Rust side
+    ?rate=1000              events per second
+    ?endpoints=500          globe endpoints
+    ?bundle=150             arc-bundling threshold (0 disables bundling)
+    ?throttle=3             ui.event_rate_sec; 0 means render every event
+    ?renderer=canvas2d      canvas2d only for now; see RESULT.md on WebGL
+    ?reduced=1              globe behavior 9 / reduced motion
+    ?seconds=30             how long to measure before reporting
+-->
+<style>
+  :root {
+    /* Stand-ins for 00-foundation/design/design-tokens.md. A spike measures
+       frames, not brand, but the costs that matter (blur, shadow, opacity)
+       are kept so the numbers are not flattering. */
+    --bg: #0b0f12; --panel: #121820; --line: #1e2a35;
+    --fg: #d7e2ea; --dim: #7d8f9d;
+    --ok: #17a398; --watch: #e5a93c; --flagged: #f5256f; --fyi: #4c8dff;
+    --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+               font: 12px/1.45 var(--mono); overflow: hidden; }
+  #wrap { display: grid; grid-template-columns: 1fr 1fr; height: 100%; }
+  @media (max-width: 820px) { #wrap { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+  section { min-width: 0; min-height: 0; display: flex; flex-direction: column;
+            border-right: 1px solid var(--line); }
+  h2 { font-size: 11px; letter-spacing: .08em; margin: 0; padding: 8px 10px;
+       color: var(--dim); border-bottom: 1px solid var(--line); background: var(--panel);
+       display: flex; justify-content: space-between; gap: 8px; }
+  #strip { padding: 6px 10px; color: var(--dim); border-bottom: 1px solid var(--line); }
+  #globeWrap { position: relative; flex: 1; min-height: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #listOuter { flex: 1; min-height: 0; overflow-y: auto; position: relative; }
+  #spacer { position: relative; width: 100%; }
+  #rows { position: absolute; top: 0; left: 0; right: 0; will-change: transform; }
+  .row { display: grid; grid-template-columns: 92px 86px 128px 1fr 62px;
+         gap: 8px; padding: 3px 10px; border-bottom: 1px solid #16202a;
+         white-space: nowrap; overflow: hidden; height: 22px; align-items: center; }
+  .row .t { color: var(--dim); }
+  .row .p { color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+  .row .s { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+  .badge { font-size: 10px; padding: 0 5px; border-radius: 2px; text-align: center;
+           color: #06100e; }
+  .ok { background: var(--ok); } .watch { background: var(--watch); }
+  .flagged { background: var(--flagged); color: #fff; }
+  #hud { position: absolute; top: 8px; right: 8px; background: rgba(8,12,15,.86);
+         border: 1px solid var(--line); padding: 8px 10px; line-height: 1.6;
+         pointer-events: none; }
+  #hud b { color: var(--fyi); font-weight: 600; }
+  #verdict { padding: 8px 10px; border-top: 1px solid var(--line); background: var(--panel); }
+  .miss { color: var(--flagged); } .meet { color: var(--ok); }
+  button { font: inherit; background: #1b2530; color: var(--fg);
+           border: 1px solid var(--line); padding: 2px 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <section>
+    <h2><span>LIVE TRAFFIC — GEOLOCATED BY IP / DNS</span><span id="geoNote"></span></h2>
+    <div id="strip">—</div>
+    <div id="globeWrap"><canvas id="globe"></canvas><div id="hud">starting…</div></div>
+    <div id="verdict">measuring…</div>
+  </section>
+  <section style="border-right:0">
+    <h2>
+      <span>EVENT STREAM — CAPTURED TO SQLITE (REDACTED FIRST)</span>
+      <span><span id="today">0</span> EVENTS TODAY <button id="pause">PAUSE</button></span>
+    </h2>
+    <div id="strip2" style="padding:6px 10px;color:var(--dim);border-bottom:1px solid var(--line)">—</div>
+    <div id="listOuter"><div id="spacer"><div id="rows"></div></div></div>
+  </section>
+</div>
+<script>
+'use strict';
+const Q = new URLSearchParams(location.search);
+const qnum = (k, d) => { const v = parseFloat(Q.get(k)); return Number.isFinite(v) ? v : d; };
+const CFG = {
+  mode:      Q.get('mode') || 'synthetic',
+  rate:      qnum('rate', 1000),
+  endpoints: qnum('endpoints', 500),
+  bundle:    qnum('bundle', 150),
+  throttle:  qnum('throttle', 3),     // ui.event_rate_sec; 0 = every event
+  reduced:   Q.get('reduced') === '1' ||
+             matchMedia('(prefers-reduced-motion: reduce)').matches,
+  seconds:   qnum('seconds', 30),
+  renderer:  Q.get('renderer') || 'canvas2d',
+};
+
+// ----------------------------------------------------------------- frame timing
+// Frame-to-frame deltas from rAF. fps is reported as 1000/median-delta rather
+// than a count per wall second, because a count hides a bimodal frame time —
+// which is exactly the shape a janky compositor produces.
+const frames = [];        // steady-state only
+let firstFrame = 0, lastFrame = 0, startupMs = 0, warmFrames = 0;
+const WARMUP_MS = 1500;   // the first frames include layout, dest build and JIT
+// Frame DELTA is capped by vsync: at 60 Hz every configuration reads 16.7 ms
+// and the measurement cannot tell 150 endpoints from 1,000. What discriminates
+// is the WORK each frame does, so the time inside the draw calls is measured
+// separately. Budget headroom is then draw_ms against the 16.7 ms frame, which
+// is also the only honest way to say anything about a slower machine or a Pi.
+const drawMs = [], listMs = [];
+let arcsPeak = 0;
+// WebKitGTK clamps performance.now() to 1 ms, so a single sub-millisecond draw
+// reads as 0 or 1 and the percentiles above are coarse there. The running sums
+// are kept as well: quantisation averages out over a thousand frames, so
+// sum/frames is a usable mean where the percentiles are not.
+let drawSum = 0, listSum = 0, timedFrames = 0;
+const pct = (arr, p) => {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.round((s.length - 1) * p))];
+};
+
+// ----------------------------------------------------------------------- state
+const EV_CAP = 10000;               // event-stream-view behavior 4
+const ROW_H = 22;
+let events = [];                    // newest first, capped
+let totalEvents = 0, skippedForDisplay = 0, droppedFromBuffer = 0;
+let paused = false, pendingWhilePaused = 0;
+let dests = [];                     // destinations.list
+let activeArcs = [];                // {di, t0, open}
+let home = { name: 'Paris', lat: 48.86, lon: 2.35 };
+let geoPresent = true;
+let lastRowAdd = 0;
+
+const el = id => document.getElementById(id);
+const listOuter = el('listOuter'), rowsEl = el('rows'), spacer = el('spacer');
+
+// ------------------------------------------------------------------- the globe
+// Orthographic projection on a 2D canvas, with a bundled coarse graticule and
+// coastline stand-in. canvas2d is the pessimistic renderer: if it meets the
+// budget, a WebGL implementation certainly does. RESULT.md says so explicitly
+// rather than implying the measured number is the only possible one.
+const cv = el('globe'), ctx = cv.getContext('2d', { alpha: false });
+let W = 0, H = 0, R = 0, CX = 0, CY = 0, DPR = 1;
+let spin = 0;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const r = cv.getBoundingClientRect();
+  W = Math.max(1, Math.round(r.width));
+  H = Math.max(1, Math.round(r.height));
+  cv.width = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  R = Math.min(W, H) * 0.42; CX = W / 2; CY = H / 2;
+}
+addEventListener('resize', resize);
+
+const rad = d => d * Math.PI / 180;
+/** Orthographic. Returns null for points on the far side. */
+function project(lat, lon) {
+  const p = rad(lat), l = rad(lon - spin);
+  const cp = Math.cos(p), x = cp * Math.sin(l), y = Math.sin(p), z = cp * Math.cos(l);
+  if (z < 0) return null;
+  return [CX + R * x, CY - R * y, z];
+}
+
+function drawSphere() {
+  ctx.fillStyle = '#0d141b';
+  ctx.beginPath(); ctx.arc(CX, CY, R, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = '#17222d'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(CX, CY, R, 0, 6.2832); ctx.stroke();
+  // Graticule: bundled geometry, no network request (globe behavior 10).
+  ctx.strokeStyle = '#132029';
+  for (let lat = -60; lat <= 60; lat += 30) {
+    ctx.beginPath(); let started = false;
+    for (let lon = -180; lon <= 180; lon += 4) {
+      const q = project(lat, lon);
+      if (!q) { started = false; continue; }
+      started ? ctx.lineTo(q[0], q[1]) : (ctx.moveTo(q[0], q[1]), started = true);
+    }
+    ctx.stroke();
+  }
+  for (let lon = -180; lon < 180; lon += 30) {
+    ctx.beginPath(); let started = false;
+    for (let lat = -90; lat <= 90; lat += 4) {
+      const q = project(lat, lon);
+      if (!q) { started = false; continue; }
+      started ? ctx.lineTo(q[0], q[1]) : (ctx.moveTo(q[0], q[1]), started = true);
+    }
+    ctx.stroke();
+  }
+}
+
+const COL = { ok: '#17a398', watch: '#e5a93c', flagged: '#f5256f' };
+
+function drawArc(a, b, colour, alpha, lift) {
+  // A quadratic through a lifted midpoint: the cheap arc. Cost here is the
+  // per-path stroke, which is what 500 of them is meant to probe.
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  const dx = mx - CX, dy = my - CY;
+  const d = Math.hypot(dx, dy) || 1;
+  ctx.strokeStyle = colour;
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1]);
+  ctx.quadraticCurveTo(mx + (dx / d) * lift, my + (dy / d) * lift, b[0], b[1]);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function drawGlobe(now) {
+  drawSphere();
+  const hp = project(home.lat, home.lon);
+
+  if (!geoPresent) {
+    ctx.fillStyle = '#7d8f9d';
+    ctx.fillText('Add a GeoIP database in Settings to see locations', 14, H - 14);
+  }
+
+  // globe behavior 7: above the threshold, bundle and show a density ring.
+  const bundling = CFG.bundle > 0 && activeArcs.length > CFG.bundle;
+
+  if (bundling && hp) {
+    const n = activeArcs.length;
+    ctx.strokeStyle = COL.ok; ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(hp[0], hp[1], 10 + Math.min(40, n / 12), 0, 6.2832);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    // One bundled stroke per verdict per coarse bearing, rather than per arc.
+    const buckets = new Map();
+    for (const a of activeArcs) {
+      const d = dests[a.di]; if (!d) continue;
+      const key = d.verdict + '|' + Math.round(d.geo.location.lon / 30);
+      if (!buckets.has(key)) buckets.set(key, { d, n: 0 });
+      buckets.get(key).n++;
+    }
+    ctx.lineWidth = 1.5;
+    for (const { d, n: cnt } of buckets.values()) {
+      const q = project(d.geo.location.lat, d.geo.location.lon);
+      if (q) drawArc(hp, q, COL[d.verdict] || COL.ok, Math.min(0.9, 0.3 + cnt / 40), 18);
+    }
+  } else if (hp) {
+    ctx.lineWidth = 1;
+    for (const a of activeArcs) {
+      const d = dests[a.di]; if (!d) continue;
+      const q = project(d.geo.location.lat, d.geo.location.lon);
+      if (!q) continue;
+      // behavior 4: fade in and flow, then settle faint; reduced motion skips it.
+      const age = now - a.t0;
+      const alpha = CFG.reduced ? 0.55
+                  : age < 900 ? 0.35 + 0.55 * (1 - age / 900)
+                  : 0.3;
+      drawArc(hp, q, COL[d.verdict] || COL.ok, alpha, 14);
+    }
+  }
+
+  // Every endpoint gets a dot, bundling or not — that is the 500 in the budget.
+  for (let i = 0; i < dests.length; i++) {
+    const d = dests[i];
+    const q = project(d.geo.location.lat, d.geo.location.lon);
+    if (!q) continue;
+    ctx.fillStyle = COL[d.verdict] || COL.ok;
+    ctx.globalAlpha = d.verdict === 'ok' ? 0.72 : 1;
+    const r = d.verdict === 'flagged' ? 2.6 : 1.8;
+    ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 6.2832); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // behavior 1: home is a pulsing ring, not a dot.
+  if (hp) {
+    const pulse = CFG.reduced ? 0.6 : 0.45 + 0.35 * Math.abs(Math.sin(now / 700));
+    ctx.strokeStyle = '#4c8dff'; ctx.globalAlpha = pulse; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(hp[0], hp[1], 7, 0, 6.2832); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ------------------------------------------------------- the virtualized list
+// Only the visible window is in the DOM. The whole point: 1,000 events/s with
+// every row mounted is not a rendering question, it is a mistake.
+function drawList() {
+  const total = events.length;
+  spacer.style.height = (total * ROW_H) + 'px';
+  const top = listOuter.scrollTop;
+  const vh = listOuter.clientHeight || 1;
+  const first = Math.max(0, Math.floor(top / ROW_H) - 4);
+  const count = Math.min(total - first, Math.ceil(vh / ROW_H) + 8);
+  rowsEl.style.transform = 'translateY(' + (first * ROW_H) + 'px)';
+
+  let html = '';
+  for (let i = first; i < first + count; i++) {
+    const e = events[i]; if (!e) break;
+    html += '<div class="row"><span class="t">' + e.t + '</span>'
+          + '<span class="badge ' + e.v + '">' + e.v.toUpperCase() + '</span>'
+          + '<span class="p">' + e.p + '</span>'
+          + '<span class="s">' + e.s + '</span>'
+          + '<span class="t">' + e.port + '</span></div>';
+  }
+  rowsEl.innerHTML = html;
+}
+listOuter.addEventListener('scroll', () => { if (!paused) drawList(); });
+
+el('pause').onclick = () => {
+  paused = !paused;
+  el('pause').textContent = paused ? (pendingWhileText()) : 'PAUSE';
+  if (!paused) { pendingWhilePaused = 0; drawList(); }
+};
+const pendingWhileText = () => pendingWhilePaused ? pendingWhilePaused + ' NEW' : 'RESUME';
+
+// ------------------------------------------------------------------- ingestion
+function ingest(ev) {
+  totalEvents++;
+  const d = ev.destination, g = d && d.geo;
+  const row = {
+    t: (ev['@timestamp'] || '').slice(11, 19),
+    v: (ev.symbiot && ev.symbiot.verdict) || 'ok',
+    p: (ev.process && ev.process.name) || '—',
+    s: (d ? d.ip : '—') + (g && g.city_name ? '  ' + g.city_name : ''),
+    port: d ? d.port : '',
+  };
+
+  // behavior 4: paused freezes rendering, keeps buffering up to 10,000.
+  if (paused) {
+    pendingWhilePaused++;
+    el('pause').textContent = pendingWhileText();
+  }
+
+  // behavior 1: the table holds everything; visual insertion is throttled to
+  // one row per ui.event_rate_sec. Both readings of the spike row are
+  // measurable: throttle=0 renders every event.
+  const nowMs = performance.now();
+  const gate = CFG.throttle > 0 ? CFG.throttle * 1000 : 0;
+  if (gate === 0 || nowMs - lastRowAdd >= gate) {
+    lastRowAdd = nowMs;
+    events.unshift(row);
+    if (events.length > EV_CAP) { events.length = EV_CAP; droppedFromBuffer++; }
+  } else {
+    skippedForDisplay++;
+  }
+
+  const di = ev.symbiot && ev.symbiot.destination_index;
+  if (typeof di === 'number' && dests[di]) {
+    activeArcs.push({ di, t0: nowMs });
+  }
+}
+
+// Arcs fade a few seconds after the connection closes (behavior 4).
+function expireArcs(nowMs) {
+  const cutoff = nowMs - 4000;
+  let w = 0;
+  for (let i = 0; i < activeArcs.length; i++) {
+    if (activeArcs[i].t0 >= cutoff) activeArcs[w++] = activeArcs[i];
+  }
+  activeArcs.length = w;
+}
+
+// ------------------------------------------------------------------- transport
+
+// mode=native: the host process owns the Unix socket and injects batches here,
+// which is the same shape as the Tauri bridge (Rust reads the socket, batches,
+// hands the batch to the webview in one call). Exposed on window so a WebKitGTK
+// host can reach it with run_javascript.
+window.__s5_ingest = function (batch) {
+  for (let i = 0; i < batch.length; i++) ingest(batch[i]);
+  return batch.length;
+};
+window.__s5_boot = function (payload) {
+  if (payload && payload.destinations) dests = payload.destinations;
+  if (payload && payload.home) home = payload.home;
+  if (payload && typeof payload.geo_present === 'boolean') geoPresent = payload.geo_present;
+  return dests.length;
+};
+function synthesize() {
+  // In-page generation, matched to the mock agent's shapes, so render cost can
+  // be measured with the transport taken out of the question entirely.
+  let seq = 0, credit = 0, last = performance.now();
+  const step = () => {
+    const now = performance.now();
+    credit += (now - last) / 1000 * CFG.rate;
+    last = now;
+    let n = Math.floor(credit); credit -= n;
+    // Cap per tick so a long frame cannot produce an unbounded burst.
+    n = Math.min(n, Math.ceil(CFG.rate / 10));
+    for (let i = 0; i < n; i++) {
+      const di = (seq * 2654435761) % Math.max(1, dests.length);
+      const d = dests[di];
+      ingest({
+        '@timestamp': new Date().toISOString().replace('Z', '000Z'),
+        process: { name: ['chrome','curl','git','node','apt-get','dockerd'][seq % 6], pid: 1000 + (seq % 60000) },
+        destination: { ip: d ? d.ip : '0.0.0.0', port: [443,80,22,53,4242][seq % 5], geo: d ? d.geo : null },
+        symbiot: { verdict: d ? d.verdict : 'ok', destination_index: di },
+      });
+      seq++;
+    }
+    if (running) setTimeout(step, 8);
+  };
+  step();
+}
+
+async function tauriTransport() {
+  // The Rust side owns the socket and forwards batches; see src-tauri/src/main.rs.
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  await listen('s5://events', e => {
+    const batch = e.payload;
+    for (let i = 0; i < batch.length; i++) ingest(batch[i]);
+  });
+  const boot = await invoke('s5_connect', { rate: CFG.rate, endpoints: CFG.endpoints });
+  if (boot && boot.destinations) dests = boot.destinations;
+  if (boot && boot.home) { home = boot.home; geoPresent = boot.geo_present !== false; }
+  el('geoNote').textContent = geoPresent
+    ? 'geoip is computed locally, no lookup leaves the machine' : '';
+}
+
+function fakeDestinations(n) {
+  const C = [['Frankfurt','DE',50.11,8.68],['Ashburn','US',39.04,-77.49],['Sofia','BG',42.70,23.32],
+             ['Amsterdam','NL',52.37,4.90],['Singapore','SG',1.35,103.82],['Sao Paulo','BR',-23.55,-46.63],
+             ['Dublin','IE',53.35,-6.26],['Tokyo','JP',35.68,139.69],['Sydney','AU',-33.87,151.21],
+             ['Nairobi','KE',-1.29,36.82],['Mumbai','IN',19.08,72.88],['Toronto','CA',43.65,-79.38]];
+  let s = 12345;
+  const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const c = C[i % C.length];
+    out.push({
+      index: i,
+      ip: [1 + (i % 223), i % 256, (i * 7) % 256, 1 + (i % 254)].join('.'),
+      verdict: i % 60 === 7 ? 'flagged' : (i % 20 === 3 ? 'watch' : 'ok'),
+      seen_today: i % 3 !== 0,
+      geo: { country_iso_code: c[1], city_name: c[0],
+             location: { lat: Math.max(-85, Math.min(85, c[2] + (rnd() * 20 - 10))),
+                         lon: Math.max(-180, Math.min(180, c[3] + (rnd() * 40 - 20))) } },
+    });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------- the loop
+let running = true;
+function frame(now) {
+  if (!firstFrame) firstFrame = now;
+  if (lastFrame) {
+    const d = now - lastFrame;
+    // Frames before WARMUP_MS are counted and the worst kept as `startup_ms`,
+    // but kept out of the percentiles: a one-off 1 s first paint otherwise sets
+    // frame_ms_max and drags p99, which would be measuring startup, not smoothness.
+    if (now - firstFrame < WARMUP_MS) { if (d > startupMs) startupMs = d; }
+    else { frames.push(d); }
+    warmFrames++;
+  }
+  lastFrame = now;
+
+  if (!CFG.reduced) spin = (now / 120) % 360;
+  expireArcs(now);
+  if (activeArcs.length > arcsPeak) arcsPeak = activeArcs.length;
+  const dt0 = performance.now();
+  drawGlobe(now);
+  const dt1 = performance.now();
+  if (!paused) drawList();
+  const dt2 = performance.now();
+  if (now - firstFrame >= WARMUP_MS) {
+    drawMs.push(dt1 - dt0); listMs.push(dt2 - dt1);
+    drawSum += dt1 - dt0; listSum += dt2 - dt1; timedFrames++;
+  }
+
+  const flagged = dests.reduce((a, d) => a + (d.verdict === 'flagged' ? 1 : 0), 0);
+  const uniq = dests.length;
+  el('strip').textContent =
+    activeArcs.length + ' active connections · ' + uniq + ' unique destinations today · ' + flagged + ' flagged';
+  el('today').textContent = totalEvents.toLocaleString();
+  el('strip2').textContent = skippedForDisplay
+    ? skippedForDisplay.toLocaleString() + ' events skipped for display'
+    : (events.length.toLocaleString() + ' rows buffered');
+
+  const med = pct(frames, 0.5), p99 = pct(frames, 0.99);
+  el('hud').innerHTML =
+      'fps <b>' + (med ? (1000 / med).toFixed(1) : '—') + '</b>'
+    + '<br>frame p50 <b>' + med.toFixed(1) + ' ms</b>'
+    + '<br>frame p99 <b>' + p99.toFixed(1) + ' ms</b>'
+    + '<br>arcs <b>' + activeArcs.length + (CFG.bundle && activeArcs.length > CFG.bundle ? ' (bundled)' : '') + '</b>'
+    + '<br>endpoints <b>' + dests.length + '</b>'
+    + '<br>events/s in <b>' + (totalEvents / Math.max(0.001, (now - firstFrame) / 1000)).toFixed(0) + '</b>'
+    + '<br>globe <b>' + pct(drawMs, 0.5).toFixed(2) + ' ms</b> list <b>' + pct(listMs, 0.5).toFixed(2) + ' ms</b>'
+    + '<br>of 16.67 ms <b>' + (((pct(drawMs,0.5)+pct(listMs,0.5))/16.67)*100).toFixed(0) + '%</b>';
+
+  if ((now - firstFrame) / 1000 >= CFG.seconds) { report(); return; }
+  requestAnimationFrame(frame);
+}
+
+function report() {
+  running = false;
+  const med = pct(frames, 0.5), p95 = pct(frames, 0.95), p99 = pct(frames, 0.99);
+  const fps = med ? 1000 / med : 0;
+  if (!frames.length) { console.log('S5_ERROR no steady-state frames captured'); }
+  const secs = (lastFrame - firstFrame) / 1000;
+  const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null;
+  const out = {
+    mode: CFG.mode, renderer: CFG.renderer, reduced: CFG.reduced,
+    target_rate: CFG.rate, endpoints: dests.length,
+    bundle_threshold: CFG.bundle, ui_event_rate_sec: CFG.throttle,
+    seconds: +secs.toFixed(2), frames: frames.length,
+    fps_from_median: +fps.toFixed(1),
+    frame_ms_p50: +med.toFixed(2), frame_ms_p95: +p95.toFixed(2),
+    frame_ms_p99: +p99.toFixed(2),
+    frame_ms_max: +(frames.length ? Math.max(...frames) : 0).toFixed(2),
+    events_in: totalEvents,
+    events_per_s_in: +(totalEvents / Math.max(0.001, secs)).toFixed(0),
+    rows_rendered: events.length, skipped_for_display: skippedForDisplay,
+    dropped_from_buffer: droppedFromBuffer,
+    js_heap_mb: mem,
+    startup_worst_frame_ms: +startupMs.toFixed(2),
+    // The discriminating numbers: work per frame, against a 16.67 ms budget.
+    globe_ms_p50: +pct(drawMs, 0.5).toFixed(3),
+    globe_ms_p99: +pct(drawMs, 0.99).toFixed(3),
+    list_ms_p50: +pct(listMs, 0.5).toFixed(3),
+    list_ms_p99: +pct(listMs, 0.99).toFixed(3),
+    frame_budget_used_pct_p50: +(((pct(drawMs, 0.5) + pct(listMs, 0.5)) / 16.67) * 100).toFixed(1),
+    frame_budget_used_pct_p99: +(((pct(drawMs, 0.99) + pct(listMs, 0.99)) / 16.67) * 100).toFixed(1),
+    globe_ms_mean: timedFrames ? +(drawSum / timedFrames).toFixed(3) : 0,
+    list_ms_mean: timedFrames ? +(listSum / timedFrames).toFixed(3) : 0,
+    frame_budget_used_pct_mean: timedFrames
+      ? +((((drawSum + listSum) / timedFrames) / 16.67) * 100).toFixed(1) : 0,
+    timer_resolution_ms: (function () {
+      // Probe it, rather than assuming: Blink gives 0.1 ms on file://,
+      // WebKitGTK 1 ms. It decides how much the percentiles can be trusted.
+      let min = Infinity, a = performance.now();
+      for (let i = 0; i < 200000; i++) {
+        const b = performance.now();
+        if (b > a) { if (b - a < min) min = b - a; a = b; }
+      }
+      return min === Infinity ? null : +min.toFixed(4);
+    })(),
+    arcs_peak: arcsPeak, arcs_at_end: activeArcs.length,
+    bundled_at_end: CFG.bundle > 0 && activeArcs.length > CFG.bundle,
+    frames_counted_incl_warmup: warmFrames,
+    // A display locked to 60 Hz gives a 16.67 ms median, i.e. 59.98 fps, so a
+    // literal `>= 60` fails a perfect result. 58 is a 3% tolerance for vsync
+    // jitter; the raw fps and p99 are both reported so the mark can be re-judged.
+    meets_60fps: fps >= 58, meets_30fps_floor: fps >= 30,
+    fps_mark_tolerance: '>=58 counted as 60, vsync jitter',
+  };
+  const line = 'S5_SUMMARY ' + JSON.stringify(out);
+  console.log(line);
+  const v = el('verdict');
+  const ok = out.meets_60fps, floor = out.meets_30fps_floor;
+  v.innerHTML = '<span class="' + (ok ? 'meet' : 'miss') + '">'
+    + out.fps_from_median + ' fps</span> · p99 ' + out.frame_ms_p99 + ' ms · '
+    + out.endpoints + ' endpoints · ' + out.events_per_s_in + ' ev/s in · '
+    + (ok ? '60 fps met' : (floor ? '60 fps MISSED, 30 fps floor met' : 'below the 30 fps floor'))
+    + '<br><span style="color:var(--dim)">' + line + '</span>';
+  if (window.__TAURI__) {
+    try { window.__TAURI__.core.invoke('s5_report', { line }); } catch (_) {}
+  }
+}
+
+// --------------------------------------------------------------------- startup
+(async function main() {
+  resize();
+  if (CFG.mode === 'tauri' && window.__TAURI__) {
+    try { await tauriTransport(); }
+    catch (e) { console.log('S5_ERROR tauri transport failed: ' + e); dests = fakeDestinations(CFG.endpoints); }
+  } else if (CFG.mode === 'native') {
+    // The host calls __s5_boot then __s5_ingest; nothing is generated in-page.
+    el('geoNote').textContent = 'geoip is computed locally, no lookup leaves the machine';
+  } else {
+    dests = fakeDestinations(CFG.endpoints);
+    el('geoNote').textContent = 'geoip is computed locally, no lookup leaves the machine';
+    synthesize();
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

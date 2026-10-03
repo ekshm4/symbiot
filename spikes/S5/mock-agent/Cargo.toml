@@ -1,0 +1,19 @@
+[package]
+name = "s5-mock-agent"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Throwaway spike code. See ../RESULT.md.
+#
+# No dependencies on purpose: newline-delimited JSON-RPC 2.0 over a Unix
+# socket is small enough to hand-write, and it keeps the spike buildable
+# with nothing fetched. JSON is emitted with format!, not serde, for the
+# same reason — the shapes are fixed and come from the contracts.
+
+[[bin]]
+name = "s5-mock-agent"
+path = "src/main.rs"
+
+[profile.release]
+debug = false

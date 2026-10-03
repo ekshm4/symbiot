@@ -1,0 +1,15 @@
+# S11 environment
+
+host:
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.4 LTS
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)
+
+guests (qcow2 overlays, no host root, via ./run-guest.sh):
+  debian-12   kernel 6.1.0-53-cloud-amd64, net.ipv4.ping_group_range = 1 0 (empty)
+  ubuntu-2204 kernel 5.15.0-194-generic, net.ipv4.ping_group_range = 0 2147483647
+
+topology: 5 routers in a linear netns chain, 4 destination addresses each
+  (20 targets at hop depths 1-5); r3 drops outbound ICMP time-exceeded
+
+unprivileged runs use: setpriv --reuid=<s11user> --regid --clear-groups --inh-caps=-all --bounding-set=-all

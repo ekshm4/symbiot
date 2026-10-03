@@ -26,7 +26,7 @@ that marker exists, i.e. the probes are actually attached and capturing.
 
 | Target | Kernel | Package | One command | Install → protected | Service | Prompts | Leftovers |
 |---|---|---|---|---|---|---|---|
-| Debian 12 | 6.1.0-53 | `.deb` 473 KB | `apt-get install -y ./symbiotd_0.0.1-1_amd64.deb` | **8.9 s** (re-check 8.6 s) | active | **none** | **none** |
+| Debian 12 | 6.1.0-53 | `.deb` 473 KB | `apt-get install -y ./symbiotd_0.0.1-1_amd64.deb` | **8.9 s** (re-check 8.6 s; **but 1.1 s on re-run — see §6**) | active | **none** | **none** |
 | Ubuntu 22.04.5 | 5.15.0-194 | same `.deb` | same | **12.9 s** | active | **none** | **none** |
 | Fedora 44 | 6.19.10 | `.rpm` 520 KB | `dnf install -y ./symbiotd-0.0.1-1.x86_64.rpm` | **51.5 s** | active | **none** | **none** |
 
@@ -140,6 +140,46 @@ It passed. If a future run fails the mark, in the order worth checking:
    be written as soon as the probes attach, before storage opens, so "protected" stays
    early and honest.
 4. **Preflight on an unsupported box**: already exercised, aborts cleanly before unpack.
+
+## 6. Reproduced 2026-10-03, on a committed harness
+
+When this spike ran, its guest harness lived in a session scratchpad and was
+never committed, so §"How to reproduce" could not be followed — the gap recorded
+as `10-discovery/FEASIBILITY-SPIKES.md` §3.1 item 32. `run-guest.sh` (written for
+S4, shared with S7, S11 and S12) and `guest/s10-verify.sh` now close it for S10,
+as S1 already did for itself.
+
+**Every verdict reproduces. One number does not.**
+
+| Claim above | Re-run 2026-10-03, Debian 12 |
+|---|---|
+| install asks nothing (stdin closed) | **reproduces** — no conffile or debconf prompt |
+| runtime caps match the documented keep-set | **reproduces exactly** — all ten of `process-and-privileges` behaviour 3 (`cap_bpf`, `cap_chown`, `cap_dac_read_search`, `cap_fowner`, `cap_kill`, `cap_net_admin`, `cap_perfmon`, `cap_sys_admin`, `cap_sys_ptrace`, `cap_sys_resource`), no more and no fewer. Notably **no `cap_net_raw`**, which is the gap S1 flagged and S11 closed. |
+| `/var/lib/symbiot` is `0700 root` | **reproduces** |
+| `symbiot status` lies to a non-root user (§3.2 → **D-071**) | **reproduces exactly** — as root: "Symbiot is installed and protecting this machine"; as a normal user: "Symbiot is not protecting this machine yet." The defect is real and still there. |
+| `systemd-analyze` rates the unit **7.9 EXPOSED** | **reproduces exactly** |
+| purge leaves nothing | **reproduces** — every path listed in §2 is gone |
+| install → protected in **8.9 s** | **does not reproduce: 1.1 s, 8× faster** |
+
+**On the 8.9 s.** The re-run uses the same command this write-up names
+(`apt-get install -y ./symbiotd_0.0.1-1_amd64.deb`) and the same definition of
+protected (`symbiot status` reporting it, not merely `systemctl is-active` — an
+earlier attempt timed the weaker thing and had to be corrected). It still lands
+at 1.1 s. Both figures sit far inside the 120 s budget, so **the pass/fail verdict
+is unaffected** — but 8.9 s should not be quoted as a measurement. Neither
+write-up specifies the measurement boundary: whether the apt package lists were
+warm, whether copying the package into the guest counted, whether cloud-init
+overhead was inside the window. That is enough slack to explain 8×.
+
+The honest reading is the same lesson S1's re-run produced, only larger: **the
+verdicts in these spikes are robust and the timing figures are not**, because the
+method was not written down precisely enough to repeat. Where a number matters —
+the 120 s budget here, the 50 µs in S9 — the spec should say how it is measured,
+not just what it must be.
+
+Fedora and Ubuntu were not re-run (one guest fits at a time, and the `.rpm` path
+needs a Fedora guest); their rows stand unverified by this harness, as does the
+51.5 s figure, which has the most room to be wrong.
 
 ## How to reproduce
 

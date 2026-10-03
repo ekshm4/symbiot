@@ -325,5 +325,119 @@ else
   mark note "no browser installed" "firefox-esr could not be installed in this guest, so the browser half of the pass mark stays unverified"
 fi
 
+# ============================================================================
+# 12. Chrome, the other browser the row names (added 2026-10-03)
+#
+# Firefox was verified in check 11; the row says "Firefox, Chrome, curl". Chrome
+# and Chromium use NSS on Linux too, but read ~/.pki/nssdb rather than a profile
+# directory, so it is a genuinely different path through the same mechanism.
+#
+# Chromium's --dump-dom is stronger proof than Firefox's screenshot: it prints
+# the loaded DOM, so the origin's own body text appearing in it proves the page
+# really loaded through the proxy rather than a certificate error page rendering.
+# ============================================================================
+say "--- Chrome half: installing chromium ---"
+if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chromium </dev/null >/tmp/s7-cr-install.log 2>&1; then
+  CRVER=$(chromium --version 2>/dev/null | head -1)
+  say "chromium: ${CRVER:-installed}"
+else
+  CRVER=""
+  say "chromium install failed: $(tail -2 /tmp/s7-cr-install.log | tr -d '\n' | cut -c1-160)"
+fi
+
+if [ -n "$CRVER" ]; then
+  # Chromium reads the NSS user db at ~/.pki/nssdb regardless of --user-data-dir,
+  # and check 7 already populated it.
+  CRCERT=$(certutil -L -d sql:/root/.pki/nssdb 2>/dev/null | grep -c symbiot-s7)
+  say "CA entries in /root/.pki/nssdb: $CRCERT"
+
+  # Chromium's background services (sync, component update, optimization hints)
+  # open connections to real Google domains, and Chromium PINS those, so it
+  # rightly refuses a minted leaf for them. Counting raw handshake failures
+  # therefore measures Chromium's pinning, not whether interception works on the
+  # page under test -- the first version of this check did exactly that and
+  # reported a flat "Chrome REJECTED the leaf" off 2 failures it never attributed
+  # to a host. Isolate the origin, and judge per host.
+  CRFLAGS="--headless --no-sandbox --disable-gpu --disable-dev-shm-usage
+           --no-first-run --no-default-browser-check
+           --disable-background-networking --disable-sync --disable-component-update
+           --disable-features=OptimizationHints,Translate,MediaRouter
+           --virtual-time-budget=5000
+           --proxy-server=http://127.0.0.1:8082 --proxy-bypass-list=<-loopback>"
+
+  # run_chromium <tag> <extra-flags...> -> sets DOM/CRRC, leaves stats in $STATSF
+  run_chromium() {
+    local tag="$1"; shift
+    rm -rf "/tmp/s7-cr-profile-$tag"; rm -f /tmp/s7-proxy-stats.json
+    python3 /usr/local/bin/proxy.py 8082 >"/tmp/s7-proxy3-$tag.log" 2>&1 &
+    PROXY3=$!
+    for _ in $(seq 1 40); do grep -q S7_PROXY "/tmp/s7-proxy3-$tag.log" 2>/dev/null && break; sleep 0.1; done
+    DOM=$(timeout 120 chromium $CRFLAGS --user-data-dir="/tmp/s7-cr-profile-$tag" "$@" \
+          --dump-dom "https://$HOSTN/" 2>"/tmp/s7-cr-run-$tag.log")
+    CRRC=$?
+    sleep 2
+    kill $PROXY3 2>/dev/null
+    sleep 0.5
+    cp -f /tmp/s7-proxy-stats.json "/tmp/s7-cr-stats-$tag.json" 2>/dev/null || true
+  }
+
+  # read_stats <tag> <host> -> "inspected_host=N hs_host=N hs_other=N conns=N hosts=..."
+  read_stats() {
+    S7TAG="$1" S7HOST="$2" python3 - <<'PYY'
+import json, os
+tag, host = os.environ["S7TAG"], os.environ["S7HOST"]
+try:
+    d = json.load(open(f"/tmp/s7-cr-stats-{tag}.json"))
+except Exception:
+    print("inspected_host=0 hs_host=0 hs_other=0 conns=0 hosts=nostats"); raise SystemExit
+ins = d.get("inspected") or []
+errs = [e for e in (d.get("errors") or []) if e.get("stage") == "client_handshake"]
+ih = [i for i in ins if host in (i.get("host") or "")]
+hh = [e for e in errs if host in (e.get("host") or "")]
+ho = [e for e in errs if host not in (e.get("host") or "")]
+names = sorted({(e.get("host") or "?") for e in errs})
+print(f"inspected_host={len(ih)} hs_host={len(hh)} hs_other={len(ho)} "
+      f"conns={d.get('connections')} hosts={','.join(names) or 'none'}")
+if hh:
+    print("  our-origin handshake error: " + str(hh[0].get("err"))[:150])
+PYY
+  }
+
+  # Treatment: does Chromium accept our minted leaf on the strength of the CA
+  # being in its NSS db?
+  run_chromium trust
+  TBODY=$(printf '%s' "$DOM" | grep -c 's7-origin-ok' || true)
+  TRC=$CRRC
+  TST=$(read_stats trust "$HOSTN")
+  say "chromium[trust] rc=$TRC body-match=$TBODY; $TST"
+  say "chromium[trust] stderr: $(tail -3 /tmp/s7-cr-run-trust.log 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+
+  # Control: --ignore-certificate-errors removes trust from the question entirely.
+  # If the control is inspected and the treatment is not, the finding is about the
+  # trust store alone, not about whether the proxy can carry Chromium's traffic.
+  run_chromium ignore --ignore-certificate-errors
+  CBODY=$(printf '%s' "$DOM" | grep -c 's7-origin-ok' || true)
+  CRC2=$CRRC
+  CST=$(read_stats ignore "$HOSTN")
+  say "chromium[ignore-cert-errors] rc=$CRC2 body-match=$CBODY; $CST"
+
+  TINS=$(printf '%s' "$TST" | sed -n 's/.*inspected_host=\([0-9]*\).*/\1/p')
+  THS=$(printf '%s' "$TST" | sed -n 's/.*hs_host=\([0-9]*\).*/\1/p')
+  CINS=$(printf '%s' "$CST" | sed -n 's/.*inspected_host=\([0-9]*\).*/\1/p')
+
+  if [ "${TBODY:-0}" -ge 1 ] && [ "${TINS:-0}" -gt 0 ] && [ "${THS:-0}" -eq 0 ]; then
+    mark ok "Chrome works through interception too" "chromium (${CRVER}) loaded the origin's own body through the proxy and the proxy inspected it, trusting the CA from its NSS db; 0 handshake rejections for $HOSTN. Both browsers the row names are now verified"
+  elif [ "${THS:-0}" -gt 0 ]; then
+    mark no "Chrome works through interception too" "chromium REJECTED the minted leaf for $HOSTN itself: $THS client handshake failures with the CA present in ~/.pki/nssdb (control with --ignore-certificate-errors inspected ${CINS:-0}). Chromium needs a trust path the NSS user db does not give it"
+  elif [ "${CINS:-0}" -gt 0 ]; then
+    mark no "Chrome works through interception too" "chromium never completed the request under normal trust (inspected 0, no handshake error for $HOSTN) yet the --ignore-certificate-errors control was inspected ${CINS} time(s) -- so the proxy can carry its traffic and the CA in the NSS db is not being honoured"
+  else
+    mark note "the Chrome result is inconclusive" "treatment: $TST / control: $CST / rc=$TRC,$CRC2 body=$TBODY,$CBODY; neither run reached the proxy, so this says nothing about trust. See /tmp/s7-cr-run-*.log"
+  fi
+else
+  mark note "chromium not installed" "the Chrome half of the row stays unverified; Firefox is covered by check 11"
+fi
+
+
 echo "S7_SUMMARY {\"kernel\":\"$(uname -r)\",\"ms_via_proxy\":$VIA,\"ms_direct\":$DIR,\"checks_pass\":$PASS,\"checks_fail\":$FAIL,\"checks_noted\":$NOTED}"
 echo "S7_DONE"

@@ -57,6 +57,21 @@ Budgets, quoted not invented:
 | `03-agent/01-runtime/SECTION.md` | < 0.3% of one core idle · < 25 MB RSS · startup to ready < 2 s |
 | `storage-api.md` §5 | events: 30 days **or 5 GB**, whichever first |
 
+### 2.0 Every budget line, scored
+
+| Budget | As the specs are written | Best configuration measured |
+|---|---|---|
+| p99 < 100 ms end to end | **missed** — 116.8 s at 5,000 ev/s, 639 ms at 200 ev/s | **met** — 21.8 ms at 5,000 ev/s on this HDD, 21.2 ms on tmpfs (§5) |
+| < 1 core-% per 1,000 ev/s | **missed ~9×** — storage alone is ~8.7 core-%/1k ev/s | **missed ~2.8×** — 2.8 core-%/1k ev/s, of which 1.6 is the cipher |
+| RSS < 60 MB | **missed** — 88.0 MB at 5,000 ev/s (the 50,000-event queue, §2.1) | **met** — 27.4 MB |
+| RSS < 60 MB with 500 rules | **untested** — there is no rules engine here | — |
+| events: 30 days **or** 5 GB | **contradictory** — 5 GB is 5.5 h at 200 ev/s (§2.5) | unchanged; this is a measurement, not a setting |
+| startup to ready < 2 s | **at risk** — store open alone is 0.44–1.00 s on x86 (§4.5) | — |
+| runtime < 0.3% of one core **idle**, < 25 MB RSS | **not measured** — S6 has no idle mode; the store is either being written to or closed. Worth a row of its own when the daemon exists. |  — |
+
+Two of these are met only in a configuration that does not exist in the specs
+yet (§5), and two cannot be met by tuning at all (§4.1, §4.4).
+
 ### 2.1 The headline: the index set, not the cipher
 
 20 s runs, `synchronous=NORMAL`, batch 500, default auto-checkpoint
@@ -365,8 +380,9 @@ KDF iteration count is tunable (`PRAGMA kdf_iter`) at a stated security cost.
 The budget clause is reachable on this hardware, and the spike already measured
 the combination that does it — **batch 100, `wal_autocheckpoint=0` with a
 background PASSIVE checkpointer, `synchronous=NORMAL`, and the index set cut**:
-**4,961 events/s stored, 0% shed, p99 21.2 ms** against a 100 ms budget, 308 B
-of WAL per event (tmpfs) / 1,390 B (HDD).
+on this HDD **4,798 events/s stored, 0% shed, p99 21.8 ms** against a 100 ms
+budget and 1,390 B of WAL per event; on tmpfs 4,961 events/s, p99 21.2 ms, 308 B
+per event.
 
 What remains after that is not fixable by tuning:
 

@@ -1,0 +1,20 @@
+# S6 environment
+
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.4 LTS
+CPU(s):                                  8
+Model name:                              11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+Thread(s) per core:                      2
+
+filesystem for the test database:
+/dev/sda2       916G  281G  589G  33% /
+NAME ROTA MODEL
+sda     1 WDC WD10SPZX-08Z10
+
+SQLCipher: 4.5.7 community (bundled from source via rusqlite 0.32.1 bundled-sqlcipher, linked against system OpenSSL)
+OpenSSL 3.0.16 11 Feb 2025 (Library: OpenSSL 3.0.16 11 Feb 2025)
+cargo 1.99.0 (5f94df478 2026-08-27)
+rustc 1.99.0 (b940084d7 2026-09-28)
+
+build:
+OPENSSL_NO_PKG_CONFIG=1 OPENSSL_LIB_DIR=/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=/usr/include cargo build --release

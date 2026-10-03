@@ -1,0 +1,5 @@
+PASS behavior 1: 256-bit key, 0600 key file in a 0700 dir — 256 bits, key 600, dir 700
+PASS behavior 3: plain SQLite cannot open the encrypted file — sqlite3 exit Some(26), stderr "Error: in prepare, file is not a database (26)"
+PASS control: the same file opens with the key and holds the row — Ok(1)
+PASS behavior 2: a key file wider than 0600 is detectable (the Agent must refuse) — mode 644 -> would report 'storage key permissions too open'
+CHECKS pass=4 fail=0

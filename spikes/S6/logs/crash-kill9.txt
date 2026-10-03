@@ -1,0 +1,5 @@
+killed -9 after last reported commit: 12000 rows
+/tmp/s6-crash.db             13701120 B
+/tmp/s6-crash.db-shm            32768 B
+/tmp/s6-crash.db-wal          5331312 B
+AFTER_KILL rows=12500 integrity_check=ok

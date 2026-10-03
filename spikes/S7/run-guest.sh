@@ -112,7 +112,7 @@ QPID=$!
 # boot a floor before believing any sentinel, and report QEMU's own death rather
 # than swallowing it.
 START=$(date +%s)
-DEADLINE=$(( START + 480 ))
+DEADLINE=$(( START + 900 ))
 REASON=""
 while :; do
   if ! kill -0 "$QPID" 2>/dev/null; then REASON="qemu exited on its own"; break; fi
@@ -120,7 +120,7 @@ while :; do
      grep -q 'GUEST_HARNESS_COMPLETE\|S7_DONE' "$LOG" 2>/dev/null; then
     REASON="sentinel seen"; sleep 3; break
   fi
-  if [ "$(date +%s)" -gt "$DEADLINE" ]; then REASON="TIMEOUT after 480 s"; break; fi
+  if [ "$(date +%s)" -gt "$DEADLINE" ]; then REASON="TIMEOUT after 900 s"; break; fi
   sleep 2
 done
 kill "$QPID" 2>/dev/null || true

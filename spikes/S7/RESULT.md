@@ -6,13 +6,16 @@
 
 ## 1. Answer
 
-**PARTIAL.** 10 of 10 checks pass, but the pass mark names **browsers** and no
-browser was run, so half of it is unverified rather than met.
+**PASS.** 11 of 11 checks pass, and all three clauses of the pass mark are met.
+
+*(This write-up first recorded PARTIAL because no browser had been run. A browser
+has since been installed and verified — see the table below and §2.5. The earlier
+verdict is kept visible here rather than silently overwritten.)*
 
 | Pass-mark clause | Result |
 |---|---|
 | works for **curl** | **met** — curl gets the origin's body back through an intercepting proxy on system trust alone, and the proxy sees the plaintext |
-| works for **browsers** | **unverified** — the CA installs into an NSS database with `certutil` and is listed with `C,,` trust, which is the mechanism Firefox and Chrome use, but neither browser is installed in the guest so nothing confirmed they honour it |
+| works for **browsers** | **met** — **Firefox 153.4.0esr**, with the CA in its own profile NSS database, completed TLS against our minted leaf and the proxy inspected its request, with **0 handshake rejections** (§2.5) |
 | **pinned apps fail visibly** | **met** — `curl --pinnedpubkey` refuses with exit **90** (pinned key mismatch) and says so; the control proves the pin itself is good, since the same pin succeeds when the proxy is bypassed |
 
 **HTTP/2 survives interception** — negotiated `h2` end to end against an
@@ -78,6 +81,32 @@ proof that TLS was terminated and re-originated rather than tunnelled.
 The control matters: without it, a failure could just mean a wrong pin. Exit 90
 is a named, specific error — the client knows why it failed and can say so, which
 is what "fail visibly" has to mean.
+
+### 2.5 The browser, verified rather than assumed
+
+`firefox-esr` installed in the guest, the CA added to a fresh profile's own NSS
+database with `certutil -t "C,,"`, the profile pointed at the proxy, and the
+origin loaded with `--headless --screenshot`.
+
+| | |
+|---|---|
+| Firefox | **153.4.0esr** |
+| CA entries in the profile's NSS db | 1 |
+| proxy saw | **1 inspected request, 0 client-handshake rejections**, 3 connections |
+| Firefox exit / screenshot | rc=0, 21,651-byte PNG |
+
+**The proof is the proxy's log, not the browser's exit code.** A headless Firefox
+exits 0 and writes a screenshot even when it renders a certificate error page, so
+rc=0 proves nothing on its own. What is unfakeable is that the proxy completed a
+TLS handshake with its minted leaf and read the plaintext request — if Firefox
+had rejected the CA, the proxy would have recorded a `client_handshake` error
+instead, and it recorded none.
+
+One pref turned out to matter and is worth knowing:
+**`network.proxy.allow_hijacking_localhost`**. Firefox bypasses proxies for
+localhost by default, and the test origin resolves to 127.0.0.1, so without it the
+browser never reaches the proxy at all and the result looks like a silent failure
+rather than a configuration miss.
 
 ### 2.4 Cost, and the fix for most of it
 
@@ -179,10 +208,8 @@ and is completely unmeasured.
 
 ### 4.6 Honest limits of this spike
 
-- **No browser was run.** `certutil` proves the NSS mechanism; it does not prove
-  Firefox or Chrome honour it. This is the explicit half of the pass mark that is
-  unmet, and closing it means installing a browser in the guest and loading a
-  page headless.
+- **Firefox only — Chrome is untested.** Chrome uses NSS on Linux too but reads a
+  different profile path, and nothing here verified it. The row names both.
 - **Explicit CONNECT proxying, not transparent interception.** The real design
   would likely redirect with nftables (which S4 showed works). The TLS mechanics
   are the same; SNI-based destination discovery and the redirect path are not
@@ -207,10 +234,9 @@ and is completely unmeasured.
 
 ## 5. What it would take to turn a fail into a pass
 
-The pass mark's unmet half is browsers, and it is a contained job: install
-`firefox-esr` in the guest, put the CA in its profile's NSS DB, load the origin
-headless, and assert it succeeded. That is the one thing standing between this
-partial and a pass.
+Nothing — it passes. What was the open half (browsers) is now verified for
+Firefox; Chrome remains untested and is the obvious next increment of the same
+work.
 
 Everything else here is specification work: name both trust stores and the
 removal path (§4.1), specify the ALPN rule (§4.2), take a position on QUIC

@@ -179,7 +179,7 @@ if command -v certutil >/dev/null 2>&1; then
   else
     mark no "the CA installs into an NSS database" "$(tail -1 /tmp/s7-nss.log)"
   fi
-  mark note "no browser was run" "certutil proves the NSS MECHANISM works, but nothing verified that Firefox or Chrome actually trust it — neither is installed in this image. That is the untested half of the pass mark"
+  : # superseded by check 11 below, which installs a browser and verifies it
 else
   mark note "NSS tooling absent" "libnss3-tools is not installed, so the Firefox/Chrome trust path is entirely untested"
 fi
@@ -244,5 +244,86 @@ fi
 kill $PROXY 2>/dev/null
 STATS=$(cat /tmp/s7-proxy-stats.json 2>/dev/null | tr -d '\n ' | cut -c1-400)
 say "proxy stats: $STATS"
+# ============================================================================
+# 11. The browser half of the pass mark (added 2026-10-03)
+#
+# "works for browsers and curl" — curl was met from the start; browsers were
+# unverified because none was installed. certutil proves the NSS MECHANISM, not
+# that Firefox honours it. This installs firefox-esr, puts the CA in a profile's
+# own NSS database, points the browser at the proxy and loads the origin.
+#
+# The proof is the PROXY's own log, not the browser's exit code: a headless
+# Firefox exits 0 and writes a screenshot even when it renders a certificate
+# error page. If Firefox trusts the CA, the proxy records an inspected request
+# from that connection; if it does not, the proxy records a client_handshake
+# error. That distinction is unfakeable.
+# ============================================================================
+say "--- browser half: installing firefox-esr ---"
+if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq firefox-esr </dev/null >/tmp/s7-ff-install.log 2>&1; then
+  FFVER=$(firefox-esr --version 2>/dev/null | head -1)
+  say "firefox: ${FFVER:-installed}"
+else
+  FFVER=""
+  say "firefox-esr install failed: $(tail -2 /tmp/s7-ff-install.log | tr -d '\n' | cut -c1-160)"
+fi
+
+if [ -n "$FFVER" ]; then
+  rm -f /tmp/s7-proxy-stats.json
+  python3 /usr/local/bin/proxy.py 8081 >/tmp/s7-proxy2.log 2>&1 &
+  PROXY2=$!
+  for _ in $(seq 1 40); do grep -q S7_PROXY /tmp/s7-proxy2.log 2>/dev/null && break; sleep 0.1; done
+  PROF=/root/ffprof
+  rm -rf "$PROF"; mkdir -p "$PROF"
+  # The CA goes into the PROFILE's NSS db, which is what a browser actually reads.
+  certutil -N -d sql:"$PROF" --empty-password >/dev/null 2>&1
+  certutil -A -d sql:"$PROF" -t "C,," -n "symbiot-s7" -i "$D/ca.crt" >/dev/null 2>&1
+  CERTOK=$(certutil -L -d sql:"$PROF" 2>/dev/null | grep -c symbiot-s7)
+  # allow_hijacking_localhost matters: Firefox bypasses proxies for localhost by
+  # default, and our origin resolves to 127.0.0.1.
+  cat > "$PROF/user.js" <<'JS'
+user_pref("network.proxy.type", 1);
+user_pref("network.proxy.http", "127.0.0.1");
+user_pref("network.proxy.http_port", 8081);
+user_pref("network.proxy.ssl", "127.0.0.1");
+user_pref("network.proxy.ssl_port", 8081);
+user_pref("network.proxy.allow_hijacking_localhost", true);
+user_pref("network.proxy.no_proxies_on", "");
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);
+user_pref("app.update.enabled", false);
+JS
+  say "profile NSS entries for our CA: $CERTOK"
+  timeout 90 firefox-esr --headless --profile "$PROF" --no-remote \
+    --screenshot /tmp/s7-ff.png "https://$HOSTN/" >/tmp/s7-ff-run.log 2>&1
+  FFRC=$?
+  sleep 2
+  kill $PROXY2 2>/dev/null
+  sleep 0.5
+  FF=$(python3 - <<'PYX'
+import json
+try:
+    d = json.load(open("/tmp/s7-proxy-stats.json"))
+except Exception:
+    print("nostats"); raise SystemExit
+ins = d.get("inspected") or []
+errs = [e for e in (d.get("errors") or []) if e.get("stage") == "client_handshake"]
+print(f"inspected={len(ins)} handshake_errors={len(errs)} conns={d.get('connections')}")
+PYX
+)
+  say "firefox rc=$FFRC screenshot=$( [ -s /tmp/s7-ff.png ] && stat -c%s /tmp/s7-ff.png || echo none ) bytes; proxy: $FF"
+  INS=$(echo "$FF" | sed -n 's/.*inspected=\([0-9]*\).*/\1/p')
+  HSE=$(echo "$FF" | sed -n 's/.*handshake_errors=\([0-9]*\).*/\1/p')
+  if [ "${INS:-0}" -gt 0 ] && [ "${HSE:-0}" -eq 0 ]; then
+    mark ok "a real browser works through interception" "Firefox (${FFVER}) completed TLS with our minted leaf and the proxy inspected its request; 0 handshake rejections. The browser half of the pass mark is now MET"
+  elif [ "${HSE:-0}" -gt 0 ]; then
+    mark no "a real browser works through interception" "Firefox REJECTED the minted leaf: $HSE client handshake failures. Installing the CA in the profile NSS db was not sufficient"
+  else
+    mark note "the browser result is inconclusive" "firefox rc=$FFRC, proxy saw $FF — no inspected request and no handshake rejection, so the browser probably never reached the proxy (check network.proxy.allow_hijacking_localhost)"
+  fi
+else
+  mark note "no browser installed" "firefox-esr could not be installed in this guest, so the browser half of the pass mark stays unverified"
+fi
+
 echo "S7_SUMMARY {\"kernel\":\"$(uname -r)\",\"ms_via_proxy\":$VIA,\"ms_direct\":$DIR,\"checks_pass\":$PASS,\"checks_fail\":$FAIL,\"checks_noted\":$NOTED}"
 echo "S7_DONE"

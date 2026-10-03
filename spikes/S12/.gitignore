@@ -1,0 +1,4 @@
+out/
+s12/target/
+s12-ebpf/target/
+s12-common/target/

@@ -1,0 +1,12 @@
+[package]
+name = "s12-common"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+user = ["aya"]
+
+[dependencies]
+aya = { version = "0.13", optional = true }

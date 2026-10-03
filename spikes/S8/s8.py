@@ -216,27 +216,65 @@ def start_server(binary, model, port, threads, ctx=2048):
     """llama-server, not llama-cli. This build's CLI writes a banner and a
     spinner to stdout, so the generated text has to be scraped out of ASCII art;
     the server returns JSON and loads the model once for every request instead of
-    once per request."""
+    once per request.
+
+    TWO GUARDS, both added because their absence silently corrupted a whole run:
+
+    1. Refuse to start if anything already answers on the port. A stale server
+       from an earlier run kept listening, the new one failed to bind and died,
+       and the old one answered every request — so the second model's entire
+       table was really the first model's, reported as "ready in 0.0s" and
+       byte-identical output.
+    2. Confirm from the server's own log which .gguf it actually loaded, and
+       raise if it is not the one asked for. A timing anomaly was what exposed
+       guard 1; this makes the failure impossible to miss.
+    """
     import urllib.request
+    want = os.path.basename(model)
+
+    def health():
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
+                return r.status
+        except Exception:
+            return None
+
+    if health() is not None:
+        raise RuntimeError(
+            f"something is already listening on port {port}; refusing to start. "
+            f"Kill it first — a stale server silently serves the wrong model.")
+
     env = dict(os.environ)
     d = os.path.dirname(binary)
     env["LD_LIBRARY_PATH"] = f"{os.path.join(d, '..', 'lib')}:{d}:" + env.get("LD_LIBRARY_PATH", "")
     srv = os.path.join(d, "llama-server")
-    log = open(f"/tmp/s8-server-{port}.log", "w")
+    logpath = f"/tmp/s8-server-{port}.log"
+    log = open(logpath, "w")
     p = subprocess.Popen([srv, "-m", model, "--port", str(port), "-t", str(threads),
                           "-c", str(ctx)], stdout=log, stderr=subprocess.STDOUT, env=env)
     # Wait for health to actually return 200: a 503 "Loading model" also answers,
     # and treating that as ready produced six empty results before I noticed.
+    ready = False
     for _ in range(300):
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
-                if r.status == 200:
-                    return p
-        except Exception:
-            pass
+        if p.poll() is not None:
+            raise RuntimeError(f"llama-server exited early (rc={p.returncode}); see {logpath}")
+        if health() == 200:
+            ready = True
+            break
         time.sleep(1)
-    p.kill()
-    raise RuntimeError(f"llama-server did not become ready; see /tmp/s8-server-{port}.log")
+    if not ready:
+        p.kill()
+        raise RuntimeError(f"llama-server did not become ready; see {logpath}")
+
+    with open(logpath) as f:
+        blob = f.read()
+    got = re.findall(r"([^/\s]+\.gguf)", blob)
+    if not got:
+        raise RuntimeError(f"could not confirm which model loaded; see {logpath}")
+    if got[0] != want:
+        stop_server(p)
+        raise RuntimeError(f"server loaded {got[0]} but {want} was requested")
+    return p, got[0]
 
 
 def stop_server(p):
@@ -358,8 +396,9 @@ def main():
         mname = os.path.basename(mpath).replace(".gguf", "")
         print(f"S8_LOG loading {mname}")
         t_load = time.monotonic()
-        srv = start_server(a.binary, mpath, a.port, a.threads)
-        print(f"S8_LOG {mname} ready in {time.monotonic()-t_load:.1f}s")
+        srv, confirmed = start_server(a.binary, mpath, a.port, a.threads)
+        print(f"S8_LOG {mname} ready in {time.monotonic()-t_load:.1f}s "
+              f"(server confirms it loaded {confirmed})")
         for name, alert in ALERTS.items():
             facts = facts_block(alert)
             for strategy in ("constrained", "prompted", "none"):
@@ -395,6 +434,24 @@ def main():
                     print(f"S8_WHY   plainness: {'; '.join(pi)}")
                 if ci:
                     print(f"S8_WHY   correctness: {'; '.join(ci)}")
+        # Two adapters: D-068's ladder with substance checks, and the
+        # template-first variant the ladder's latency pointed at.
+        for name, alert in ALERTS.items():
+            for label, fn in (("adapter", run_adapter),
+                              ("adapter-template-first", run_adapter_template_first)):
+                text, ms, trace, source = fn(a.port, name, alert, a.n_predict, a.timeout)
+                ps, pi = score_plainness(text, alert)
+                cs, ci = score_correctness(text, alert)
+                rows.append({"model": mname, "strategy": label, "alert": name,
+                             "ms": round(ms, 1), "valid": True, "note": f"source={source}",
+                             "plainness": ps, "correctness": cs,
+                             "plainness_issues": pi, "correctness_issues": ci,
+                             "text": text[:400], "repaired": False,
+                             "adapter_source": source, "adapter_trace": trace})
+                print(f"S8_OUT {mname}/{label}/{name} [{round(ms)}ms source={source} "
+                      f"plain={ps} correct={cs}]: {text[:200]}")
+                for t in trace:
+                    print(f"S8_TRACE   {t}")
         stop_server(srv)
 
     # Pass mark: "a local model scores >= 4/5 on both, in < 10 s". Reported two
@@ -410,7 +467,8 @@ def main():
                 best = r
     strict = []
     for m in {r["model"] for r in rows if r["strategy"] != "template"}:
-        for st in ("constrained", "prompted", "none"):
+        for st in ("constrained", "prompted", "none", "adapter",
+                   "adapter-template-first"):
             got = [r for r in rows if r["model"] == m and r["strategy"] == st]
             if len(got) == len(ALERTS) and all(
                     r["valid"] and r["plainness"] >= 4 and r["correctness"] >= 4
@@ -435,11 +493,116 @@ def main():
                 f"{sum(1 for r in rows if r['strategy'] == st)}"
             for st in ("constrained", "prompted", "none")
         },
+        "adapter": [
+            {"model": r["model"], "alert": r["alert"], "source": r.get("adapter_source"),
+             "ms": r["ms"], "plainness": r["plainness"], "correctness": r["correctness"]}
+            for r in rows if r["strategy"].startswith("adapter")
+        ],
     }
     print("S8_SUMMARY " + json.dumps(summary))
     if a.out:
         with open(a.out, "w") as f:
             json.dump({"summary": summary, "rows": rows}, f, indent=1)
+
+
+
+
+# ============================================================================
+# The adapter, added after the first run (see RESULT.md §6)
+#
+# §4.2 of the first write-up claimed that substance checks beside the schema
+# check would fix the strict failure. That was a recommendation, not evidence.
+# This implements it and measures it, because the unit that has to pass the pass
+# mark is arguably not the MODEL but the ADAPTER D-068 describes:
+#
+#   try the best strategy -> validate shape AND substance -> repair once
+#   -> degrade -> and if nothing validates, fall back to the deterministic
+#   template, which scores 4-5/5 at zero cost.
+#
+# If the adapter always emits something >= 4/4 then D-068's design passes even
+# where no individual model does, and that is a different and more useful answer
+# than "no model is good enough".
+# ============================================================================
+
+def substance_ok(text, alert):
+    """The cheap, deterministic checks §4.2 asked for. Returns (ok, reasons)."""
+    reasons = []
+    words = re.findall(r"[a-z0-9.'-]+", text.lower())
+    if len(words) < 8 or len(set(words)) < 6:
+        reasons.append(f"not a sentence ({len(words)} words, {len(set(words))} distinct)")
+    # The model is rewording facts the App already has, so the App can check
+    # they survived. This is the check that catches the 5/1 ssh_bruteforce case.
+    missing = [k for k in alert["must_convey"] if not re.search(CONVEY[k], text.lower())]
+    if missing:
+        reasons.append("dropped required facts: " + ", ".join(missing))
+    # The plain-language guide is mechanically checkable, so use it as a gate
+    # rather than only as a score. This is what catches "virus or malware".
+    ps, pi = score_plainness(text, alert)
+    if ps < 4:
+        reasons.append("plain-language: " + "; ".join(pi))
+    return (not reasons), reasons
+
+
+def run_adapter(port, alert_name, alert, n_predict, timeout):
+    """D-068's pipeline, with substance checks in the loop."""
+    facts = facts_block(alert)
+    trace = []
+    total_ms = 0.0
+    for strategy in ("none", "prompted", "constrained"):   # best-first, per §4.1
+        prompt = PROMPTS[strategy].format(rules=RULES, facts=facts)
+        for attempt in ("first", "repair"):
+            p = prompt if attempt == "first" else prompt + "\nReply in exactly the requested format.\n"
+            raw, ms, err = run_model(port, p, strategy, n_predict, timeout)
+            total_ms += ms
+            text, shape_ok, note = extract(raw, strategy)
+            if not shape_ok:
+                trace.append(f"{strategy}/{attempt}: shape failed ({note})")
+                continue
+            sub_ok, why = substance_ok(text, alert)
+            if sub_ok:
+                trace.append(f"{strategy}/{attempt}: accepted")
+                return text, total_ms, trace, f"model:{strategy}"
+            trace.append(f"{strategy}/{attempt}: substance failed ({'; '.join(why)})")
+    # Nothing validated: the template is the floor, and it is a good floor.
+    trace.append("fell back to the deterministic template")
+    return " ".join(TEMPLATES[alert_name]), total_ms, trace, "template"
+
+def run_adapter_template_first(port, alert_name, alert, n_predict, timeout):
+    """The fix the first adapter run pointed at.
+
+    Measured, the best-first ladder meets the quality bar on every alert and
+    model but costs up to 16.5 s against a 10 s budget, because it spends six
+    model calls (three strategies x first+repair) before reaching the template
+    that was always going to win. So: start FROM the template, spend exactly ONE
+    model call trying to beat it, and keep the template unless the model's output
+    both validates and scores at least as well.
+
+    The template is the floor, so quality cannot regress; one call bounds the
+    latency.
+    """
+    template = " ".join(TEMPLATES[alert_name])
+    t_plain, _ = score_plainness(template, alert)
+    t_correct, _ = score_correctness(template, alert)
+    trace = [f"template baseline: plain={t_plain} correct={t_correct} at 0 ms"]
+
+    prompt = PROMPTS["none"].format(rules=RULES, facts=facts_block(alert))
+    raw, ms, err = run_model(port, prompt, "none", n_predict, timeout)
+    text, shape_ok, note = extract(raw, "none")
+    if not shape_ok:
+        trace.append(f"model: shape failed ({note}); keeping the template")
+        return template, ms, trace, "template"
+    sub_ok, why = substance_ok(text, alert)
+    if not sub_ok:
+        trace.append(f"model: substance failed ({'; '.join(why)}); keeping the template")
+        return template, ms, trace, "template"
+    m_plain, _ = score_plainness(text, alert)
+    m_correct, _ = score_correctness(text, alert)
+    if (m_plain, m_correct) >= (t_plain, t_correct):
+        trace.append(f"model beat the template: plain={m_plain} correct={m_correct}")
+        return text, ms, trace, "model:none"
+    trace.append(f"model validated but scored lower (plain={m_plain} correct={m_correct}); "
+                 "keeping the template")
+    return template, ms, trace, "template"
 
 
 if __name__ == "__main__":

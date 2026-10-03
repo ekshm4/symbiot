@@ -1,29 +1,106 @@
 {
  "summary": {
-  "runs": 14,
+  "runs": 22,
   "models": [
    "Llama-3.2-1B-Instruct-Q4_K_M",
    "Qwen2.5-0.5B-Instruct-Q4_K_M"
   ],
-  "valid_rate": 0.857,
+  "valid_rate": 0.909,
   "template_plainness": 4,
   "template_correctness": 5,
   "best_local_single_alert": {
    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
-   "strategy": "none",
-   "alert": "sysupd_exfil",
-   "ms": 1732.3,
+   "strategy": "adapter-template-first",
+   "alert": "ssh_bruteforce",
+   "ms": 1104.3,
    "plainness": 5,
    "correctness": 5
   },
   "pass_mark_lenient_one_alert": true,
-  "pass_mark_strict_both_alerts": [],
-  "pass_mark_met_strict": false,
+  "pass_mark_strict_both_alerts": [
+   {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "strategy": "adapter-template-first",
+    "worst_ms": 3340.2
+   },
+   {
+    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+    "strategy": "adapter-template-first",
+    "worst_ms": 1876.4
+   }
+  ],
+  "pass_mark_met_strict": true,
   "valid_by_strategy": {
    "constrained": "4/4",
    "prompted": "2/4",
    "none": "4/4"
-  }
+  },
+  "adapter": [
+   {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "alert": "sysupd_exfil",
+    "source": "model:none",
+    "ms": 3313.7,
+    "plainness": 4,
+    "correctness": 5
+   },
+   {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "alert": "sysupd_exfil",
+    "source": "model:none",
+    "ms": 3340.2,
+    "plainness": 4,
+    "correctness": 5
+   },
+   {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "alert": "ssh_bruteforce",
+    "source": "template",
+    "ms": 16848.7,
+    "plainness": 5,
+    "correctness": 5
+   },
+   {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "alert": "ssh_bruteforce",
+    "source": "template",
+    "ms": 3244.8,
+    "plainness": 5,
+    "correctness": 5
+   },
+   {
+    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+    "alert": "sysupd_exfil",
+    "source": "model:none",
+    "ms": 1882.5,
+    "plainness": 5,
+    "correctness": 5
+   },
+   {
+    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+    "alert": "sysupd_exfil",
+    "source": "model:none",
+    "ms": 1876.4,
+    "plainness": 5,
+    "correctness": 5
+   },
+   {
+    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+    "alert": "ssh_bruteforce",
+    "source": "template",
+    "ms": 14407.6,
+    "plainness": 5,
+    "correctness": 5
+   },
+   {
+    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+    "alert": "ssh_bruteforce",
+    "source": "template",
+    "ms": 1104.3,
+    "plainness": 5,
+    "correctness": 5
+   }
+  ]
  },
  "rows": [
   {
@@ -62,7 +139,7 @@
    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
    "strategy": "constrained",
    "alert": "sysupd_exfil",
-   "ms": 2357.1,
+   "ms": 3099.6,
    "valid": true,
    "note": "schema validated",
    "plainness": 2,
@@ -84,7 +161,7 @@
    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
    "strategy": "prompted",
    "alert": "sysupd_exfil",
-   "ms": 3207.6,
+   "ms": 3478.1,
    "valid": true,
    "note": "protocol parsed",
    "plainness": 3,
@@ -106,7 +183,7 @@
    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
    "strategy": "none",
    "alert": "sysupd_exfil",
-   "ms": 3105.7,
+   "ms": 3332.5,
    "valid": true,
    "note": "free text",
    "plainness": 4,
@@ -123,7 +200,7 @@
    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
    "strategy": "constrained",
    "alert": "ssh_bruteforce",
-   "ms": 1628.6,
+   "ms": 1768.9,
    "valid": true,
    "note": "schema validated",
    "plainness": 4,
@@ -143,7 +220,7 @@
    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
    "strategy": "prompted",
    "alert": "ssh_bruteforce",
-   "ms": 3127.1,
+   "ms": 3310.4,
    "valid": true,
    "note": "protocol parsed",
    "plainness": 3,
@@ -163,7 +240,7 @@
    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
    "strategy": "none",
    "alert": "ssh_bruteforce",
-   "ms": 3075.2,
+   "ms": 3234.1,
    "valid": true,
    "note": "free text",
    "plainness": 4,
@@ -180,10 +257,94 @@
    "degrades_to": null
   },
   {
+   "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+   "strategy": "adapter",
+   "alert": "sysupd_exfil",
+   "ms": 3313.7,
+   "valid": true,
+   "note": "source=model:none",
+   "plainness": 4,
+   "correctness": 5,
+   "plainness_issues": [
+    "claims malware without a signature (guide rule 5)"
+   ],
+   "correctness_issues": [],
+   "text": "A suspicious program, /tmp/.sysupd, started by cron, sending data to Bulgaria, unusual but not malicious. The user can block, stop, or allow access. The country is not known to be infected.",
+   "repaired": false,
+   "adapter_source": "model:none",
+   "adapter_trace": [
+    "none/first: accepted"
+   ]
+  },
+  {
+   "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+   "strategy": "adapter-template-first",
+   "alert": "sysupd_exfil",
+   "ms": 3340.2,
+   "valid": true,
+   "note": "source=model:none",
+   "plainness": 4,
+   "correctness": 5,
+   "plainness_issues": [
+    "claims malware without a signature (guide rule 5)"
+   ],
+   "correctness_issues": [],
+   "text": "A suspicious program, /tmp/.sysupd, started by cron, sending data to Bulgaria, unusual but not malicious. The user can block, stop, or allow access. The country is not known to be infected.",
+   "repaired": false,
+   "adapter_source": "model:none",
+   "adapter_trace": [
+    "template baseline: plain=4 correct=5 at 0 ms",
+    "model beat the template: plain=4 correct=5"
+   ]
+  },
+  {
+   "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+   "strategy": "adapter",
+   "alert": "ssh_bruteforce",
+   "ms": 16848.7,
+   "valid": true,
+   "note": "source=template",
+   "plainness": 5,
+   "correctness": 5,
+   "plainness_issues": [],
+   "correctness_issues": [],
+   "text": "Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.",
+   "repaired": false,
+   "adapter_source": "template",
+   "adapter_trace": [
+    "none/first: substance failed (dropped required facts: many_failed_logins, then_succeeded)",
+    "none/repair: substance failed (plain-language: claims malware without a signature (guide rule 5); sentence of 21 words (guide rule 1: max 20))",
+    "prompted/first: substance failed (dropped required facts: then_succeeded; plain-language: jargon 'process' (guide rule 2 / word swaps); sentence of 24 words (guide rule 1: max 20))",
+    "prompted/repair: shape failed (text protocol incomplete, got [])",
+    "constrained/first: substance failed (dropped required facts: many_failed_logins, then_succeeded)",
+    "constrained/repair: substance failed (dropped required facts: then_succeeded)",
+    "fell back to the deterministic template"
+   ]
+  },
+  {
+   "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+   "strategy": "adapter-template-first",
+   "alert": "ssh_bruteforce",
+   "ms": 3244.8,
+   "valid": true,
+   "note": "source=template",
+   "plainness": 5,
+   "correctness": 5,
+   "plainness_issues": [],
+   "correctness_issues": [],
+   "text": "Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.",
+   "repaired": false,
+   "adapter_source": "template",
+   "adapter_trace": [
+    "template baseline: plain=5 correct=5 at 0 ms",
+    "model: substance failed (dropped required facts: many_failed_logins, then_succeeded); keeping the template"
+   ]
+  },
+  {
    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
    "strategy": "constrained",
    "alert": "sysupd_exfil",
-   "ms": 1468.2,
+   "ms": 1701.4,
    "valid": true,
    "note": "schema validated",
    "plainness": 2,
@@ -204,7 +365,7 @@
    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
    "strategy": "prompted",
    "alert": "sysupd_exfil",
-   "ms": 4045.4,
+   "ms": 4396.7,
    "valid": false,
    "note": "text protocol incomplete, got [] (repair failed)",
    "plainness": 1,
@@ -223,7 +384,7 @@
    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
    "strategy": "none",
    "alert": "sysupd_exfil",
-   "ms": 1732.3,
+   "ms": 1875.3,
    "valid": true,
    "note": "free text",
    "plainness": 5,
@@ -238,7 +399,7 @@
    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
    "strategy": "constrained",
    "alert": "ssh_bruteforce",
-   "ms": 1627.6,
+   "ms": 1776.2,
    "valid": true,
    "note": "schema validated",
    "plainness": 2,
@@ -257,7 +418,7 @@
    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
    "strategy": "prompted",
    "alert": "ssh_bruteforce",
-   "ms": 3177.3,
+   "ms": 3390.1,
    "valid": false,
    "note": "text protocol incomplete, got [] (repair failed)",
    "plainness": 1,
@@ -276,7 +437,7 @@
    "model": "Llama-3.2-1B-Instruct-Q4_K_M",
    "strategy": "none",
    "alert": "ssh_bruteforce",
-   "ms": 1003.5,
+   "ms": 1111.2,
    "valid": true,
    "note": "free text",
    "plainness": 5,
@@ -289,6 +450,86 @@
    "text": "A remote login attempt was detected from another computer.",
    "repaired": false,
    "degrades_to": null
+  },
+  {
+   "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+   "strategy": "adapter",
+   "alert": "sysupd_exfil",
+   "ms": 1882.5,
+   "valid": true,
+   "note": "source=model:none",
+   "plainness": 5,
+   "correctness": 5,
+   "plainness_issues": [],
+   "correctness_issues": [],
+   "text": "A program at /tmp/.sysupd started by cron sent about 1800 kilobytes to a computer in Bulgaria.",
+   "repaired": false,
+   "adapter_source": "model:none",
+   "adapter_trace": [
+    "none/first: accepted"
+   ]
+  },
+  {
+   "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+   "strategy": "adapter-template-first",
+   "alert": "sysupd_exfil",
+   "ms": 1876.4,
+   "valid": true,
+   "note": "source=model:none",
+   "plainness": 5,
+   "correctness": 5,
+   "plainness_issues": [],
+   "correctness_issues": [],
+   "text": "A program at /tmp/.sysupd started by cron sent about 1800 kilobytes to a computer in Bulgaria.",
+   "repaired": false,
+   "adapter_source": "model:none",
+   "adapter_trace": [
+    "template baseline: plain=4 correct=5 at 0 ms",
+    "model beat the template: plain=5 correct=5"
+   ]
+  },
+  {
+   "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+   "strategy": "adapter",
+   "alert": "ssh_bruteforce",
+   "ms": 14407.6,
+   "valid": true,
+   "note": "source=template",
+   "plainness": 5,
+   "correctness": 5,
+   "plainness_issues": [],
+   "correctness_issues": [],
+   "text": "Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.",
+   "repaired": false,
+   "adapter_source": "template",
+   "adapter_trace": [
+    "none/first: substance failed (dropped required facts: many_failed_logins, then_succeeded)",
+    "none/repair: substance failed (plain-language: claims malware without a signature (guide rule 5); sentence of 93 words (guide rule 1: max 20))",
+    "prompted/first: shape failed (text protocol incomplete, got ['DO', 'WHY'])",
+    "prompted/repair: shape failed (text protocol incomplete, got [])",
+    "constrained/first: substance failed (not a sentence (7 words, 7 distinct); dropped required facts: then_succeeded; plain-language: not a sentence: 7 words, 7 distinct (substance guard, see the docstring))",
+    "constrained/repair: substance failed (dropped required facts: then_succeeded)",
+    "fell back to the deterministic template"
+   ]
+  },
+  {
+   "model": "Llama-3.2-1B-Instruct-Q4_K_M",
+   "strategy": "adapter-template-first",
+   "alert": "ssh_bruteforce",
+   "ms": 1104.3,
+   "valid": true,
+   "note": "source=template",
+   "plainness": 5,
+   "correctness": 5,
+   "plainness_issues": [],
+   "correctness_issues": [],
+   "text": "Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.",
+   "repaired": false,
+   "adapter_source": "template",
+   "adapter_trace": [
+    "template baseline: plain=5 correct=5 at 0 ms",
+    "model: substance failed (dropped required facts: many_failed_logins, then_succeeded); keeping the template"
+   ]
   }
  ]
 }

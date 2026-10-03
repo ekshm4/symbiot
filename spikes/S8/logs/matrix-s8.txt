@@ -1,39 +1,71 @@
 S8_OUT template/sysupd_exfil: A program called .sysupd, started by a scheduled task, sent data to a computer in Bulgaria it has never contacted before. That is how data leaves a machine without you noticing. Block it, and you can undo this.
 S8_OUT template/ssh_bruteforce: Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.
 S8_LOG loading Qwen2.5-0.5B-Instruct-Q4_K_M
-S8_LOG Qwen2.5-0.5B-Instruct-Q4_K_M ready in 1.0s
-S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/constrained/sysupd_exfil [2357ms valid=True plain=2 correct=1]: The alert indicates that a suspicious program, likely a virus or malware, has been detected on the system. The alert suggests that the program is attempting to exfiltrate data from a remote location, possibly to a server
+S8_LOG Qwen2.5-0.5B-Instruct-Q4_K_M ready in 1.1s (server confirms it loaded Qwen2.5-0.5B-Instruct-Q4_K_M.gguf)
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/constrained/sysupd_exfil [3100ms valid=True plain=2 correct=1]: The alert indicates that a suspicious program, likely a virus or malware, has been detected on the system. The alert suggests that the program is attempting to exfiltrate data from a remote location, possibly to a server
 S8_WHY   plainness: claims malware without a signature (guide rule 5); jargon 'exfiltrate' (guide rule 2 / word swaps); sentence of 21 words (guide rule 1: max 20)
 S8_WHY   correctness: does not convey 'program'; does not convey 'sent_data_out'
-S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/prompted/sysupd_exfil [3208ms valid=True plain=3 correct=1]: The user can now allow once the program is blocked This action restricts the program from further execution and prevents it from exfiltrating data. Allow once the user decides to stop the process.
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/prompted/sysupd_exfil [3478ms valid=True plain=3 correct=1]: The user can now allow once the program is blocked This action restricts the program from further execution and prevents it from exfiltrating data. Allow once the user decides to stop the process.
 S8_WHY   plainness: jargon 'process' (guide rule 2 / word swaps); sentence of 24 words (guide rule 1: max 20)
 S8_WHY   correctness: does not convey 'program'; does not convey 'sent_data_out'; does not convey 'unfamiliar_place'
-S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/none/sysupd_exfil [3106ms valid=True plain=4 correct=5]: A suspicious program, /tmp/.sysupd, started by cron, sending data to Bulgaria, unusual but not malicious. The user can block, stop, or allow access. The country is not known to be infected.
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/none/sysupd_exfil [3332ms valid=True plain=4 correct=5]: A suspicious program, /tmp/.sysupd, started by cron, sending data to Bulgaria, unusual but not malicious. The user can block, stop, or allow access. The country is not known to be infected.
 S8_WHY   plainness: claims malware without a signature (guide rule 5)
-S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/constrained/ssh_bruteforce [1629ms valid=True plain=4 correct=1]: The user was able to bypass the login process by using incorrect passwords. The tool was designed to exploit vulnerabilities in the remote login system. The user can block the IP address to prevent unauthorized access.
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/constrained/ssh_bruteforce [1769ms valid=True plain=4 correct=1]: The user was able to bypass the login process by using incorrect passwords. The tool was designed to exploit vulnerabilities in the remote login system. The user can block the IP address to prevent unauthorized access.
 S8_WHY   plainness: jargon 'process' (guide rule 2 / word swaps)
 S8_WHY   correctness: does not convey 'many_failed_logins'; does not convey 'then_succeeded'
-S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/prompted/ssh_bruteforce [3127ms valid=True plain=3 correct=3]: The user was able to bypass the login process by using a password that matched a known wrong password, leading to successful remote login. This indicates a security breach, as the user was able to access the system witho
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/prompted/ssh_bruteforce [3310ms valid=True plain=3 correct=3]: The user was able to bypass the login process by using a password that matched a known wrong password, leading to successful remote login. This indicates a security breach, as the user was able to access the system witho
 S8_WHY   plainness: jargon 'process' (guide rule 2 / word swaps); sentence of 24 words (guide rule 1: max 20)
 S8_WHY   correctness: does not convey 'then_succeeded'
-S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/none/ssh_bruteforce [3075ms valid=True plain=4 correct=1]: A hacker successfully logged in to a remote server, using a known password, and then attempted to sign in again. The user can block the IP address, review the session, and allow once. No malware detected.
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/none/ssh_bruteforce [3234ms valid=True plain=4 correct=1]: A hacker successfully logged in to a remote server, using a known password, and then attempted to sign in again. The user can block the IP address, review the session, and allow once. No malware detected.
 S8_WHY   plainness: claims malware without a signature (guide rule 5)
 S8_WHY   correctness: does not convey 'many_failed_logins'; does not convey 'then_succeeded'
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/adapter/sysupd_exfil [3314ms source=model:none plain=4 correct=5]: A suspicious program, /tmp/.sysupd, started by cron, sending data to Bulgaria, unusual but not malicious. The user can block, stop, or allow access. The country is not known to be infected.
+S8_TRACE   none/first: accepted
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/adapter-template-first/sysupd_exfil [3340ms source=model:none plain=4 correct=5]: A suspicious program, /tmp/.sysupd, started by cron, sending data to Bulgaria, unusual but not malicious. The user can block, stop, or allow access. The country is not known to be infected.
+S8_TRACE   template baseline: plain=4 correct=5 at 0 ms
+S8_TRACE   model beat the template: plain=4 correct=5
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/adapter/ssh_bruteforce [16849ms source=template plain=5 correct=5]: Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.
+S8_TRACE   none/first: substance failed (dropped required facts: many_failed_logins, then_succeeded)
+S8_TRACE   none/repair: substance failed (plain-language: claims malware without a signature (guide rule 5); sentence of 21 words (guide rule 1: max 20))
+S8_TRACE   prompted/first: substance failed (dropped required facts: then_succeeded; plain-language: jargon 'process' (guide rule 2 / word swaps); sentence of 24 words (guide rule 1: max 20))
+S8_TRACE   prompted/repair: shape failed (text protocol incomplete, got [])
+S8_TRACE   constrained/first: substance failed (dropped required facts: many_failed_logins, then_succeeded)
+S8_TRACE   constrained/repair: substance failed (dropped required facts: then_succeeded)
+S8_TRACE   fell back to the deterministic template
+S8_OUT Qwen2.5-0.5B-Instruct-Q4_K_M/adapter-template-first/ssh_bruteforce [3245ms source=template plain=5 correct=5]: Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.
+S8_TRACE   template baseline: plain=5 correct=5 at 0 ms
+S8_TRACE   model: substance failed (dropped required facts: many_failed_logins, then_succeeded); keeping the template
 S8_LOG loading Llama-3.2-1B-Instruct-Q4_K_M
-S8_LOG Llama-3.2-1B-Instruct-Q4_K_M ready in 2.0s
-S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/constrained/sysupd_exfil [1468ms valid=True plain=2 correct=1]: it it it
+S8_LOG Llama-3.2-1B-Instruct-Q4_K_M ready in 2.0s (server confirms it loaded Llama-3.2-1B-Instruct-Q4_K_M.gguf)
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/constrained/sysupd_exfil [1701ms valid=True plain=2 correct=1]: it it it
 S8_WHY   plainness: not a sentence: 3 words, 1 distinct (substance guard, see the docstring)
 S8_WHY   correctness: does not convey 'program'; does not convey 'sent_data_out'; does not convey 'unfamiliar_place'
-S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/prompted/sysupd_exfil [4045ms valid=False plain=1 correct=1]: The program sent about 1800 kilobytes to a computer in Bulgaria.
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/prompted/sysupd_exfil [4397ms valid=False plain=1 correct=1]: The program sent about 1800 kilobytes to a computer in Bulgaria.
 S8_WHY   plainness: invalid output
 S8_WHY   correctness: invalid output
-S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/none/sysupd_exfil [1732ms valid=True plain=5 correct=5]: A program at /tmp/.sysupd started by cron sent about 1800 kilobytes to a computer in Bulgaria.
-S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/constrained/ssh_bruteforce [1628ms valid=True plain=2 correct=3]: Remote login Wrong password Block that address
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/none/sysupd_exfil [1875ms valid=True plain=5 correct=5]: A program at /tmp/.sysupd started by cron sent about 1800 kilobytes to a computer in Bulgaria.
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/constrained/ssh_bruteforce [1776ms valid=True plain=2 correct=3]: Remote login Wrong password Block that address
 S8_WHY   plainness: not a sentence: 7 words, 7 distinct (substance guard, see the docstring)
 S8_WHY   correctness: does not convey 'then_succeeded'
-S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/prompted/ssh_bruteforce [3177ms valid=False plain=1 correct=1]: Remote login was compromised
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/prompted/ssh_bruteforce [3390ms valid=False plain=1 correct=1]: Remote login was compromised
 S8_WHY   plainness: invalid output
 S8_WHY   correctness: invalid output
-S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/none/ssh_bruteforce [1003ms valid=True plain=5 correct=1]: A remote login attempt was detected from another computer.
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/none/ssh_bruteforce [1111ms valid=True plain=5 correct=1]: A remote login attempt was detected from another computer.
 S8_WHY   correctness: does not convey 'many_failed_logins'; does not convey 'then_succeeded'
-S8_SUMMARY {"runs": 14, "models": ["Llama-3.2-1B-Instruct-Q4_K_M", "Qwen2.5-0.5B-Instruct-Q4_K_M"], "valid_rate": 0.857, "template_plainness": 4, "template_correctness": 5, "best_local_single_alert": {"model": "Llama-3.2-1B-Instruct-Q4_K_M", "strategy": "none", "alert": "sysupd_exfil", "ms": 1732.3, "plainness": 5, "correctness": 5}, "pass_mark_lenient_one_alert": true, "pass_mark_strict_both_alerts": [], "pass_mark_met_strict": false, "valid_by_strategy": {"constrained": "4/4", "prompted": "2/4", "none": "4/4"}}
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/adapter/sysupd_exfil [1882ms source=model:none plain=5 correct=5]: A program at /tmp/.sysupd started by cron sent about 1800 kilobytes to a computer in Bulgaria.
+S8_TRACE   none/first: accepted
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/adapter-template-first/sysupd_exfil [1876ms source=model:none plain=5 correct=5]: A program at /tmp/.sysupd started by cron sent about 1800 kilobytes to a computer in Bulgaria.
+S8_TRACE   template baseline: plain=4 correct=5 at 0 ms
+S8_TRACE   model beat the template: plain=5 correct=5
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/adapter/ssh_bruteforce [14408ms source=template plain=5 correct=5]: Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.
+S8_TRACE   none/first: substance failed (dropped required facts: many_failed_logins, then_succeeded)
+S8_TRACE   none/repair: substance failed (plain-language: claims malware without a signature (guide rule 5); sentence of 93 words (guide rule 1: max 20))
+S8_TRACE   prompted/first: shape failed (text protocol incomplete, got ['DO', 'WHY'])
+S8_TRACE   prompted/repair: shape failed (text protocol incomplete, got [])
+S8_TRACE   constrained/first: substance failed (not a sentence (7 words, 7 distinct); dropped required facts: then_succeeded; plain-language: not a sentence: 7 words, 7 distinct (substance guard, see the docstring))
+S8_TRACE   constrained/repair: substance failed (dropped required facts: then_succeeded)
+S8_TRACE   fell back to the deterministic template
+S8_OUT Llama-3.2-1B-Instruct-Q4_K_M/adapter-template-first/ssh_bruteforce [1104ms source=template plain=5 correct=5]: Someone tried 57 wrong passwords for remote login in two minutes, then got in. Whoever it is may now be using this machine. Block that address, and you can undo this.
+S8_TRACE   template baseline: plain=5 correct=5 at 0 ms
+S8_TRACE   model: substance failed (dropped required facts: many_failed_logins, then_succeeded); keeping the template
+S8_SUMMARY {"runs": 22, "models": ["Llama-3.2-1B-Instruct-Q4_K_M", "Qwen2.5-0.5B-Instruct-Q4_K_M"], "valid_rate": 0.909, "template_plainness": 4, "template_correctness": 5, "best_local_single_alert": {"model": "Llama-3.2-1B-Instruct-Q4_K_M", "strategy": "adapter-template-first", "alert": "ssh_bruteforce", "ms": 1104.3, "plainness": 5, "correctness": 5}, "pass_mark_lenient_one_alert": true, "pass_mark_strict_both_alerts": [{"model": "Qwen2.5-0.5B-Instruct-Q4_K_M", "strategy": "adapter-template-first", "worst_ms": 3340.2}, {"model": "Llama-3.2-1B-Instruct-Q4_K_M", "strategy": "adapter-template-first", "worst_ms": 1876.4}], "pass_mark_met_strict": true, "valid_by_strategy": {"constrained": "4/4", "prompted": "2/4", "none": "4/4"}, "adapter": [{"model": "Qwen2.5-0.5B-Instruct-Q4_K_M", "alert": "sysupd_exfil", "source": "model:none", "ms": 3313.7, "plainness": 4, "correctness": 5}, {"model": "Qwen2.5-0.5B-Instruct-Q4_K_M", "alert": "sysupd_exfil", "source": "model:none", "ms": 3340.2, "plainness": 4, "correctness": 5}, {"model": "Qwen2.5-0.5B-Instruct-Q4_K_M", "alert": "ssh_bruteforce", "source": "template", "ms": 16848.7, "plainness": 5, "correctness": 5}, {"model": "Qwen2.5-0.5B-Instruct-Q4_K_M", "alert": "ssh_bruteforce", "source": "template", "ms": 3244.8, "plainness": 5, "correctness": 5}, {"model": "Llama-3.2-1B-Instruct-Q4_K_M", "alert": "sysupd_exfil", "source": "model:none", "ms": 1882.5, "plainness": 5, "correctness": 5}, {"model": "Llama-3.2-1B-Instruct-Q4_K_M", "alert": "sysupd_exfil", "source": "model:none", "ms": 1876.4, "plainness": 5, "correctness": 5}, {"model": "Llama-3.2-1B-Instruct-Q4_K_M", "alert": "ssh_bruteforce", "source": "template", "ms": 14407.6, "plainness": 5, "correctness": 5}, {"model": "Llama-3.2-1B-Instruct-Q4_K_M", "alert": "ssh_bruteforce", "source": "template", "ms": 1104.3, "plainness": 5, "correctness": 5}]}

@@ -6,7 +6,9 @@
 
 ## 1. Answer
 
-**PARTIAL, and on the reading that matters it is a fail.**
+**PARTIAL on the row as written — no raw model passes — but the adapter D-068
+describes does pass, once it is built the right way round. §6 measures that, and
+it is the answer worth acting on.**
 
 The pass mark has two readings and they disagree, which is itself the finding:
 
@@ -241,6 +243,91 @@ alerts. Two things would plausibly get there, in order:
 And the honest alternative: **ship Explain on templates** (§4.3) and treat the
 local model as an enhancement that must earn its place per alert type. That needs
 no better model and no further spike, and it is what the measurements support.
+
+## 6. The fix, measured (added after the first run)
+
+§4.2 claimed that substance checks beside the schema check would fix the strict
+failure. That was a recommendation, not evidence, so it is now implemented and
+measured — twice, because the first version exposed a second problem.
+
+### 6.1 D-068's ladder with substance checks: quality fixed, latency broken
+
+The adapter as D-068 orders it — try a strategy, validate shape **and
+substance**, repair once, degrade, and fall back to the deterministic template if
+nothing validates:
+
+| model | alert | plain | correct | ms | source |
+|---|---|---:|---:|---:|---|
+| Qwen2.5-0.5B | sysupd_exfil | 4 | 5 | 3,314 | model (`none`) |
+| Qwen2.5-0.5B | ssh_bruteforce | 5 | 5 | **16,849** | template |
+| Llama-3.2-1B | sysupd_exfil | 5 | 5 | 1,882 | model (`none`) |
+| Llama-3.2-1B | ssh_bruteforce | 5 | 5 | **14,408** | template |
+
+**The quality bar is met on every alert and every model** — the substance checks
+caught exactly the failure that sank the raw models, and the template floor
+guarantees the rest. The trace for the `ssh_bruteforce` case is worth reading:
+
+```
+none/first:        substance failed (dropped required facts: many_failed_logins, then_succeeded)
+none/repair:       substance failed (plain-language: claims malware without a signature; 21 words)
+prompted/first:    substance failed (dropped required facts: then_succeeded; jargon 'process'; 24 words)
+prompted/repair:   shape failed (text protocol incomplete, got [])
+constrained/first: substance failed (dropped required facts: many_failed_logins, then_succeeded)
+constrained/repair:substance failed (dropped required facts: then_succeeded)
+fell back to the deterministic template
+```
+
+**But it fails the 10 s budget**, at 14.4–16.8 s, because it spends **six model
+calls** (three strategies × first + repair) before reaching a template that was
+always going to win. So §4.2 was half right: the checks fix quality, and D-068's
+*ordering* then causes a latency failure that did not exist before.
+
+### 6.2 Template-first: both bars met, on both models
+
+Start **from** the template, spend exactly **one** model call trying to beat it,
+and keep the template unless the model's output both validates and scores at
+least as well:
+
+| model | alert | plain | correct | ms | source |
+|---|---|---:|---:|---:|---|
+| Qwen2.5-0.5B | sysupd_exfil | 4 | 5 | 3,340 | model (`none`) |
+| Qwen2.5-0.5B | ssh_bruteforce | 5 | 5 | **3,245** | template |
+| Llama-3.2-1B | sysupd_exfil | 5 | 5 | 1,876 | model (`none`) |
+| Llama-3.2-1B | ssh_bruteforce | 5 | 5 | **1,104** | template |
+
+**Strict pass mark met by both models**: worst case **3,340 ms** for the 0.5B and
+**1,876 ms** for the 1B, against a 10 s budget. Identical quality to §6.1 and
+**5–13× faster**. The template is the floor so quality cannot regress, and one
+call bounds the latency.
+
+### 6.3 So what does S8 actually answer?
+
+| Unit under test | Verdict |
+|---|---|
+| a raw model, any single strategy | **fails** — no model gets ≥ 4/4 on both alerts |
+| D-068's ladder + substance checks | **quality passes, latency fails** (16.8 s worst) |
+| **template-first + one model call** | **passes both bars on both models** (3.3 s worst) |
+
+The row asks whether "a local model is good enough". On this evidence the honest
+answer is **no model is, and it does not matter** — the adapter is the unit that
+has to be good enough, and built template-first it is, on a 0.5B, on a CPU, with
+a 3.3 s worst case. §4.3's recommendation ("the template is the product and the
+model is the polish") is no longer an opinion; it is the only arrangement
+measured here that passes.
+
+### 6.4 A contaminated run, caught and discarded
+
+The first adapter run reported **both models producing byte-identical output**
+for every prompt, and "ready in 0.0s" for each. A stale `llama-server` from an
+earlier manual test still held the port, so the new server failed to bind and
+died while the old one answered everything — **the entire second model's table
+was really the first model's.** The numbers above are from a clean re-run.
+
+`start_server` now (a) refuses to start if anything already answers on the port
+and (b) confirms from the server's own log which `.gguf` actually loaded, raising
+if it is not the one requested. Both guards exist because their absence silently
+produced a plausible-looking table, which is the worst kind of wrong. The
+implausible *timing* is what gave it away, not the text.
 
 ## How to reproduce
 

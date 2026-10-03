@@ -1,0 +1,12 @@
+--- files that should be gone:
+  gone: /usr/sbin/symbiotd
+  gone: /usr/bin/symbiot
+  gone: /lib/systemd/system/symbiotd.service
+  gone: /etc/symbiot
+  gone: /var/lib/symbiot
+  gone: /run/symbiot
+--- group:
+  gone: group symbiot
+--- unit known to systemd:
+  gone: unit
+--- failed units:

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove)
+    systemctl disable symbiotd.service 2>/dev/null || true
+    systemctl daemon-reload 2>/dev/null || true
+    ;;
+  purge)
+    systemctl disable symbiotd.service 2>/dev/null || true
+    # Behavior 4: data is deleted only on purge.
+    rm -rf /var/lib/symbiot /etc/symbiot
+    if getent group symbiot >/dev/null; then delgroup symbiot >/dev/null 2>&1 || true; fi
+    systemctl daemon-reload 2>/dev/null || true
+    ;;
+esac
+exit 0

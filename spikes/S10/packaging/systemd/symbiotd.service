@@ -1,0 +1,29 @@
+[Unit]
+Description=Symbiot agent
+Documentation=https://example.invalid/symbiot
+After=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/symbiotd
+Restart=on-failure
+RestartSec=2
+WatchdogSec=30s
+
+# install-and-service behavior 3: the runtime keep-set from
+# 03-agent/01-runtime/process-and-privileges behavior 3.
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_KILL CAP_SYS_RESOURCE CAP_CHOWN CAP_FOWNER
+AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_KILL CAP_SYS_RESOURCE CAP_CHOWN CAP_FOWNER
+NoNewPrivileges=yes
+ProtectHome=read-only
+ProtectSystem=full
+ReadWritePaths=/var/lib/symbiot /run/symbiot /etc/symbiot
+RuntimeDirectory=symbiot
+RuntimeDirectoryMode=0750
+StateDirectory=symbiot
+StateDirectoryMode=0700
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

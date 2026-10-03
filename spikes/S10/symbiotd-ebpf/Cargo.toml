@@ -1,0 +1,26 @@
+[package]
+name = "symbiotd-ebpf"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+aya-ebpf = "0.1"
+symbiotd-common = { path = "../symbiotd-common" }
+
+[[bin]]
+name = "symbiotd-ebpf"
+path = "src/main.rs"
+
+[profile.dev]
+opt-level = 3
+debug = false
+panic = "abort"
+codegen-units = 1
+
+[profile.release]
+debug = 2
+panic = "abort"
+codegen-units = 1
+
+[workspace]

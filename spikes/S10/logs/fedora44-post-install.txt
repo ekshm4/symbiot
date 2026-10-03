@@ -1,0 +1,48 @@
+--- systemctl is-active:
+active
+--- systemctl is-enabled:
+enabled
+--- symbiot status:
+Symbiot is not protecting this machine yet.
+  Start it with: sudo systemctl start symbiotd
+--- symbiot doctor:
+ok   kernel 5.15+                 running 6.19.10-300.fc44.x86_64
+ok   BTF                          /sys/kernel/btf/vmlinux
+ok   cgroup v2                    mounted
+ok   nftables                     nft on PATH
+ok   symbiot group has a member   /etc/group
+ok   service unit installed       
+FAIL protected marker             /var/lib/symbiot/protected
+
+1 check(s) failed. Fixes:
+  kernel/BTF  - install a distro kernel 5.15 or newer built with BTF
+  cgroup v2   - boot with systemd.unified_cgroup_hierarchy=1
+  nftables    - install the nftables package
+  group       - sudo usermod -aG symbiot $USER, then log in again
+  service     - sudo systemctl enable --now symbiotd
+--- marker:
+protected_since=1790986195
+attach_ms=46
+kernel=6.19.10-300.fc44.x86_64
+--- group:
+symbiot:x:991:spike
+--- dirs:
+drwxr-xr-x. 1 root root 26 Oct  3 00:09 /etc/symbiot
+drwxr-x---. 2 root root 40 Oct  3 00:09 /run/symbiot
+drwx------. 1 root root 38 Oct  3 00:09 /var/lib/symbiot
+--- events after 5s:
+100 /var/lib/symbiot/events.log
+--- effective caps of the running daemon:
+CapInh:	000000c00128102d
+CapPrm:	000000c00128102d
+CapEff:	000000c00128102d
+CapBnd:	000000c00128102d
+CapAmb:	000000c00128102d
+--- unit hardening (systemd-analyze):
+✓ CapabilityBoundingSet=~CAP_SET(UID|GID|PCAP)                Service cannot change UID/GID identities/capabilities                   
+✓ CapabilityBoundingSet=~CAP_MAC_*                            Service cannot adjust SMACK MAC                                         
+✗ UMask=                                                      Files created by service are world-readable by default                       0.1
+
+→ Overall exposure level for symbiotd.service: 7.9 EXPOSED :-(
+--- any prompt in the install log?
+  none

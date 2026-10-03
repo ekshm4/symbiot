@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+case "$1" in
+  configure)
+    getent group symbiot >/dev/null || addgroup --system symbiot
+    # Behavior 1: add the installing (sudo) user to the group.
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+        adduser "$SUDO_USER" symbiot >/dev/null 2>&1 || true
+    fi
+    mkdir -p /etc/symbiot /var/lib/symbiot /run/symbiot
+    chmod 0700 /var/lib/symbiot
+    chgrp symbiot /run/symbiot 2>/dev/null || true
+    chmod 0750 /run/symbiot 2>/dev/null || true
+    systemctl daemon-reload || true
+    systemctl enable --now symbiotd.service
+    ;;
+esac
+exit 0

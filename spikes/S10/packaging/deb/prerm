@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove|deconfigure)
+    systemctl stop symbiotd.service 2>/dev/null || true
+    if [ -x /usr/bin/symbiot ]; then
+        /usr/bin/symbiot uninstall-cleanup || true
+    fi
+    ;;
+esac
+exit 0

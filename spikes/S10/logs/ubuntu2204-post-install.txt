@@ -1,0 +1,48 @@
+--- systemctl is-active:
+active
+--- systemctl is-enabled:
+enabled
+--- symbiot status:
+Symbiot is not protecting this machine yet.
+  Start it with: sudo systemctl start symbiotd
+--- symbiot doctor:
+ok   kernel 5.15+                 running 5.15.0-194-generic
+ok   BTF                          /sys/kernel/btf/vmlinux
+ok   cgroup v2                    mounted
+ok   nftables                     nft on PATH
+ok   symbiot group has a member   /etc/group
+ok   service unit installed       
+FAIL protected marker             /var/lib/symbiot/protected
+
+1 check(s) failed. Fixes:
+  kernel/BTF  - install a distro kernel 5.15 or newer built with BTF
+  cgroup v2   - boot with systemd.unified_cgroup_hierarchy=1
+  nftables    - install the nftables package
+  group       - sudo usermod -aG symbiot $USER, then log in again
+  service     - sudo systemctl enable --now symbiotd
+--- marker:
+protected_since=1790986095
+attach_ms=67
+kernel=5.15.0-194-generic
+--- group:
+symbiot:x:120:spike
+--- dirs:
+drwxr-xr-x 2 root root 4096 Oct  3 00:08 /etc/symbiot
+drwxr-x--- 2 root root   40 Oct  3 00:08 /run/symbiot
+drwx------ 2 root root 4096 Oct  3 00:08 /var/lib/symbiot
+--- events after 5s:
+242 /var/lib/symbiot/events.log
+--- effective caps of the running daemon:
+CapInh:	000000c00128102d
+CapPrm:	000000c00128102d
+CapEff:	000000c00128102d
+CapBnd:	000000c00128102d
+CapAmb:	000000c00128102d
+--- unit hardening (systemd-analyze):
+✓ CapabilityBoundingSet=~CAP_WAKE_ALARM                       Service cannot program timers that wake up the system                   
+✗ RestrictAddressFamilies=~AF_UNIX                            Service may allocate local sockets                                           0.1
+✗ ProcSubset=                                                 Service has full access to non-process /proc files (/proc subset=)           0.1
+
+→ Overall exposure level for symbiotd.service: 7.8 EXPOSED 🙁
+--- any prompt in the install log?
+  none

@@ -1,0 +1,59 @@
+[package]
+name = "symbiotd"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Symbiot agent (S10 packaging spike stub) - local-first Linux security cockpit"
+license = "Proprietary"
+authors = ["Absolute Symbiosis Lab"]
+
+[[bin]]
+name = "symbiotd"
+path = "src/main.rs"
+
+[[bin]]
+name = "symbiot"
+path = "src/cli.rs"
+
+[dependencies]
+aya = "0.13"
+libc = "0.2"
+symbiotd-common = { path = "../symbiotd-common", features = ["user"] }
+
+[workspace]
+
+# ---- .deb (cargo-deb) -------------------------------------------------------
+[package.metadata.deb]
+maintainer = "Absolute Symbiosis Lab <noreply@example.invalid>"
+copyright = "2026 Absolute Symbiosis Lab"
+extended-description = "Feasibility spike stub for S10: packages a real eBPF agent so install, start and uninstall can be measured on clean VMs."
+depends = "$auto, systemd"
+section = "admin"
+priority = "optional"
+maintainer-scripts = "pkg/deb/"
+conf-files = ["/etc/symbiot/symbiotd.toml"]
+assets = [
+    ["target/release/symbiotd", "usr/sbin/symbiotd", "755"],
+    ["target/release/symbiot", "usr/bin/symbiot", "755"],
+    ["pkg/systemd/symbiotd.service", "lib/systemd/system/symbiotd.service", "644"],
+    ["pkg/symbiotd.toml", "etc/symbiot/symbiotd.toml", "644"],
+]
+
+# ---- .rpm (cargo-generate-rpm) ---------------------------------------------
+[package.metadata.generate-rpm]
+summary = "Symbiot agent (S10 packaging spike stub)"
+requires = { systemd = "*" }
+pre_install_script_prog = ["/bin/sh"]
+pre_install_script = "pkg/rpm/pre_install.sh"
+post_install_script_prog = ["/bin/sh"]
+post_install_script = "pkg/rpm/post_install.sh"
+pre_uninstall_script_prog = ["/bin/sh"]
+pre_uninstall_script = "pkg/rpm/pre_uninstall.sh"
+post_uninstall_script_prog = ["/bin/sh"]
+post_uninstall_script = "pkg/rpm/post_uninstall.sh"
+assets = [
+    { source = "target/x86_64-unknown-linux-musl/release/symbiotd", dest = "/usr/sbin/symbiotd", mode = "755" },
+    { source = "target/x86_64-unknown-linux-musl/release/symbiot", dest = "/usr/bin/symbiot", mode = "755" },
+    { source = "pkg/systemd/symbiotd.service", dest = "/lib/systemd/system/symbiotd.service", mode = "644" },
+    { source = "pkg/symbiotd.toml", dest = "/etc/symbiot/symbiotd.toml", mode = "644", config = true },
+]

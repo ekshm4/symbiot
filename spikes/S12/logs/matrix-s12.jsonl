@@ -1,2 +1,2 @@
 S12_SUMMARY {"kernel":"6.1.0-53-cloud-amd64","checks_pass":7,"checks_fail":0,"checks_noted":5,"bpftool":"yes","detach_note":"link detach: Error: failed link detach: Operation not supported"}
-S12_SUMMARY {"kernel":"5.15.0-194-generic","checks_pass":7,"checks_fail":0,"checks_noted":5,"bpftool":"no","detach_note":"bpftool not installed in this image"}
+S12_SUMMARY {"kernel":"5.15.0-194-generic","checks_pass":7,"checks_fail":0,"checks_noted":5,"bpftool":"yes","detach_note":"link detach: Error: failed link detach: Operation not supported"}

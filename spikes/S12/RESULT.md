@@ -49,14 +49,15 @@ Agent's eyes. It has to kill the Agent, and that leaves a mark.**
 | kernel | 6.1.0-53-cloud-amd64 | **5.15.0-194-generic** (the D-015 floor) |
 | checks | **7 pass / 0 fail / 5 noted** | **7 pass / 0 fail / 5 noted** |
 | probes attached | 4 of 4 | 4 of 4 |
-| `bpftool link detach` | **"Operation not supported"** ×4 links | **not tested** — `bpftool` is not in that image and the package is `linux-tools-*`, not `bpftool` |
+| `bpftool link detach` | **"Operation not supported"** ×4 links (bpftool v7.1.0) | **"Operation not supported"** ×4 links (bpftool v5.15.209, from `linux-tools-5.15.0-194-generic`) |
 | in-place binary write | `errno 26 Text file busy` | `errno 26 Text file busy` |
 | ptrace visible as | a 3,016 ms loop gap, no direct event | same shape |
 | SIGSTOP visible as | a 3,241 ms loop gap | same shape |
 
-Everything else matched across the two kernels. **The detach result is from 6.1
-only** — that is the single most important finding here and it rests on one
-kernel, which §4.6 records as the gap to close.
+Everything matched across the two kernels, **including the detach result** — the
+single most important finding here, now verified on both. On 5.15 the older
+`bpftool` lists the links as `type 7` rather than naming them `perf_event`; it is
+the same link type and the same refusal.
 
 ### 2.1 The agent's own event log, verbatim
 
@@ -196,11 +197,13 @@ because the trust documents exist now.
 
 ### 4.6 Honest limits of this spike
 
-- **The detach result rests on one kernel.** `bpftool` was absent from the Ubuntu
-  22.04 image (the package is `linux-tools-*`), so "root cannot detach the
-  probes" — the headline — was verified on **6.1 only**. Closing that is one
-  guest run with the right package, and it matters because it is the strongest
-  claim here.
+- **The detach result is now on both kernels** (6.1 with bpftool 7.1.0, 5.15 with
+  5.15.209). It was 6.1-only in the first version of this write-up; the Ubuntu
+  image needs `linux-tools-$(uname -r)` rather than a `bpftool` package, which the
+  harness now installs. What is still untested is whether a *newer* bpftool, or a
+  kernel that gains detach support for perf_event links, changes the answer — the
+  refusal is a kernel capability, not a tool limitation, but it is worth
+  re-checking when the kernel floor moves.
 - **The agent is a stand-in** (§2.2), and behaviors 5 and 6 are unimplemented.
 - **Not an exhaustive attack list.** Untested: the cgroup freezer, `LD_PRELOAD`
   on a restart, replacing the unit file, stopping it through systemd rather than
@@ -220,10 +223,10 @@ because the trust documents exist now.
 
 ## 5. What it would take to turn a fail into a pass
 
-It passes. The work is specification: fix behavior 2 (§4.1), say which mechanism
-behavior 1 needs (§4.2), add the gap behavior (§4.3), and write §4.4 into the
-trust docs. The one measurement worth redoing is `bpftool link detach` on 5.15
-(§4.6), because the headline claim currently rests on a single kernel.
+It passes, and the one gap the first version of this write-up left — the detach
+result resting on a single kernel — is now closed on both. The remaining work is
+specification: fix behavior 2 (§4.1), say which mechanism behavior 1 needs
+(§4.2), add the gap behavior (§4.3), and write §4.4 into the trust docs.
 
 ## How to reproduce
 

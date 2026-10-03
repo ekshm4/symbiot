@@ -80,7 +80,13 @@ EOF
   # nftables and the dummy module are not guaranteed in a cloud image. Try to
   # install, but never let a failure stop the run: the guest script reports what
   # it could not do, which is more useful than an empty log.
-  echo "  - [ sh, -c, 'command -v bpftool >/dev/null || (apt-get update -qq && apt-get install -y -qq bpftool linux-perf) || (dnf install -y -q bpftool) || true' ]"
+  # Debian ships a `bpftool` package; Ubuntu does not — there it lives in
+  # linux-tools-$(uname -r), which is why the first S12 run had no bpftool on
+  # 22.04 and the detach result rested on one kernel.
+  echo "  - [ sh, -c, 'apt-get update -qq || true' ]"
+  echo "  - [ sh, -c, 'command -v bpftool >/dev/null || apt-get install -y -qq bpftool || true' ]"
+  echo "  - [ sh, -c, 'command -v bpftool >/dev/null || apt-get install -y -qq linux-tools-common linux-tools-\$(uname -r) || true' ]"
+  echo "  - [ sh, -c, 'command -v bpftool >/dev/null || dnf install -y -q bpftool || true' ]"
   echo "  - [ sh, -c, 'mount -t tracefs none /sys/kernel/tracing 2>/dev/null || true' ]"
   echo "  - [ sh, -c, '/root/guest.sh 2>&1 | tee /root/guest.out' ]"
   echo "  - [ sh, -c, 'echo GUEST_HARNESS_COMPLETE' ]"

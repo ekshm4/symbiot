@@ -13,6 +13,8 @@ Throwaway feasibility code. See `RESULT.md` for the answer.
 ```sh
 cd s9 && cargo build --release && cd ..
 nice -n 19 taskset -c 0 ./s9/target/release/s9
+
+./build-aarch64.sh        # out/s9-aarch64 for a Pi 4 — CROSS-COMPILED, NEVER RUN
 ```
 
 Two things the specs do not define and this spike had to invent: the **feature

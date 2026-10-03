@@ -166,7 +166,9 @@ starting point, not a proposal.
 
 ### 4.4 Honest limits of this spike
 
-- **No Pi.** The headline question is unanswered on the hardware it is about. The
+- **No Pi, and the aarch64 binary is unexecuted.** The headline question is
+  unanswered on the hardware it is about, and `out/s9-aarch64` is cross-compiled
+  but never run — no aarch64 emulator or guest image here. The
   4–6× figure for a Cortex-A72 against this core is a **published-ratio
   assumption, not a measurement**, and it is exactly the range in which 200 trees
   flips from passing to failing. This is the one spike where the missing hardware
@@ -201,9 +203,14 @@ starting point, not a proposal.
 Nothing is failing. To turn the **partial** into a definite answer, in order of
 value:
 
-1. **Run it on a Pi 4.** One `./s9` binary cross-compiled for aarch64 and a few
-   minutes. It settles the only open question, and S1 already has an aarch64
-   cross-build recipe (`spikes/S1/build.sh`).
+1. **Run it on a Pi 4.** `./build-aarch64.sh` is committed and produces
+   `out/s9-aarch64`, a statically-linked binary — copy it to a Pi and run
+   `nice -n 19 taskset -c 0 ./s9-aarch64`, then compare `score_ns_p99` against
+   the 50,000 ns budget and against the 11,620 ns measured here. **The aarch64
+   binary has never been executed**: there is no aarch64 emulator on this machine
+   and no cached arm64 guest image, so it is cross-compiled and unverified — the
+   same caveat S1's arm64 binary carries. Expect to debug it once rather than
+   trusting it.
 2. **Add feature extraction to the measurement**, because the budget is
    per-event and the forest is only part of it (§4.4).
 3. **Re-check the tree-count finding on real labelled data** before acting on

@@ -1,0 +1,329 @@
+#!/bin/bash
+# S7 — is per-app TLS inspection workable on a normal desktop?
+#
+# Runs as root INSIDE a throwaway guest. Generates a CA, installs it into the
+# system and NSS trust stores, runs an intercepting proxy, and drives clients
+# through it. Never run this on a real machine: it installs a CA into the system
+# trust store, which is exactly the thing you do not want done casually.
+#
+# Spike row: 10-discovery/FEASIBILITY-SPIKES.md §2, S7
+#   Method:    local proxy + generated CA; try Firefox, Chrome, curl, a pinned app
+#   Pass mark: works for browsers and curl; pinned apps fail visibly
+#   Decision:  D-028 (TLS interception, opt-in)
+#
+# No third-party hosts (§1 forbids them): the origin is a local HTTPS server in
+# the guest with its own CA, so the proxy has a real certificate to verify
+# upstream rather than a self-signed shortcut.
+set -u
+
+D=/etc/symbiot-s7
+PASS=0; FAIL=0; NOTED=0
+say() { echo "S7_LOG $*"; }
+mark() {
+  case "$1" in ok) PASS=$((PASS+1));; no) FAIL=$((FAIL+1));; *) NOTED=$((NOTED+1));; esac
+  echo "S7_CHECK $(printf '%-4s' "$1") $2 — $3"
+}
+say "kernel $(uname -r)  openssl $(openssl version | awk '{print $2}')  curl $(curl --version | head -1 | awk '{print $2}')"
+
+mkdir -p "$D/leaves"
+HOSTN=origin.s7.test
+echo "127.0.0.1 $HOSTN" >> /etc/hosts
+
+# ---------------------------------------------------- 1. the two CAs and origin
+# Symbiot's interception CA, and a separate CA for the origin so the proxy has
+# something real to verify.
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -sha256 \
+  -subj "/CN=Symbiot Inspection CA (S7 spike)" \
+  -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -keyout "$D/ca.key" -out "$D/ca.crt" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -sha256 \
+  -subj "/CN=S7 Origin CA" -addext "basicConstraints=critical,CA:TRUE" \
+  -keyout "$D/origin-ca.key" -out "$D/origin-ca.crt" 2>/dev/null
+openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$HOSTN" \
+  -keyout "$D/origin.key" -out "$D/origin.csr" 2>/dev/null
+> "$D/origin.ext"
+# Six hostnames on one cert, so leaf minting can be measured more than once:
+# the first version of this spike minted exactly one leaf and reported a single
+# sample as if it were a cost.
+HOSTS="origin.s7.test a.s7.test b.s7.test c.s7.test d.s7.test e.s7.test"
+SANS=$(for h in $HOSTS; do printf 'DNS:%s,' "$h"; done | sed 's/,$//')
+for h in $HOSTS; do grep -q " $h\$" /etc/hosts || echo "127.0.0.1 $h" >> /etc/hosts; done
+printf 'subjectAltName=%s\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' "$SANS" > "$D/origin.ext"
+openssl x509 -req -in "$D/origin.csr" -CA "$D/origin-ca.crt" -CAkey "$D/origin-ca.key" \
+  -CAcreateserial -out "$D/origin.crt" -days 30 -sha256 -extfile "$D/origin.ext" 2>/dev/null
+[ -s "$D/ca.crt" ] && [ -s "$D/origin.crt" ] \
+  && mark ok "CA and origin certificates generate" "$(openssl x509 -noout -subject -in "$D/ca.crt" | cut -c1-70)" \
+  || { mark no "CA and origin certificates generate" "openssl failed"; echo S7_DONE; exit 1; }
+
+# The origin is nginx with TLS and HTTP/2, so the row's named "HTTP/2" risk is
+# actually exercised. The first version of this spike used python's http.server,
+# which cannot speak h2, and had to record h2 as untested.
+ORIGIN_KIND=none
+if command -v nginx >/dev/null 2>&1; then
+  rm -f /etc/nginx/sites-enabled/default
+  {
+    echo 'server {'
+    echo '    listen 443 ssl default_server;'
+    echo '    http2 on;'
+    echo '    server_name _;'
+    echo '    ssl_certificate     /etc/symbiot-s7/origin.crt;'
+    echo '    ssl_certificate_key /etc/symbiot-s7/origin.key;'
+    echo '    location / { default_type text/plain; return 200 "s7-origin-ok"; }'
+    echo '}'
+  } > /etc/nginx/sites-enabled/s7.conf
+  if nginx -t >/tmp/s7-nginx.log 2>&1; then
+    nginx >>/tmp/s7-nginx.log 2>&1 && ORIGIN_KIND=nginx
+  else
+    # nginx before 1.25 wants "listen 443 ssl http2;" rather than "http2 on;".
+    sed -i 's/listen 443 ssl default_server;/listen 443 ssl http2 default_server;/; /http2 on;/d' \
+      /etc/nginx/sites-enabled/s7.conf
+    nginx -t >>/tmp/s7-nginx.log 2>&1 && nginx >>/tmp/s7-nginx.log 2>&1 && ORIGIN_KIND=nginx
+  fi
+fi
+say "origin: $ORIGIN_KIND ($(nginx -v 2>&1 | head -1))"
+[ "$ORIGIN_KIND" = nginx ] || say "nginx unusable: $(tail -2 /tmp/s7-nginx.log 2>/dev/null | tr -d '\n' | cut -c1-160)"
+sleep 1.5
+curl -s --max-time 5 --cacert "$D/origin-ca.crt" "https://$HOSTN/" >/dev/null 2>&1 \
+  && mark ok "the local origin serves TLS" "reachable directly, verified against its own CA" \
+  || mark no "the local origin serves TLS" "$(tail -3 /tmp/s7-nginx.log 2>/dev/null | tr -d "\n" | cut -c1-150)"
+
+# ------------------------------------------------- 2. the system trust store
+cp "$D/ca.crt" /usr/local/share/ca-certificates/symbiot-s7.crt
+if update-ca-certificates >/tmp/s7-ca.log 2>&1; then
+  N=$(grep -oE '[0-9]+ added' /tmp/s7-ca.log | head -1)
+  mark ok "the CA installs into the system trust store" "update-ca-certificates: ${N:-done}"
+else
+  mark no "the CA installs into the system trust store" "$(tail -1 /tmp/s7-ca.log)"
+fi
+
+# ---------------------------------------------------------- 3. the proxy
+python3 /usr/local/bin/proxy.py 8080 >/tmp/s7-proxy.log 2>&1 &
+PROXY=$!
+for _ in $(seq 1 40); do grep -q S7_PROXY /tmp/s7-proxy.log 2>/dev/null && break; sleep 0.1; done
+say "proxy: $(head -1 /tmp/s7-proxy.log)"
+
+# ------------------------------------- 4. curl through the proxy, system trust
+OUT=$(curl -s --max-time 10 -x http://127.0.0.1:8080 "https://$HOSTN/" 2>&1)
+if [ "$OUT" = "s7-origin-ok" ]; then
+  mark ok "curl works through interception on system trust" "got the origin's body back through the proxy"
+else
+  mark no "curl works through interception on system trust" "got: $(echo "$OUT" | tr -d '\n' | cut -c1-140)"
+fi
+
+# Did the proxy actually SEE the plaintext? That is the point of inspecting.
+sleep 0.5
+INSP=$(python3 -c "
+import json
+d=json.load(open('/tmp/s7-proxy-stats.json'))
+i=d.get('inspected') or []
+print(i[0]['first_line'] if i else '')" 2>/dev/null)
+if [ -n "$INSP" ]; then
+  mark ok "the proxy sees plaintext" "first line observed: '$INSP'"
+else
+  mark no "the proxy sees plaintext" "nothing captured — the connection may have been tunnelled, not inspected"
+fi
+
+# Probe five more hostnames so leaf minting is sampled more than once.
+for h in a.s7.test b.s7.test c.s7.test d.s7.test e.s7.test; do
+  curl -s -o /dev/null --max-time 10 -x http://127.0.0.1:8080 "https://$h/" || true
+done
+say "requested six distinct hostnames, so six leaves had to be minted"
+
+# ----------------------------------------------- 5. HTTP/2 via ALPN
+H2=$(curl -s --max-time 10 --http2 -x http://127.0.0.1:8080 -o /dev/null -w '%{http_version}' "https://$HOSTN/" 2>&1)
+ALPN=$(python3 -c "
+import json; d=json.load(open('/tmp/s7-proxy-stats.json'))
+a=d.get('alpn') or {}
+print(next(iter(a.values())) if a else {})" 2>/dev/null)
+say "curl --http2 negotiated version $H2; proxy ALPN view: $ALPN"
+if [ "$H2" = "2" ]; then
+  mark ok "HTTP/2 survives interception" "negotiated h2 end to end"
+else
+  if [ "$ORIGIN_KIND" = nginx ]; then
+    mark no "HTTP/2 survives interception" "curl reported HTTP/$H2 against an h2-capable nginx origin, so h2 did not survive the proxy. ALPN view: $ALPN"
+  else
+    mark note "HTTP/2 is untested" "curl reported HTTP/$H2, but nginx was unavailable so the origin could not offer h2 at all. Not shown to fail — simply not exercised"
+  fi
+fi
+
+# ----------------------------------------------- 6. a pinned client must fail
+PIN=$(openssl x509 -in "$D/origin.crt" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64)
+say "origin public key pin: sha256//$PIN"
+PINOUT=$(curl -s --max-time 10 -x http://127.0.0.1:8080 --pinnedpubkey "sha256//$PIN" "https://$HOSTN/" 2>&1; echo "rc=$?")
+if echo "$PINOUT" | grep -q 'rc=0'; then
+  mark no "a pinned client fails visibly" "it SUCCEEDED through the proxy, which means pinning was bypassed: $(echo "$PINOUT" | tr -d '\n' | cut -c1-120)"
+else
+  RC=$(echo "$PINOUT" | grep -o 'rc=[0-9]*')
+  mark ok "a pinned client fails visibly" "curl refused with $RC (curl 90 = pinned key mismatch), and said so rather than failing silently"
+fi
+# The control: the same pin works when NOT intercepted, so the failure above is
+# the interception and not a broken pin.
+DIRECT=$(curl -s --max-time 10 --cacert "$D/origin-ca.crt" --pinnedpubkey "sha256//$PIN" "https://$HOSTN/" 2>&1; echo "rc=$?")
+if echo "$DIRECT" | grep -q 'rc=0'; then
+  mark ok "the pin itself is valid (control)" "the same pin succeeds when the proxy is bypassed"
+else
+  mark note "the pin itself is valid (control)" "the direct pinned request also failed, so the pin may be wrong: $(echo "$DIRECT" | tr -d '\n' | cut -c1-100)"
+fi
+
+# ----------------------------------------------- 7. the NSS store (Firefox/Chrome)
+# Browsers do not use the system store; they use their own NSS database. This is
+# the half of the trust-store question the specs gloss over.
+if command -v certutil >/dev/null 2>&1; then
+  NSSDIR=/root/.pki/nssdb
+  mkdir -p "$NSSDIR"
+  certutil -N -d sql:"$NSSDIR" --empty-password >/dev/null 2>&1
+  if certutil -A -d sql:"$NSSDIR" -t "C,," -n "symbiot-s7" -i "$D/ca.crt" >/tmp/s7-nss.log 2>&1; then
+    LIST=$(certutil -L -d sql:"$NSSDIR" 2>/dev/null | grep -c symbiot-s7)
+    mark ok "the CA installs into an NSS database" "certutil added it with C,, trust; it is listed ($LIST entry)"
+  else
+    mark no "the CA installs into an NSS database" "$(tail -1 /tmp/s7-nss.log)"
+  fi
+  : # superseded by check 11 below, which installs a browser and verifies it
+else
+  mark note "NSS tooling absent" "libnss3-tools is not installed, so the Firefox/Chrome trust path is entirely untested"
+fi
+
+# ----------------------------------------------- 8. HTTP/3
+if curl --version | grep -q HTTP3; then
+  Q=$(curl -s --max-time 8 --http3 -x http://127.0.0.1:8080 -o /dev/null -w '%{http_version}' "https://$HOSTN/" 2>&1; echo " rc=$?")
+  mark note "HTTP/3 through a CONNECT proxy" "curl has HTTP3 support; result: $Q. QUIC is UDP and does not use CONNECT, so an interception design must handle it separately"
+else
+  mark note "HTTP/3 is untestable here" "this curl has no HTTP3 support. QUIC runs over UDP and never traverses a CONNECT proxy, so TLS interception as built here cannot see it at all — the design must either block QUIC to force a TCP fallback or let it pass uninspected"
+fi
+
+# ----------------------------------------------- 9. cost of interception
+say "--- handshake cost: 20 requests through the proxy vs direct ---"
+# Warm both paths first, and verify a request through the proxy actually
+# SUCCEEDS before timing it — the first version of this timed failed requests
+# and reported interception as faster than not intercepting.
+curl -s -o /dev/null --max-time 10 -x http://127.0.0.1:8080 "https://$HOSTN/" || true
+curl -s -o /dev/null --max-time 10 --cacert "$D/origin-ca.crt" "https://$HOSTN/" || true
+TIMED_OK=$(curl -s --max-time 10 -x http://127.0.0.1:8080 "https://$HOSTN/" 2>/dev/null)
+[ "$TIMED_OK" = "s7-origin-ok" ] && say "timing loop: proxied requests succeed, so the numbers are real" \
+  || say "WARNING timing loop: proxied requests are FAILING, so ms_via_proxy measures failures"
+T0=$(date +%s%N); for i in $(seq 1 20); do curl -s -o /dev/null --max-time 10 -x http://127.0.0.1:8080 "https://$HOSTN/"; done; T1=$(date +%s%N)
+VIA=$(( (T1-T0)/20000000 ))
+T0=$(date +%s%N); for i in $(seq 1 20); do curl -s -o /dev/null --max-time 10 --cacert "$D/origin-ca.crt" "https://$HOSTN/"; done; T1=$(date +%s%N)
+DIR=$(( (T1-T0)/20000000 ))
+say "mean per request: ${VIA} ms through the proxy, ${DIR} ms direct"
+MINT=$(python3 -c "
+import json; d=json.load(open('/tmp/s7-proxy-stats.json'))
+print(f\"mints={d.get('mints')} median={d.get('mint_ms_median')}ms max={d.get('mint_ms_max')}ms\")" 2>/dev/null)
+say "leaf minting: $MINT"
+
+# ------------------- 10. the obvious fix for minting cost: EC instead of RSA
+# Minting is the first-connection penalty, and the proxy mints RSA-2048 because
+# that is the default nobody thinks about. EC P-256 is the same security level
+# with far cheaper key generation. Measure both rather than assume.
+bench_leaf() { # bench_leaf <kind> <n>
+  local kind="$1" n="$2" t0 t1 i
+  t0=$(date +%s%N)
+  for i in $(seq 1 "$n"); do
+    if [ "$kind" = rsa ]; then
+      openssl req -new -newkey rsa:2048 -nodes -subj "/CN=bench$i.s7.test" \
+        -keyout /tmp/b.key -out /tmp/b.csr 2>/dev/null
+    else
+      openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+        -subj "/CN=bench$i.s7.test" -keyout /tmp/b.key -out /tmp/b.csr 2>/dev/null
+    fi
+    openssl x509 -req -in /tmp/b.csr -CA "$D/ca.crt" -CAkey "$D/ca.key" \
+      -CAcreateserial -out /tmp/b.crt -days 30 -sha256 2>/dev/null
+  done
+  t1=$(date +%s%N); echo $(( (t1-t0)/(n*1000000) ))
+}
+RSA_MS=$(bench_leaf rsa 5)
+EC_MS=$(bench_leaf ec 5)
+say "leaf generation, mean of 5: RSA-2048 ${RSA_MS} ms, EC P-256 ${EC_MS} ms"
+if [ "$EC_MS" -gt 0 ] && [ "$RSA_MS" -gt "$EC_MS" ]; then
+  mark ok "EC leaves are cheaper to mint than RSA" "${EC_MS} ms against ${RSA_MS} ms, a $(( RSA_MS / (EC_MS>0?EC_MS:1) ))x reduction in the first-connection penalty"
+else
+  mark note "EC did not beat RSA here" "RSA ${RSA_MS} ms, EC ${EC_MS} ms"
+fi
+
+kill $PROXY 2>/dev/null
+STATS=$(cat /tmp/s7-proxy-stats.json 2>/dev/null | tr -d '\n ' | cut -c1-400)
+say "proxy stats: $STATS"
+# ============================================================================
+# 11. The browser half of the pass mark (added 2026-10-03)
+#
+# "works for browsers and curl" — curl was met from the start; browsers were
+# unverified because none was installed. certutil proves the NSS MECHANISM, not
+# that Firefox honours it. This installs firefox-esr, puts the CA in a profile's
+# own NSS database, points the browser at the proxy and loads the origin.
+#
+# The proof is the PROXY's own log, not the browser's exit code: a headless
+# Firefox exits 0 and writes a screenshot even when it renders a certificate
+# error page. If Firefox trusts the CA, the proxy records an inspected request
+# from that connection; if it does not, the proxy records a client_handshake
+# error. That distinction is unfakeable.
+# ============================================================================
+say "--- browser half: installing firefox-esr ---"
+if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq firefox-esr </dev/null >/tmp/s7-ff-install.log 2>&1; then
+  FFVER=$(firefox-esr --version 2>/dev/null | head -1)
+  say "firefox: ${FFVER:-installed}"
+else
+  FFVER=""
+  say "firefox-esr install failed: $(tail -2 /tmp/s7-ff-install.log | tr -d '\n' | cut -c1-160)"
+fi
+
+if [ -n "$FFVER" ]; then
+  rm -f /tmp/s7-proxy-stats.json
+  python3 /usr/local/bin/proxy.py 8081 >/tmp/s7-proxy2.log 2>&1 &
+  PROXY2=$!
+  for _ in $(seq 1 40); do grep -q S7_PROXY /tmp/s7-proxy2.log 2>/dev/null && break; sleep 0.1; done
+  PROF=/root/ffprof
+  rm -rf "$PROF"; mkdir -p "$PROF"
+  # The CA goes into the PROFILE's NSS db, which is what a browser actually reads.
+  certutil -N -d sql:"$PROF" --empty-password >/dev/null 2>&1
+  certutil -A -d sql:"$PROF" -t "C,," -n "symbiot-s7" -i "$D/ca.crt" >/dev/null 2>&1
+  CERTOK=$(certutil -L -d sql:"$PROF" 2>/dev/null | grep -c symbiot-s7)
+  # allow_hijacking_localhost matters: Firefox bypasses proxies for localhost by
+  # default, and our origin resolves to 127.0.0.1.
+  cat > "$PROF/user.js" <<'JS'
+user_pref("network.proxy.type", 1);
+user_pref("network.proxy.http", "127.0.0.1");
+user_pref("network.proxy.http_port", 8081);
+user_pref("network.proxy.ssl", "127.0.0.1");
+user_pref("network.proxy.ssl_port", 8081);
+user_pref("network.proxy.allow_hijacking_localhost", true);
+user_pref("network.proxy.no_proxies_on", "");
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);
+user_pref("app.update.enabled", false);
+JS
+  say "profile NSS entries for our CA: $CERTOK"
+  timeout 90 firefox-esr --headless --profile "$PROF" --no-remote \
+    --screenshot /tmp/s7-ff.png "https://$HOSTN/" >/tmp/s7-ff-run.log 2>&1
+  FFRC=$?
+  sleep 2
+  kill $PROXY2 2>/dev/null
+  sleep 0.5
+  FF=$(python3 - <<'PYX'
+import json
+try:
+    d = json.load(open("/tmp/s7-proxy-stats.json"))
+except Exception:
+    print("nostats"); raise SystemExit
+ins = d.get("inspected") or []
+errs = [e for e in (d.get("errors") or []) if e.get("stage") == "client_handshake"]
+print(f"inspected={len(ins)} handshake_errors={len(errs)} conns={d.get('connections')}")
+PYX
+)
+  say "firefox rc=$FFRC screenshot=$( [ -s /tmp/s7-ff.png ] && stat -c%s /tmp/s7-ff.png || echo none ) bytes; proxy: $FF"
+  INS=$(echo "$FF" | sed -n 's/.*inspected=\([0-9]*\).*/\1/p')
+  HSE=$(echo "$FF" | sed -n 's/.*handshake_errors=\([0-9]*\).*/\1/p')
+  if [ "${INS:-0}" -gt 0 ] && [ "${HSE:-0}" -eq 0 ]; then
+    mark ok "a real browser works through interception" "Firefox (${FFVER}) completed TLS with our minted leaf and the proxy inspected its request; 0 handshake rejections. The browser half of the pass mark is now MET"
+  elif [ "${HSE:-0}" -gt 0 ]; then
+    mark no "a real browser works through interception" "Firefox REJECTED the minted leaf: $HSE client handshake failures. Installing the CA in the profile NSS db was not sufficient"
+  else
+    mark note "the browser result is inconclusive" "firefox rc=$FFRC, proxy saw $FF — no inspected request and no handshake rejection, so the browser probably never reached the proxy (check network.proxy.allow_hijacking_localhost)"
+  fi
+else
+  mark note "no browser installed" "firefox-esr could not be installed in this guest, so the browser half of the pass mark stays unverified"
+fi
+
+echo "S7_SUMMARY {\"kernel\":\"$(uname -r)\",\"ms_via_proxy\":$VIA,\"ms_direct\":$DIR,\"checks_pass\":$PASS,\"checks_fail\":$FAIL,\"checks_noted\":$NOTED}"
+echo "S7_DONE"

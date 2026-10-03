@@ -1,0 +1,9 @@
+spawning processes for 10 s
+spawned 24475 processes
+sched_process_e        tracepoint   run_cnt=24481     run_time_ns=40308036      per_event_ns=1647
+sched_process_e        tracepoint   run_cnt=24488     run_time_ns=37300503      per_event_ns=1523
+tcp_connect            kprobe       run_cnt=0         run_time_ns=0             per_event_ns=0
+udp_sendmsg            kprobe       run_cnt=0         run_time_ns=0             per_event_ns=0
+TOTAL                               run_cnt=48969     run_time_ns=77608539      per_event_ns=1585
+BPF_CORE_SECONDS=0.0776
+S2 {"phase":"idle","probes":true,"limits":false,"no_wakeup":false,"drain_ms":50,"elapsed_s":25.01,"generated":0,"seen":48963,"submitted":48963,"drop_ringfull":0,"drop_ratelimit":0,"sys_core_seconds":12.900,"sys_pct_of_one_core":51.577,"self_core_seconds":0.230,"self_pct_of_one_core":0.920,"peak_rss_kb":10156,"lat_us_p50":3,"lat_us_p99":30,"lat_us_max":686,"lat_samples":48963,"recovery_ms":-1,"load_ms":51,"ncpu":8}

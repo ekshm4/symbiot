@@ -1,0 +1,20 @@
+# S5 environment
+
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.4 LTS
+CPU(s):                                  8
+Model name:                              11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+Thread(s) per core:                      2
+
+GPU / display:
+00:02.0 VGA compatible controller: Intel Corporation TigerLake-LP GT2 [Iris Xe Graphics] (rev 01)
+XDG_SESSION_TYPE=wayland  window 1440x900
+
+renderer host:
+gjs 1.80.2
+webkit2gtk-4.1: runtime present, -dev absent (libwebkit2gtk-4.1.so.0.21.10 -> WebKit2.get_*_version() reported 2.52.6 at runtime)
+/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0.21.10
+
+Google Chrome 151.0.7922.173 
+cargo 1.99.0 (5f94df478 2026-08-27)
+rustc 1.99.0 (b940084d7 2026-09-28)

@@ -1,0 +1,17 @@
+######## 50k/s with in-kernel token bucket limits
+tcp_connect            kprobe       run_cnt=0         run_time_ns=0             per_event_ns=0
+udp_sendmsg            kprobe       run_cnt=500016    run_time_ns=243669286     per_event_ns=487
+TOTAL                               run_cnt=500016    run_time_ns=243669286     per_event_ns=487
+BPF_CORE_SECONDS=0.2437
+S2 {"phase":"flood","probes":true,"limits":true,"no_wakeup":false,"drain_ms":50,"elapsed_s":20.04,"generated":500016,"seen":45497,"submitted":45497,"drop_ringfull":0,"drop_ratelimit":454529,"sys_core_seconds":3.950,"sys_pct_of_one_core":19.713,"self_core_seconds":2.690,"self_pct_of_one_core":13.424,"peak_rss_kb":10140,"lat_us_p50":9,"lat_us_p99":117,"lat_us_max":323,"lat_samples":45497,"recovery_ms":652,"load_ms":50,"ncpu":8}
+######## 1000/s (low rate)
+tcp_connect            kprobe       run_cnt=0         run_time_ns=0             per_event_ns=0
+udp_sendmsg            kprobe       run_cnt=10000     run_time_ns=75497348      per_event_ns=7550
+TOTAL                               run_cnt=10000     run_time_ns=75497348      per_event_ns=7550
+BPF_CORE_SECONDS=0.0755
+S2 {"phase":"flood","probes":true,"limits":false,"no_wakeup":false,"drain_ms":50,"elapsed_s":20.02,"generated":10000,"seen":10010,"submitted":10010,"drop_ringfull":0,"drop_ratelimit":0,"sys_core_seconds":6.750,"sys_pct_of_one_core":33.709,"self_core_seconds":1.050,"self_pct_of_one_core":5.244,"peak_rss_kb":9864,"lat_us_p50":51,"lat_us_p99":150,"lat_us_max":1220,"lat_samples":10010,"recovery_ms":698,"load_ms":58,"ncpu":8}
+tcp_connect            kprobe       run_cnt=0         run_time_ns=0             per_event_ns=0
+udp_sendmsg            kprobe       run_cnt=2000      run_time_ns=14950537      per_event_ns=7475
+TOTAL                               run_cnt=2000      run_time_ns=14950537      per_event_ns=7475
+BPF_CORE_SECONDS=0.0150
+S2 {"phase":"flood","probes":true,"limits":false,"no_wakeup":false,"drain_ms":50,"elapsed_s":20.03,"generated":2000,"seen":2010,"submitted":2010,"drop_ringfull":0,"drop_ratelimit":0,"sys_core_seconds":1.920,"sys_pct_of_one_core":9.586,"self_core_seconds":0.230,"self_pct_of_one_core":1.148,"peak_rss_kb":9804,"lat_us_p50":44,"lat_us_p99":139,"lat_us_max":165,"lat_samples":2010,"recovery_ms":432,"load_ms":52,"ncpu":8}

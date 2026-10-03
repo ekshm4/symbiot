@@ -1,0 +1,9 @@
+Linux s1-debian12 6.1.0-53-cloud-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.187-1 (2026-09-07) x86_64 GNU/Linux
+---
+PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+---
+BTF: present (4112879 bytes)
+---
+2
+               total        used        free      shared  buff/cache   available
+Mem:            1979         207        1785           0         120        1771

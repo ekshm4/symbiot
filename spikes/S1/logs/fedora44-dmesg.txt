@@ -1,0 +1,40 @@
+[    5.800387] systemd[1]: systemd-tpm2-setup-early.service - Early TPM SRK Setup skipped, unmet condition check ConditionSecurity=measured-uki
+[    5.808213] systemd[1]: Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
+[    5.810479] BTRFS info (device vda3 state M): use zstd compression, level 1
+[    5.816512] systemd-journald[726]: Collecting audit messages is enabled.
+[    5.820302] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+[    5.828028] systemd[1]: Started systemd-journald.service - Journal Service.
+[    5.832704] audit: type=1130 audit(1790982850.857:4): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=systemd-journald comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.838161] audit: type=1130 audit(1790982850.863:5): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=kmod-static-nodes comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.841299] audit: type=1130 audit(1790982850.866:6): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=systemd-modules-load comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.845211] audit: type=1130 audit(1790982850.871:7): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=systemd-network-generator comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.847736] audit: type=1130 audit(1790982850.873:8): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=systemd-remount-fs comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.849831] audit: type=1130 audit(1790982850.876:9): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=systemd-udev-load-credentials comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.872063] audit: type=1130 audit(1790982850.897:10): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=lvm2-monitor comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.901346] audit: type=1130 audit(1790982850.926:11): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=systemd-sysctl comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[    5.916237] audit: type=1334 audit(1790982850.942:12): prog-id=48 op=LOAD
+[    5.916991] audit: type=1334 audit(1790982850.942:13): prog-id=49 op=LOAD
+[    6.068074] zram0: detected capacity change from 0 to 4003840
+[    6.470414] Adding 2001916k swap on /dev/zram0.  Priority:100 extents:1 across:2001916k SSDsc
+[    6.497215] bochs-drm 0000:00:02.0: vgaarb: deactivate vga console
+[    6.508056] Console: switching to colour dummy device 80x25
+[    6.508499] [drm] Found bochs VGA, ID 0xb0c5.
+[    6.508501] [drm] Framebuffer size 16384 kB @ 0xfd000000, mmio @ 0xfeb90000.
+[    6.512099] parport_pc 00:03: reported by Plug and Play ACPI
+[    6.515772] parport0: PC-style at 0x378, irq 7 [PCSPP,TRISTATE]
+[    6.518911] bochs-drm 0000:00:02.0: [drm] Registered 1 planes with drm panic
+[    6.522248] [drm] Initialized bochs-drm 1.0.0 for 0000:00:02.0 on minor 0
+[    6.526521] fbcon: bochs-drmdrmfb (fb0) is primary device
+[    6.563840] piix4_smbus 0000:00:01.3: SMBus Host Controller at 0x700, revision 0
+[    6.563882] i2c i2c-0: Memory type 0x07 not supported yet, not instantiating SPD
+[    6.568935] Console: switching to colour frame buffer device 160x50
+[    6.618348] ppdev: user-space parallel port driver
+[    6.622164] bochs-drm 0000:00:02.0: [drm] fb0: bochs-drmdrmfb frame buffer device
+[    6.638306] RAPL PMU: API unit is 2^-32 Joules, 0 fixed counters, 10737418240 ms ovfl timer
+[    6.661353] virtio_net virtio0 ens3: renamed from eth0
+[    6.728428] systemd-journald[726]: Received client request to flush runtime journal.
+[    6.730864] systemd-journald[726]: Creating journal file /var/log/journal/515e3457f8d940fbbca649c2db30bd5a/system.journal on a btrfs file system, and copy-on-write is enabled. This is likely to slow down journal access substantially, please consider turning off the copy-on-write file attribute on the journal directory, using chattr +C.
+[    7.138287] intel_rapl_msr: PL4 support detected.
+[   10.643480] ISO 9660 Extensions: Microsoft Joliet Level 3
+[   10.643595] ISO 9660 Extensions: RRIP_1991A
+[   13.458620] BTRFS info (device vda3): resize device /dev/vda3 (devid 1) from 5260685312 to 8481910784

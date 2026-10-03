@@ -1,0 +1,20 @@
+[package]
+name = "s9"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Throwaway spike code. See ../RESULT.md.
+#
+# No dependencies on purpose. The question is whether an isolation forest fits a
+# Pi's budget, so the thing measured has to be an implementation like the one the
+# Agent would ship — Rust, no BLAS, no sklearn — rather than a Python library
+# whose cost says nothing about the daemon.
+
+[[bin]]
+name = "s9"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+debug = false

@@ -1,0 +1,13 @@
+# S7 environment
+
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+host: Ubuntu 24.04.4 LTS
+
+guest (qcow2 overlay, no host root, via ./run-guest.sh):
+  debian-12  kernel 6.1.0-53-cloud-amd64
+  openssl 3.0.22, curl 7.88.1, nginx 1.22.1, libnss3-tools (certutil)
+
+origin: local nginx with TLS + HTTP/2, its own CA, SANs for 6 hostnames
+proxy:  explicit HTTP CONNECT MITM (guest/proxy.py), mints leaves on demand
+
+NO browser installed — the Firefox/Chrome half of the pass mark is unverified.

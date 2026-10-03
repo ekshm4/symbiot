@@ -1,0 +1,15 @@
+PASS kernel too old (exit 1)
+     | Symbiot needs Linux 5.15 or newer. This machine runs 5.4.0-200-generic.
+     | Nothing was installed or started.
+PASS BTF missing (exit 1)
+     | Symbiot needs a kernel built with BTF (/sys/kernel/btf/vmlinux is missing).
+     | Nothing was installed or started.
+PASS no cgroup v2 (exit 1)
+     | Symbiot needs cgroup v2 to be mounted.
+     | Nothing was installed or started.
+PASS everything bad (exit 1)
+     | Symbiot needs Linux 5.15 or newer. This machine runs 5.4.0-200-generic.
+     | Symbiot needs a kernel built with BTF (/sys/kernel/btf/vmlinux is missing).
+     | Symbiot needs cgroup v2 to be mounted.
+     | Nothing was installed or started.
+PASS supported (exit 0)

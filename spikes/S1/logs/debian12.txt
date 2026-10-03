@@ -1,0 +1,18 @@
+kernel 6.1.0-53-cloud-amd64 · x86_64 · Debian GNU/Linux 12 (bookworm) · BTF yes
+attach sched_process_exec   OK
+attach sched_process_exit   OK
+attach tcp_connect          OK
+attach udp_sendmsg          OK
+load+attach 27 ms
+exec        pid 637     uid 0     true
+exit        pid 637     uid 0     true
+tcp_connect pid 635     uid 0     s1 → 127.0.0.1:35077
+dns         pid 635     uid 0     s1 → 127.0.0.53:53
+dns         pid 385     uid 996   systemd-resolve → 10.0.2.3:53
+udp_send    pid 635     uid 0     s1 → 127.0.0.1:9
+udp_send    pid 385     uid 996   systemd-resolve → 127.0.0.1:55020
+exec        pid 638     uid 0     sshd
+exit        pid 639     uid 103   sshd
+exit        pid 638     uid 0     sshd
+exit        pid 263     uid 0     systemd-fsckd
+S1_SUMMARY {"os":"Debian GNU/Linux 12 (bookworm)","kernel":"6.1.0-53-cloud-amd64","arch":"x86_64","btf":true,"load_ms":27,"attach":{"sched_process_exec":true,"sched_process_exit":true,"tcp_connect":true,"udp_sendmsg":true},"events":{"dns":2,"exec":2,"exit":4,"tcp_connect":1,"udp_send":2},"pass":true}

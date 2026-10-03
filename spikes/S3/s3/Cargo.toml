@@ -1,0 +1,12 @@
+[package]
+name = "s3"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+aya = "0.13"
+libc = "0.2"
+s3-common = { path = "../s3-common", features = ["user"] }
+
+[workspace]

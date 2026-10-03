@@ -1,0 +1,13 @@
+# S12 environment
+
+host:
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.4 LTS
+
+agent: built by ./build.sh from the S1 probes + self-protection checks
+  aya 0.13.1, nightly rustc for the eBPF object, prebuilt bpf-linker
+ ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, BuildID[sha1]=46f0cf27408ccf4630c0afdae14c97a90fed482c, not stripped
+
+guests (qcow2 overlays, no host root, via ./run-guest.sh):
+  debian-12   kernel 6.1.0-53-cloud-amd64, bpftool v7.1.0 installed
+  ubuntu-2204 kernel 5.15.0-194-generic, bpftool NOT installed (package is linux-tools-*, not bpftool)

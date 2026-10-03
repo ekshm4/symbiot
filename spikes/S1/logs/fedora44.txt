@@ -1,0 +1,20 @@
+kernel 6.19.10-300.fc44.x86_64 · x86_64 · Fedora Linux 44 (Cloud Edition) · BTF yes
+attach sched_process_exec   OK
+attach sched_process_exit   OK
+attach tcp_connect          OK
+attach udp_sendmsg          OK
+load+attach 47 ms
+exec        pid 1312    uid 0     true
+exit        pid 1312    uid 0     true
+tcp_connect pid 1310    uid 0     s1 → 127.0.0.1:40389
+dns         pid 1310    uid 0     s1 → 127.0.0.53:53
+udp_send    pid 1310    uid 0     s1 → 127.0.0.1:9
+dns         pid 754     uid 193   systemd-resolve → 10.0.2.3:53
+udp_send    pid 754     uid 193   systemd-resolve → 127.0.0.1:40581
+udp_send    pid 871     uid 992   chronyd → 197.224.66.40:123
+udp_send    pid 871     uid 992   chronyd → 197.224.66.40:123
+exit        pid 914     uid 0     systemd-hostnam
+exit        pid 1314    uid 0     (sd-close)
+exit        pid 1315    uid 0     (sd-rmrf)
+exit        pid 1316    uid 0     (sd-rmrf)
+S1_SUMMARY {"os":"Fedora Linux 44 (Cloud Edition)","kernel":"6.19.10-300.fc44.x86_64","arch":"x86_64","btf":true,"load_ms":47,"attach":{"sched_process_exec":true,"sched_process_exit":true,"tcp_connect":true,"udp_sendmsg":true},"events":{"dns":2,"exec":1,"exit":5,"tcp_connect":1,"udp_send":4},"pass":true}

@@ -1,0 +1,13 @@
+tracepoint offsets: exec.filename=8 fork.parent_pid=12 fork.child_pid=20 cgroup_mkdir.id=16 cgroup_mkdir.path=24
+probes attached
+
+=== per case ===
+  :19001 curl in a loop               conns=50   with_exe=50   (100.0%) correct=50   wrong=0 inherited=0 container_resolved=0 (from_kernel=0)
+  :19002 short-lived, exits at once   conns=50   with_exe=50   (100.0%) correct=50   wrong=0 inherited=0 container_resolved=0 (from_kernel=0)
+  :19003 inside a docker container    conns=5    with_exe=5    (100.0%) correct=5    wrong=0 inherited=0 container_resolved=5 (from_kernel=5)  <- container expected
+  :19004 in its own net namespace     conns=10   with_exe=10   (100.0%) correct=10   wrong=0 inherited=0 container_resolved=0 (from_kernel=0)
+  :19005 fork without exec            conns=50   with_exe=50   (100.0%) correct=50   wrong=0 inherited=50 container_resolved=0 (from_kernel=0)
+
+other connections on the box: 0 (0 with an exe)
+kernel counters: exec=305 fork_inherited=468 connect=165 connect_without_exe=0 exec_read_fail=0
+S3_SUMMARY {"cases":5,"conns":165,"attributed":165,"attributed_pct":100.00,"wrong":0,"other_conns":0,"other_with_exe":0,"exec":305,"fork_inherited":468,"connect_no_exe":0,"pass":true}

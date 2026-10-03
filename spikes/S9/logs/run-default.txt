@@ -1,0 +1,8 @@
+S9_SUMMARY {"trees":200,"sample_size":256,"train_events":10000,"fit_rows_after_label_holdout":9600,"train_ms":3.2,"train_ms_1240_fixture":2.8,"train_ms_no_subsample":95.9,"nodes_total":16372,"nodes_total_no_subsample":138312,"rss_before_kb":3404,"rss_peak_kb":5132,"score_n":200000,"score_ns_p50":9219,"score_ns_p99":10829,"score_ns_max":135662,"score_us_p99":10.829,"score_ns_p50_naive_leaf":9749,"score_ns_p99_naive_leaf":11572,"cached_leaf_speedup":1.07,"sysupd_exfil_score":-0.7309,"mean_normal_score":-0.4694,"threshold_at_contamination":-0.6588,"flagged_rate":0.0411,"contamination_configured":0.0400,"features":"hour_of_day|process_rarity|dest_country_rarity|dest_port_class|bytes_out_log|bytes_in_log|duration_log|first_seen_for_proc","sink":-192115.925}
+S9_CHECK ok   scoring < 50 µs per event — p99 10.829 µs (p50 9.219 µs)
+S9_CHECK ok   training 200 trees on 10k events < 60 s on a laptop — 3.2 ms
+S9_CHECK ok   RSS < 100 MB during training — peak 5.0 MB
+S9_CHECK ok   sysupd_exfil scores below −0.50 — -0.7309 (mean normal -0.4694)
+S9_CHECK ok   cached leaf correction — p99 10.829 µs cached against 11.572 µs naive, 1.07× 
+S9_CHECK ok   flagged rate within ±1% of contamination — 4.11% against 4.00%
+S9_PI scoring would miss 50 µs only if the Pi were 5× slower than this core; training would miss 4 min only if 74887× slower

@@ -1,0 +1,13 @@
+kernel 7.0.0-31-generic · x86_64 · Ubuntu 24.04.4 LTS · BTF yes
+attach sched_process_exec   OK
+attach sched_process_exit   OK
+attach tcp_connect          OK
+attach udp_sendmsg          OK
+load+attach 52 ms
+exec        pid 20904   uid 0     true
+exit        pid 20904   uid 0     true
+tcp_connect pid 20902   uid 0     s1-x86_64 → 127.0.0.1:39423
+dns         pid 20902   uid 0     s1-x86_64 → 127.0.0.53:53
+udp_send    pid 20902   uid 0     s1-x86_64 → 127.0.0.1:9
+udp_send    pid 1462    uid 101   systemd-resolve → 127.0.0.1:51430
+S1_SUMMARY {"os":"Ubuntu 24.04.4 LTS","kernel":"7.0.0-31-generic","arch":"x86_64","btf":true,"load_ms":52,"attach":{"sched_process_exec":true,"sched_process_exit":true,"tcp_connect":true,"udp_sendmsg":true},"events":{"dns":1,"exec":1,"exit":1,"tcp_connect":1,"udp_send":2},"pass":true}

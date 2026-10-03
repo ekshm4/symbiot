@@ -1,0 +1,54 @@
+# mock-agent stderr, one block per run (the agent prints two lines: bind, then the stream total)
+
+## s5-agent.err
+s5-mock-agent on /tmp/s5-test.sock — rate 500/s, 20 endpoints, 3 s per subscription
+stream finished: 1500 events at a 500 /s target
+
+## s5-agent-leak.err
+s5-mock-agent on /tmp/s5-leak.sock — rate 1000/s, 500 endpoints, 95 s per subscription
+stream finished: 91806 events at a 1000 /s target
+
+## s5-agent-run.err
+s5-mock-agent on /tmp/s5-run.sock — rate 1000/s, 500 endpoints, 25 s per subscription
+stream finished: 24972 events at a 1000 /s target
+
+## s5-agent-sock-1000ep.err
+s5-mock-agent on /tmp/s5-f.sock — rate 1000/s, 1000 endpoints, 28 s per subscription
+stream finished: 27991 events at a 1000 /s target
+
+## s5-agent-sock-150ep.err
+s5-mock-agent on /tmp/s5-e.sock — rate 1000/s, 150 endpoints, 28 s per subscription
+stream finished: 27995 events at a 1000 /s target
+
+## s5-agent-sock-2000ep.err
+s5-mock-agent on /tmp/s5-g.sock — rate 1000/s, 2000 endpoints, 28 s per subscription
+stream finished: 28000 events at a 1000 /s target
+
+## s5-agent-sock-200eps.err
+s5-mock-agent on /tmp/s5-i.sock — rate 200/s, 500 endpoints, 28 s per subscription
+stream finished: 5599 events at a 200 /s target
+
+## s5-agent-sock-500ep-throt3.err
+s5-mock-agent on /tmp/s5-b.sock — rate 1000/s, 500 endpoints, 28 s per subscription
+stream finished: 28000 events at a 1000 /s target
+
+## s5-agent-sock-500ep-unthrot.err
+s5-mock-agent on /tmp/s5-a.sock — rate 1000/s, 500 endpoints, 28 s per subscription
+stream finished: 27989 events at a 1000 /s target
+
+## s5-agent-sock-emit1ms.err
+s5-mock-agent on /tmp/s5-c.sock — rate 1000/s, 500 endpoints, 28 s per subscription
+stream finished: 27938 events at a 1000 /s target
+
+## s5-agent-sock-emit50ms.err
+s5-mock-agent on /tmp/s5-d.sock — rate 1000/s, 500 endpoints, 28 s per subscription
+stream finished: 27967 events at a 1000 /s target
+
+## s5-agent-sock-nobundle.err
+s5-mock-agent on /tmp/s5-h.sock — rate 1000/s, 500 endpoints, 28 s per subscription
+stream finished: 28000 events at a 1000 /s target
+
+## s5-agent-sock-reduced.err
+s5-mock-agent on /tmp/s5-j.sock — rate 1000/s, 500 endpoints, 28 s per subscription
+stream finished: 27999 events at a 1000 /s target
+

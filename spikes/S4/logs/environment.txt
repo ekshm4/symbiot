@@ -1,0 +1,15 @@
+# S4 environment
+
+host:
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.4 LTS
+CPU(s):                                  8
+Model name:                              11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)
+
+guests (qcow2 overlays on cached cloud images, no host root):
+  debian-12   kernel 6.1.0-53-cloud-amd64, nftables v1.0.6
+  ubuntu-2204 kernel 5.15.0-194-generic, nftables v1.0.2 (the D-015 kernel floor)
+
+unprivileged user namespaces are blocked on the host (kernel.apparmor_restrict_unprivileged_userns=1),
+which is why this runs in guests rather than in 'unshare -rn'.

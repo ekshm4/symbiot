@@ -1,0 +1,40 @@
+[    6.951424] audit: type=1400 audit(1790982707.032:4): apparmor="STATUS" operation="profile_load" profile="unconfined" name="nvidia_modprobe//kmod" pid=494 comm="apparmor_parser"
+[    7.023093] audit: type=1400 audit(1790982707.104:5): apparmor="STATUS" operation="profile_load" profile="unconfined" name="ubuntu_pro_apt_news" pid=501 comm="apparmor_parser"
+[    7.041441] audit: type=1400 audit(1790982707.120:6): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/lib/NetworkManager/nm-dhcp-client.action" pid=499 comm="apparmor_parser"
+[    7.042346] audit: type=1400 audit(1790982707.120:7): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/lib/NetworkManager/nm-dhcp-helper" pid=499 comm="apparmor_parser"
+[    7.043335] audit: type=1400 audit(1790982707.124:8): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/lib/connman/scripts/dhclient-script" pid=499 comm="apparmor_parser"
+[    7.045210] audit: type=1400 audit(1790982707.124:9): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/{,usr/}sbin/dhclient" pid=499 comm="apparmor_parser"
+[    7.182556] audit: type=1400 audit(1790982707.264:10): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/bin/man" pid=503 comm="apparmor_parser"
+[    7.183165] audit: type=1400 audit(1790982707.264:11): apparmor="STATUS" operation="profile_load" profile="unconfined" name="man_filter" pid=503 comm="apparmor_parser"
+[    8.526457] floppy0: disk absent or changed during operation
+[    8.526462] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 0
+[    8.527567] floppy0: disk absent or changed during operation
+[    8.527569] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0
+[    8.528548] Buffer I/O error on dev fd0, logical block 0, async page read
+[    8.587267] floppy0: disk absent or changed during operation
+[    8.587272] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 0
+[    8.588244] floppy0: disk absent or changed during operation
+[    8.588245] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0
+[    8.589131] Buffer I/O error on dev fd0, logical block 0, async page read
+[    8.667144] floppy0: disk absent or changed during operation
+[    8.667148] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 0
+[    8.668119] floppy0: disk absent or changed during operation
+[    8.668120] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0
+[    8.669009] Buffer I/O error on dev fd0, logical block 0, async page read
+[    8.755170] floppy0: disk absent or changed during operation
+[    8.755174] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 0
+[    8.756351] floppy0: disk absent or changed during operation
+[    8.756352] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0
+[    8.757335] Buffer I/O error on dev fd0, logical block 0, async page read
+[    8.851110] floppy0: disk absent or changed during operation
+[    8.851114] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 0
+[    8.852175] floppy0: disk absent or changed during operation
+[    8.852176] blk_update_request: I/O error, dev fd0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0
+[    8.853150] Buffer I/O error on dev fd0, logical block 0, async page read
+[    8.878090] ISO 9660 Extensions: Microsoft Joliet Level 3
+[    8.878222] ISO 9660 Extensions: RRIP_1991A
+[   12.532815] EXT4-fs (vda1): resizing filesystem from 548091 to 2068731 blocks
+[   12.990939] EXT4-fs (vda1): resized filesystem to 2068731
+[   22.094137] loop3: detected capacity change from 0 to 8
+[   22.722525] kauditd_printk_skb: 27 callbacks suppressed
+[   22.722528] audit: type=1400 audit(1790982722.800:39): apparmor="STATUS" operation="profile_replace" profile="unconfined" name="/usr/lib/snapd/snap-confine" pid=815 comm="apparmor_parser"

@@ -1,0 +1,40 @@
+[    3.502265] systemd[1]: modprobe@efi_pstore.service: Deactivated successfully.
+[    3.502926] systemd[1]: Finished modprobe@efi_pstore.service - Load Kernel Module efi_pstore.
+[    3.504688] systemd[1]: modprobe@fuse.service: Deactivated successfully.
+[    3.505301] systemd[1]: Finished modprobe@fuse.service - Load Kernel Module fuse.
+[    3.506549] systemd[1]: modprobe@loop.service: Deactivated successfully.
+[    3.507307] systemd[1]: Finished modprobe@loop.service - Load Kernel Module loop.
+[    3.508519] systemd[1]: Finished systemd-fsck-root.service - File System Check on Root Device.
+[    3.509698] systemd[1]: Finished systemd-modules-load.service - Load Kernel Modules.
+[    3.510818] systemd[1]: Finished systemd-network-generator.service - Generate network units from Kernel command line.
+[    3.523240] systemd[1]: Mounting sys-fs-fuse-connections.mount - FUSE Control File System...
+[    3.524827] systemd[1]: Mounting sys-kernel-config.mount - Kernel Configuration File System...
+[    3.526421] systemd[1]: Started systemd-fsckd.service - File System Check Daemon to report status.
+[    3.528335] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+[    3.529521] systemd[1]: systemd-repart.service - Repartition Root Disk was skipped because no trigger condition checks were met.
+[    3.530791] systemd[1]: Starting systemd-sysctl.service - Apply Kernel Variables...
+[    3.532879] systemd[1]: Started systemd-journald.service - Journal Service.
+[    3.789657] EXT4-fs (vda1): re-mounted. Quota mode: none.
+[    3.836682] systemd-journald[254]: Received client request to flush runtime journal.
+[    4.181507] EXT4-fs (vda1): resizing filesystem from 753408 to 2064379 blocks
+[    5.233419] EXT4-fs (vda1): resized filesystem to 2064379
+[    7.503197] sr 1:0:0:0: Attached scsi generic sg0 type 5
+[    7.517652] input: Power Button as /devices/LNXSYSTM:00/LNXPWRBN:00/input/input3
+[    7.539209] ACPI: button: Power Button [PWRF]
+[    7.597950] RAPL PMU: API unit is 2^-32 Joules, 0 fixed counters, 10737418240 ms ovfl timer
+[    7.600774] cryptd: max_cpu_qlen set to 1000
+[    7.608936] AVX2 version of gcm_enc/dec engaged.
+[    7.609513] AES CTR mode by8 optimization enabled
+[    8.326486] intel_rapl_msr: PL4 support detected.
+[    8.599681] audit: type=1400 audit(1790982799.716:2): apparmor="STATUS" operation="profile_load" profile="unconfined" name="lsb_release" pid=403 comm="apparmor_parser"
+[    8.606435] audit: type=1400 audit(1790982799.720:3): apparmor="STATUS" operation="profile_load" profile="unconfined" name="nvidia_modprobe" pid=404 comm="apparmor_parser"
+[    8.607521] audit: type=1400 audit(1790982799.720:4): apparmor="STATUS" operation="profile_load" profile="unconfined" name="nvidia_modprobe//kmod" pid=404 comm="apparmor_parser"
+[    8.809948] audit: type=1400 audit(1790982799.924:5): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/bin/man" pid=406 comm="apparmor_parser"
+[    8.811733] audit: type=1400 audit(1790982799.928:6): apparmor="STATUS" operation="profile_load" profile="unconfined" name="man_filter" pid=406 comm="apparmor_parser"
+[    8.813646] audit: type=1400 audit(1790982799.928:7): apparmor="STATUS" operation="profile_load" profile="unconfined" name="man_groff" pid=406 comm="apparmor_parser"
+[    8.887002] audit: type=1400 audit(1790982800.000:8): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/lib/NetworkManager/nm-dhcp-client.action" pid=405 comm="apparmor_parser"
+[    8.888370] audit: type=1400 audit(1790982800.004:9): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/lib/NetworkManager/nm-dhcp-helper" pid=405 comm="apparmor_parser"
+[    8.889584] audit: type=1400 audit(1790982800.004:10): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/lib/connman/scripts/dhclient-script" pid=405 comm="apparmor_parser"
+[    8.890988] audit: type=1400 audit(1790982800.004:11): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/{,usr/}sbin/dhclient" pid=405 comm="apparmor_parser"
+[   10.156235] ISO 9660 Extensions: Microsoft Joliet Level 3
+[   10.156425] ISO 9660 Extensions: RRIP_1991A

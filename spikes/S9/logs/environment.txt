@@ -1,0 +1,14 @@
+# S9 environment
+
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.4 LTS
+CPU(s):                                  8
+Model name:                              11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+CPU max MHz:                             4200,0000
+
+run as: nice -n 19 taskset -c 0 (per model-training behaviour 1's 'at nice 19')
+rustc 1.99.0 (b940084d7 2026-09-28)
+cargo 1.99.0 (5f94df478 2026-08-27)
+
+NO Raspberry Pi 4 available — the row's actual question is unanswered on its own hardware.
+The 4-6x Cortex-A72 ratio cited in RESULT.md is a published-benchmark assumption, not a measurement.

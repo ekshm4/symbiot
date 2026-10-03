@@ -1,0 +1,17 @@
+# S8 environment
+
+Linux sng-ThinkBook-15-G2-ITL 7.0.0-31-generic #31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Ubuntu 24.04.4 LTS
+CPU(s):                                  8
+Model name:                              11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+RAM: 7720 MB total, 4321 MB available at run time
+GPU: Intel Iris Xe — NOT used; llama.cpp CPU build, 4 threads
+
+runtime: llama.cpp b11379 prebuilt ubuntu-x64 (16.8 MB, no sudo, no cmake)
+  llama-server HTTP API, --json-schema for the constrained strategy
+
+models (chosen to fit ~4 GB RAM with no GPU, per the row's '1B'):
+  /home/sng/.local/llamacpp/models/Llama-3.2-1B-Instruct-Q4_K_M.gguf    770 MB
+  /home/sng/.local/llamacpp/models/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf    379 MB
+
+NO cloud model was tested — see RESULT.md §4.5.

@@ -1,0 +1,10 @@
+# Symbiot agent configuration (S10 spike stub).
+[capture]
+process = true
+network = true
+dns = true
+
+[capture.limits]
+process_eps = 5000
+network_eps = 5000
+dns_eps = 2000

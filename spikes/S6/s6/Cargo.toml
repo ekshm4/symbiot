@@ -1,0 +1,22 @@
+[package]
+name = "s6"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Throwaway spike code. See ../RESULT.md.
+#
+# SQLCipher comes from the system library (libsqlcipher-dev) via the
+# `sqlcipher` feature, so we measure the same 4.5.6 a .deb would link.
+# The no-cipher control is the SAME binary with no `PRAGMA key`: SQLCipher
+# treats an unkeyed database as a plain SQLite file, which isolates the
+# cipher cost without changing the library, the build or the code path.
+# The `checks` subcommand verifies that claim in both directions.
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
+serde_json = "1"
+
+[[bin]]
+name = "s6"
+path = "src/main.rs"

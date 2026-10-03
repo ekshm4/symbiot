@@ -28,7 +28,9 @@ All four probes (`sched_process_exec`, `sched_process_exit` tracepoints;
 | Pi 4 — Ubuntu Server arm64 | — | — | — | — | **not run** (no hardware) |
 | Pi 4 — Raspberry Pi OS | — | — | — | — | **not run** (no hardware) |
 
-`dmesg` on every guest: **no BPF or verifier messages at all.** Raw output per target
+`dmesg` on every guest: **no BPF or verifier messages at all.** *(Corrected in §6:
+no verifier rejection or BPF error, which is the claim that matters; Debian 12
+does print three benign informational BPF lines at boot.)* Raw output per target
 in `logs/` (`<target>.txt`, `-facts.txt`, `-dmesg.txt`), each ending in an
 `S1_SUMMARY {...}` JSON line.
 
@@ -124,6 +126,43 @@ Nothing to fix — it passed. What is still owed:
 - **Re-test when the capture core grows.** These probes are far smaller than the real
   thing. The verifier risk should be re-checked on 5.15 when per-event CO-RE reads,
   maps and rate limiting land — S1's pass covers probe *types*, not the final programs.
+
+## 6. Reproduced 2026-10-03, on a committed harness
+
+When this spike ran, its guest harness lived in a session scratchpad and was
+never committed, so §"How to reproduce" could not actually be followed — a gap
+recorded as `10-discovery/FEASIBILITY-SPIKES.md` §3.1 item 32. That harness now
+exists (`run-guest.sh`, shared with S4, S9's sibling spikes S11 and S12) and
+`guest/s1-verify.sh` is the guest half. Re-running both cached x86_64 images
+against it:
+
+| | recorded above | re-run 2026-10-03 |
+|---|---|---|
+| Debian 12 — kernel | 6.1.0-53-cloud-amd64 | **same** |
+| Debian 12 — BTF size | 4,112,879 B | **4,112,879 B** |
+| Debian 12 — probes attached | 4 of 4 | **4 of 4**, `pass: true` |
+| Debian 12 — load+attach | 27 ms | 32 ms |
+| Ubuntu 22.04 — kernel | 5.15.0-194-generic | **same** |
+| Ubuntu 22.04 — BTF size | 5,284,488 B | **5,284,488 B** |
+| Ubuntu 22.04 — probes attached | 4 of 4 | **4 of 4**, `pass: true` |
+| Ubuntu 22.04 — load+attach | 92 ms | 70 ms |
+
+The BTF sizes match to the byte, which confirms the same images and kernels.
+Load+attach differs by 20–30% in both directions, which is run-to-run variance on
+a single sample — the figures above should be read as "tens of milliseconds", not
+as precise.
+
+**One correction to this write-up.** §2 says "`dmesg` on every guest: **no BPF or
+verifier messages at all.**" That is too strong. A Debian 12 boot prints **three**
+lines mentioning BPF — a Spectre V2 `IBPB for BPF` notice, `LSM support for eBPF
+active`, and a systemd banner containing `-BPF_FRAMEWORK` — none of which comes
+from the verifier or from this spike. Ubuntu 22.04 prints none. The claim the
+spike actually needs is **no verifier rejection and no BPF error**, and that holds:
+**0 such lines on either image.** The verification script now separates the two,
+and the stronger sentence should not be quoted as-is.
+
+Fedora 44 was not re-run (one guest at a time, and it was the third of three);
+its original row stands unverified by this harness.
 
 ## How to reproduce
 

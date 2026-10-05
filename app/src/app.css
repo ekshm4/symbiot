@@ -1,0 +1,10 @@
+/* Shell-level base. Values are tokens; see ui/tokens.css. */
+* { box-sizing: border-box; }
+
+html, body, #root {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 13px/1.5 var(--font-ui);
+}

@@ -1,0 +1,56 @@
+// The composed shell. The parts are tested individually; this checks they add
+// up to a window a user can actually use, including with no Agent at all.
+
+import { describe, it, expect } from "vitest";
+import { render, screen, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { App } from "./App";
+import { FakeAgentClient } from "./testkit/fakeAgent";
+import { createFakeWindowApi } from "./shell/windowApi";
+
+describe("the increment 0 shell", () => {
+  it("renders title bar, one tab, the stream and the status bar", () => {
+    const agent = new FakeAgentClient("a", { hostname: "h" });
+    render(<App agent={agent} windowApi={createFakeWindowApi()} />);
+    expect(screen.getByTestId("titlebar")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "STREAM" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("EVENT STREAM — CAPTURED TO SQLITE (REDACTED FIRST)")).toBeInTheDocument();
+    expect(screen.getByTestId("statusbar")).toBeInTheDocument();
+    expect(screen.getByText("CAPTURING")).toBeInTheDocument();
+    agent.dispose();
+  });
+
+  it("is usable with no Agent: OFFLINE, an empty state, and no crash", () => {
+    render(<App agent={null} windowApi={createFakeWindowApi()} />);
+    expect(screen.getByText("OFFLINE")).toBeInTheDocument();
+    expect(screen.getByTestId("reconnect").textContent).toBe("no Agent configured");
+    expect(screen.getByText("No Agent connected")).toBeInTheDocument();
+  });
+
+  it("proposes a capture change rather than performing one", async () => {
+    const agent = new FakeAgentClient("a", {});
+    render(<App agent={agent} windowApi={createFakeWindowApi()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Pause capture" }));
+    // Shown, not silently dropped, and not executed.
+    expect(screen.getByTestId("proposal").textContent).toContain("capture.pause");
+    agent.dispose();
+  });
+
+  it("reflects a status push in the pill", () => {
+    const agent = new FakeAgentClient("a", {});
+    render(<App agent={agent} windowApi={createFakeWindowApi()} />);
+    expect(screen.getByText("CAPTURING")).toBeInTheDocument();
+    // A push originates outside React, so it has to be wrapped for the
+    // re-render to be flushed before the assertion.
+    act(() => { agent.setStatus({ capture: "paused" }); });
+    expect(screen.getByText("PAUSED")).toBeInTheDocument();
+    agent.dispose();
+  });
+
+  it("closes to tray or quits according to the setting", async () => {
+    const api = createFakeWindowApi();
+    render(<App agent={null} windowApi={api} closeToTray />);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(api.calls).toEqual(["hide-to-tray"]);
+  });
+});

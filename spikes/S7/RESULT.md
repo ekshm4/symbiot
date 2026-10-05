@@ -247,7 +247,7 @@ cheat its way to being faster.
    `hs_other`, which is 0). **The right answer came out of a measurement that
    had been giving the right answer for the wrong reason.**
 8. **A failure with no control says nothing**, and this is the second time in
-   this spike that mattered (§3.2 is the first). "The browser rejected it" and
+   this spike that mattered (§3 item 2 is the first). "The browser rejected it" and
    "the request never reached the proxy" are indistinguishable from the outside.
    Both Chrome arms exist for that reason, and the control is what turns "Chrome
    doesn't work" into "Chromium does not honour an NSS-installed root".
@@ -275,7 +275,7 @@ mentions one. It should state:
 
 Add to the inspection spec: **negotiate ALPN upstream first; offer the client only
 the protocol upstream accepted; never advertise a protocol you have not secured.**
-§3.1 is what happens otherwise — every HTTP/2 client fails with an empty reply
+§3 item 1 is what happens otherwise — every HTTP/2 client fails with an empty reply
 and the cause looks like a server problem rather than the proxy.
 
 ### 4.3 D-028 needs a stated position on QUIC / HTTP/3

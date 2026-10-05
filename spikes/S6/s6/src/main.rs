@@ -158,13 +158,63 @@ fn rfc3339_us(ms: u64, us_extra: u64) -> String {
     )
 }
 
-fn gen_event(rng: &mut Rng, seq: u64, agent: &str, host: &str) -> Ev {
+// `card` bounds how many DISTINCT values the indexed columns can take, which is
+// the one generator property RESULT.md §4.6 calls out as most likely pessimistic:
+// random octets give a near-unique destination per event, while real traffic
+// repeats destinations heavily. card.dests == 0 keeps the original unbounded
+// behaviour so every earlier figure still reproduces.
+#[derive(Clone, Copy)]
+struct Card {
+    dests: u64,
+    pids: u64,
+}
+
+impl Card {
+    // Draw the n-th member of a bounded pool, or an unbounded random value.
+    fn pick_dest(&self, rng: &mut Rng) -> String {
+        if self.dests == 0 {
+            return format!(
+                "{}.{}.{}.{}",
+                1 + rng.range(223),
+                rng.range(256),
+                rng.range(256),
+                1 + rng.range(254)
+            );
+        }
+        // A pool index, then a deterministic address for it: the same index
+        // always yields the same string, so the B-tree sees repeated keys.
+        //
+        // The index is MIXED across the whole address space first. Deriving the
+        // octets from i directly would give a small pool only low addresses
+        // ("1.0.0.1"), whose strings are shorter than a random full-range one --
+        // so a smaller pool would look cheaper partly because its rows are
+        // smaller, confounding the amplification this knob exists to measure.
+        let mut h = rng.range(self.dests).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        h ^= h >> 29;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 32;
+        format!(
+            "{}.{}.{}.{}",
+            1 + (h >> 24) % 223,
+            (h >> 16) % 256,
+            (h >> 8) % 256,
+            1 + h % 254
+        )
+    }
+
+    fn pick_pid(&self, rng: &mut Rng) -> i64 {
+        let span = if self.pids == 0 { 60_000 } else { self.pids };
+        1000 + rng.range(span) as i64
+    }
+}
+
+fn gen_event(rng: &mut Rng, seq: u64, agent: &str, host: &str, card: Card) -> Ev {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let ms = now.as_millis() as u64;
     let id = ulid(rng, ms);
     let ts = rfc3339_us(ms, now.subsec_micros() as u64);
     let (pname, pexe) = *rng.pick(PROGS);
-    let pid = 1000 + rng.range(60_000) as i64;
+    let pid = card.pick_pid(rng);
 
     // Category mix: connection-heavy, which is what the Globe and the
     // per-program view are fed by. 60 / 25 / 15 network / process / dns.
@@ -187,13 +237,7 @@ fn gen_event(rng: &mut Rng, seq: u64, agent: &str, host: &str) -> Ev {
 
     let body = match category {
         "network" => {
-            let ip = format!(
-                "{}.{}.{}.{}",
-                1 + rng.range(223),
-                rng.range(256),
-                rng.range(256),
-                1 + rng.range(254)
-            );
+            let ip = card.pick_dest(rng);
             let port = *rng.pick(&[443u64, 80, 22, 53, 4242, 8080]);
             dip = Some(ip.clone());
             format!(
@@ -342,6 +386,7 @@ struct Cfg {
     autockpt: i64,
     ckpt_ms: u64,
     trace: Option<String>,
+    card: Card,
 }
 
 fn run(cfg: Cfg) {
@@ -554,6 +599,7 @@ fn run(cfg: Cfg) {
     let agent = "9f1c0d6a-0000-4000-8000-000000000001";
     let host = "s6-reference-laptop";
     let mut rng = Rng(0x5EED_1234_5678_9ABC);
+    let card = cfg.card;
     let mut seq = 0u64;
     let mut emit_us: Vec<u64> = Vec::with_capacity(1 << 20);
     let per_ms = (cfg.rate as f64 / 1000.0).max(0.0);
@@ -565,7 +611,7 @@ fn run(cfg: Cfg) {
         credit += per_ms;
         while credit >= 1.0 {
             seq += 1;
-            let e = gen_event(&mut rng, seq, agent, host);
+            let e = gen_event(&mut rng, seq, agent, host, card);
             generated.fetch_add(1, Ordering::Relaxed);
             // behavior 1: emit returns in < 5 µs p99 and never awaits.
             let t_emit = Instant::now();
@@ -785,7 +831,7 @@ fn crash_write(db: &str) {
     loop {
         let tr = c.transaction().expect("txn");
         for _ in 0..500 {
-            let e = gen_event(&mut rng, n, "agent", "host");
+            let e = gen_event(&mut rng, n, "agent", "host", Card { dests: 0, pids: 0 });
             tr.execute(
                 "INSERT INTO events(id,seq,ts,category,etype,module,pname,pid,dip,dnsname,fpath,labtrain,doc)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
@@ -845,10 +891,14 @@ fn main() {
             db: get("db", "/tmp/s6.db"),
             label: get("label", "run"),
             trace: if has("trace") { Some(get("trace", "/tmp/s6-trace.tsv")) } else { None },
+            card: Card {
+                dests: get("dest-pool", "0").parse().expect("dest-pool"),
+                pids: get("pid-pool", "0").parse().expect("pid-pool"),
+            },
         }),
         _ => {
             eprintln!(
-                "usage:\n  s6 run [--rate N] [--dur S] [--batch N] [--flush-ms N] [--sync NORMAL|FULL] [--autockpt N] [--ckpt-ms N]\n         [--no-indexes] [--no-cipher] [--readers N] [--queue N] [--no-store] [--db PATH] [--label L] [--trace PATH]\n  s6 checks [--dir D]\n  s6 crash-write [--db PATH]\n  s6 crash-verify [--db PATH]"
+                "usage:\n  s6 run [--rate N] [--dur S] [--batch N] [--flush-ms N] [--sync NORMAL|FULL] [--autockpt N] [--ckpt-ms N]\n         [--no-indexes] [--no-cipher] [--readers N] [--queue N] [--no-store] [--db PATH] [--label L] [--trace PATH]\n         [--dest-pool N] [--pid-pool N]   distinct values for the indexed dip/pid columns; 0 = unbounded (the original behaviour)\n  s6 checks [--dir D]\n  s6 crash-write [--db PATH]\n  s6 crash-verify [--db PATH]"
             );
             std::process::exit(2);
         }

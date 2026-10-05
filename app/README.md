@@ -20,22 +20,29 @@ node --test --experimental-strip-types src/testkit/testkit.test.ts
 `../tools/fixtures`, so the testkit and `mock-agent` are driven by the same
 data.
 
-## Known gap: this is run, but not type-checked
+## Type-checked, as well as run
 
-`node --experimental-strip-types` **strips** types, it does not check them, and
-`typescript` could not be installed here — it is not in the npm cache and the
-registry is unreachable from this machine. So:
+```sh
+npm install        # typescript + @types/node
+npm run typecheck  # tsc --noEmit, strict
+```
 
-- every line is **executed** by the 12 tests above, and
-- **no type error has been ruled out.**
+**Clean under `strict`.** Both gates are green: the 12 tests above *execute*
+every file, and `tsc --noEmit` *type-checks* them.
 
-`npm run typecheck` (`tsc --noEmit`, strict) is the gate, and it has never run.
-Until it does, treat the annotations as documentation rather than as verified.
-This is deliberately written down because the same gap already bit this project
-once: `app/src-tauri/` on the `spikes/S5` branch was written and **never
-compiled**, which is why S5's memory figure had to be re-taken under a different
-engine. Running something is not the same as compiling it, and neither is the
-same as type-checking it.
+Worth keeping the distinction visible, because the two are not the same check
+and this project has already been bitten by assuming they are:
+`node --experimental-strip-types` **strips** types without checking them, so the
+passing tests on their own would have proved nothing about the annotations. And
+`app/src-tauri/` on the `spikes/S5` branch was written and **never compiled**,
+which is why S5's memory figure had to be re-taken under a different engine.
+Running something is not compiling it; compiling it is not type-checking it.
+
+One real inconsistency came out of actually running `tsc`: Node's type stripping
+*requires* explicit `.ts` extensions in relative imports, which plain `tsc`
+rejects. `allowImportingTsExtensions` (valid only with `noEmit`) reconciles
+them, and without the type-check that mismatch would have sat there until
+someone tried to build.
 
 ## Why the fakes refuse things
 

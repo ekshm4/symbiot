@@ -10,6 +10,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": false,
     "noEmit": true,
+    // Node's --experimental-strip-types REQUIRES explicit .ts in relative
+    // imports, so the tests use them; this lets tsc accept the same source.
+    // Only valid together with noEmit, which is what this project does.
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "verbatimModuleSyntax": true

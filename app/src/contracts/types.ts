@@ -1,0 +1,194 @@
+// Types for the App, from the frozen JSON contracts in
+// `symbiot-docs/00-foundation/contracts/`.
+//
+// app-feature-interface.md §3 says these are "generated from the JSON
+// contracts into app/src/contracts/types.ts". There is no generator yet, so
+// this file is written by hand and carries the INCREMENT 0 SUBSET only. Each
+// block names the contract and section it comes from, so a later generator can
+// replace this file wholesale without anyone having to guess what was meant.
+
+// ---------------------------------------------------------------- event-schema.md §1
+export type EventKind = "event" | "state" | "metric" | "finding";
+
+/** event-schema.md §2. Adding one is a minor version bump there. */
+export type EventCategory =
+  | "process" | "network" | "dns" | "file" | "syscall" | "device"
+  | "authentication" | "iam" | "package" | "configuration" | "vulnerability"
+  | "secret" | "malware" | "host" | "container" | "log" | "web" | "ml"
+  | "action" | "ai" | "agent" | "cloud";
+
+export type EventOutcome = "success" | "failure" | "unknown";
+
+export interface Redaction {
+  field: string;
+  reason: string;
+}
+
+/** The envelope every event carries (event-schema.md §1). */
+export interface SymbiotEvent {
+  schema: { version: string };
+  "@timestamp": string;
+  event: {
+    id: string;
+    ingested: string;
+    kind: EventKind;
+    category: EventCategory;
+    type: string;
+    action: string;
+    outcome: EventOutcome;
+    module: string;
+    sequence: number;
+  };
+  agent: { id: string; version: string };
+  host: { hostname: string };
+  symbiot: { redactions: Redaction[]; [k: string]: unknown };
+
+  // event-schema.md §3 field groups, present when relevant.
+  process?: {
+    pid?: number; ppid?: number; name?: string; executable?: string;
+    args?: string[]; start?: string; exit_code?: number;
+  };
+  user?: { name?: string };
+  network?: { transport?: string; direction?: string; bytes?: number };
+  destination?: {
+    ip?: string; port?: number;
+    geo?: { country_iso_code?: string; city_name?: string };
+    as?: { number?: number; organization?: { name?: string } };
+  };
+  source?: { ip?: string; port?: number };
+  dns?: {
+    question?: { name?: string; type?: string };
+    resolved_ip?: string[]; response_code?: string;
+  };
+  package?: { name?: string; version?: string };
+  [k: string]: unknown;
+}
+
+// ---------------------------------------------------------------- action-schema.md §3, §4
+export type ActionCategory =
+  | "read" | "file_write" | "file_delete" | "process_signal" | "process_kill"
+  | "network_block" | "network_unblock" | "firewall_change" | "package_change"
+  | "service_change" | "user_change" | "device_change" | "policy_change"
+  | "config_change" | "model_change" | "capture_change" | "shell_exec"
+  | "kill_switch";
+
+export type ActorType =
+  | "human" | "copilot" | "operator" | "coding_agent" | "rule" | "module"
+  | "remote_human" | "remote_operator" | "system";
+
+// ---------------------------------------------------------------- tool-schema.md §1, §3
+export type ToolEffect = "read" | "write" | "destructive";
+
+export interface ToolDescriptor {
+  name: string;
+  title: string;
+  description: string;
+  technical: string;
+  input_schema: object;
+  output_schema: object;
+  effect: ToolEffect;
+  category: ActionCategory;
+  reversible: boolean;
+  undo_tool?: string;
+  idempotent: boolean;
+  timeout_ms: number;
+  actors: ActorType[];
+  remote: boolean;
+  streams?: boolean;
+  dry_run: boolean;
+  since: string;
+}
+
+/** tool-schema.md §3. Error codes are the fixed set in that section. */
+export type ToolErrorCode =
+  | "INVALID_ARGS" | "NOT_FOUND" | "DENIED_BY_PROFILE" | "DENIED_BY_ACTOR"
+  | "NEEDS_CONFIRMATION" | "NEEDS_PLAN" | "TIMEOUT" | "MODULE_DISABLED"
+  | "MODULE_FAILED" | "CONFLICT" | "INTERNAL" | "REMOTE_NOT_ALLOWED"
+  | "RATE_LIMITED"
+  // app-agent-protocol.md §5 adds these three.
+  | "PROTOCOL_VERSION" | "NOT_AUTHENTICATED" | "ROLE_FORBIDDEN";
+
+export type ToolResult<T = unknown> =
+  | { ok: true; output: T; undo?: { tool: string; args: object };
+      duration_ms: number; redactions: Redaction[] }
+  | { ok: false; error: { code: ToolErrorCode; message: string; retryable: boolean } };
+
+// ---------------------------------------------------------------- tool-api.md §1, §3
+/** tool-api.md §3. A full Condition is rule-format.md §3; inc-0 needs none. */
+export type Condition = object | null;
+
+export interface EventQuery {
+  time?: { from: string; to: string };
+  where?: Condition;
+  fields?: string[];
+  limit?: number;     // <= 1000 (tool-api.md §3)
+  cursor?: string;
+  order?: "asc" | "desc";
+}
+
+export interface Page<T> {
+  items: T[];
+  cursor: string | null;
+  total?: number;
+  truncated?: boolean;
+}
+
+// ---------------------------------------------------------------- system.status
+export type CaptureState = "capturing" | "paused" | "offline";
+
+export interface ModuleHealth {
+  id: string;
+  enabled: boolean;
+  health: "ok" | "degraded" | "failed" | "disabled";
+  last_error?: string | null;
+}
+
+/** The shape `system.status` returns; consumed by the status bar. */
+export interface AgentStatus {
+  capture: CaptureState;
+  latency: { net_ms: number; proc_ms: number };
+  modules: ModuleHealth[];
+  dropped: number;
+  kill_switch: "off" | "engaged";
+  active_profile: string;
+  version: string;
+  remote_operator_enabled: boolean;
+  cloud_sources_enabled: boolean;
+  deep_inspection: { enabled: boolean; apps: number };
+  route_probes_enabled: boolean;
+}
+
+// ---------------------------------------------------------------- app-feature-interface.md §3
+export interface AgentRef {
+  id: string;
+  name: string;
+  project?: string;
+  role: "owner" | "viewer";
+  state: "connected" | "connecting" | "offline";
+}
+
+export interface AgentClient {
+  readonly id: string;
+  readonly info: { hostname: string; version: string; role: "owner" | "viewer" };
+  status(): AgentStatus;
+  onStatus(cb: (s: AgentStatus) => void): () => void;
+  call<T = unknown>(
+    tool: string, args: object,
+    opts?: { dryRun?: boolean; actor?: ActorType },
+  ): Promise<ToolResult<T>>;
+  queryEvents(q: EventQuery): Promise<Page<SymbiotEvent>>;
+  subscribe(
+    kind: "events" | "alerts" | "actions",
+    where: Condition,
+    onBatch: (items: unknown[], dropped: number) => void,
+  ): () => void;
+  tools(actor?: ActorType): Promise<ToolDescriptor[]>;
+}
+
+export interface AgentDirectory {
+  list(): AgentRef[];
+  activeId(): string | null;
+  setActive(id: string): void;
+  get(id: string): AgentClient | null;
+  onChange(cb: () => void): () => void;
+}

@@ -530,3 +530,101 @@ Without the first two it is not comparable; without the third it is not a
 measurement. S2 found this for the capture budget's event rate, S6's §4.1 for the
 pipeline budget, S9 twice for the scoring budget and its tree count — this is the
 fifth instance, and the first one found in a number this spike itself published.
+
+## 7. Retention, and why a gigabyte cap cannot be enforced by deleting rows
+
+`encrypted-storage` behavior 6 says a retention job "deletes events older than
+`storage.events_max_days` **or oldest-first above `storage.events_max_gb`**".
+§4.6 listed the whole retention job as untested, so the size-cap half of the
+contract had never been exercised. It turns out to rest on an assumption SQLite
+does not honour.
+
+**A cap in gigabytes is a promise about a file size. `DELETE` does not change the
+file size.** Freed pages go to an internal freelist and are reused by later
+inserts; the filesystem gets nothing back. Measured on 200,000 events (251 MB,
+cipher on, all ten indexes), deleting the oldest half:
+
+| `auto_vacuum` | reclaim step | filled | after `DELETE` | after reclaim | returned | reclaim time |
+|---|---|---|---|---|---|---|
+| NONE (**the default, and what §2–§6 used**) | none | 251.0 MB | **251.0 MB** | 251.0 MB | **0%** | — |
+| NONE | `VACUUM` | 251.0 MB | 251.0 MB | 123.2 MB | 50.9% | 1,578 ms |
+| INCREMENTAL | `incremental_vacuum` | 251.3 MB | 251.3 MB | 129.4 MB | 48.5% | 1,421 ms |
+| INCREMENTAL | `VACUUM` | 251.3 MB | 251.3 MB | 123.4 MB | 50.9% | 1,610 ms |
+
+`integrity_check` is `ok` in every case, and `DELETE` of 100,000 rows took
+**8.0–8.2 s** with the ten indexes attached — deletion is itself an indexed
+write, not a cheap operation.
+
+### 7.1 The two routes, and what each costs
+
+**`VACUUM`** rebuilds the database into a new file and swaps it. It reclaims the
+most (50.9%) but it **rewrites everything, blocks, and needs room for a second
+copy**. At this size that is 1.6 s; the retention cap being discussed is **5 GB**,
+about 20× this file, so expect tens of seconds and a transient need for **another
+5 GB of free space**. That collides with behavior 7, which stops writes below 2%
+free: a store that is near its cap on a nearly full disk is exactly the state
+where `VACUUM` cannot run.
+
+**`incremental_vacuum`** reclaims nearly as much (48.5%) in comparable time, but
+**page by page** — 29,723 steps here — so it can be run in bounded batches, in
+place, with no second copy and no long stall. That is the shape a retention job
+wants. It costs a little: the pointer map makes the full file marginally larger
+(251.3 against 251.0 MB) and leaves slightly more behind (48.5% against 50.9%).
+
+### 7.2 `auto_vacuum` is a creation-time choice, with one expensive way back
+
+`incremental_vacuum` only works when `auto_vacuum` is `INCREMENTAL`, and that
+cannot simply be switched on:
+
+```
+created with auto_vacuum                      = 0  (NONE)
+PRAGMA auto_vacuum=INCREMENTAL on an existing db -> 0   (no effect)
+...then a full VACUUM                            -> 2   (converted)
+```
+
+So the pragma is **latched, not applied** — the next `VACUUM` converts the file.
+An already-shipped store is therefore not locked out, but the migration costs one
+whole-database rewrite with its doubled space requirement, i.e. exactly the
+operation §7.1 says may be impossible on a full disk. **Setting it at creation is
+free; setting it later is not.**
+
+### 7.3 The API detail that reads as a flat refusal
+
+`PRAGMA incremental_vacuum` frees **one page per step**. Called in the ways that
+look natural — rusqlite's `query_row` or `execute_batch`, or Python's
+`execute()` without draining the cursor — it reclaims a single page and returns,
+which is indistinguishable from "this database cannot be shrunk". That is how I
+first recorded it, twice. It reproduces identically on **plain SQLite 3.45.3**
+with no cipher, in both WAL and rollback mode, so it is the API and not
+SQLCipher; and passing a page count (`incremental_vacuum(1000000)`) does **not**
+help, because stepping is what performs the work. Driven to completion the same
+call reclaimed 24.6 MB of a 49.3 MB test file in 53 ms.
+
+Worth stating in the spec because the failure is silent: a retention job written
+the obvious way would log success, free one page, and let the store grow past its
+cap forever.
+
+### 7.4 Scope consequences
+
+1. **Behavior 6 must say how space is returned, not just which rows go.** As
+   written, "deletes oldest-first above `events_max_gb`" is unimplementable as a
+   size cap: the implementation it describes returns 0% of the disk. The spec
+   should require `auto_vacuum=INCREMENTAL` **at creation** and a retention job
+   that drives `incremental_vacuum` in bounded batches to completion.
+2. **D-074 gains a second reason to be decided.** It already had to settle what
+   "30 days or 5 GB" promises when 5 GB buys 5.5 hours (§4.4). It now also has to
+   say what the cap *means*: the live file, or the live file plus freelist? Those
+   differ by a factor of two in the measurement above.
+3. **Behavior 6 and behavior 7 interact and the specs do not say so.** The
+   free-space guard stops writes below 2% free; `VACUUM` needs a second copy of
+   the database. Enforcing the cap and surviving a full disk pull in opposite
+   directions, and the order matters.
+4. **Deletion is not free:** 8 s per 100,000 rows with the ten indexes attached,
+   on the same single writer that ingest uses. An hourly job deleting an hour of
+   events at the measured desktop rate is small, but at flood rates it competes
+   with capture for the write lock, and nothing in the spec says who yields.
+5. **Still untested:** the `events_max_days` half, the 90-day audit floor
+   (behavior 6 says audit records survive "regardless of" the cap, which means
+   audit alone can hold the store above its limit — a contradiction worth
+   checking), migrations (behavior 4), `ModuleStore` namespacing (behavior 5) and
+   the free-space guard (behavior 7).

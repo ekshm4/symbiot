@@ -12,7 +12,13 @@ the answer.
 
 `--dest-pool N` / `--pid-pool N` bound how many **distinct** values the indexed
 `dip`/`pid` columns take (`0` = unbounded, the original behaviour, so every
-published figure still reproduces). They exist for `RESULT.md` §6, which found
+published figure still reproduces). `s6 retention` measures `encrypted-storage`
+behavior 6's size cap — `RESULT.md` §7, which found that `DELETE` returns **0%**
+of the disk, so a gigabyte cap needs `auto_vacuum=INCREMENTAL` set at creation
+and `incremental_vacuum` **stepped to completion** (one page per step; called the
+obvious way it frees a single page and looks like a refusal).
+
+`--dest-pool` / `--pid-pool` exist for `RESULT.md` §6, which found
 that cardinality changes nothing measurable on tmpfs and that the HDD varies
 **2.4× between identical runs** — so the headline 613 ev/s is one sample, not a
 figure.

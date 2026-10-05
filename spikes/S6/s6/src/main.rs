@@ -323,10 +323,29 @@ fn gen_event(rng: &mut Rng, seq: u64, agent: &str, host: &str, card: Card) -> Ev
 /// Open the store. `key` of None is the no-cipher control: SQLCipher without
 /// `PRAGMA key` is a plain SQLite file, same library and same code path.
 fn open(path: &str, key: Option<&str>, sync: &str, indexes: bool, autockpt: i64) -> Connection {
+    open_av(path, key, sync, indexes, autockpt, 0)
+}
+
+/// `autovac` is SQLite's `auto_vacuum`: 0 NONE (the default, and what every
+/// figure above was measured with), 1 FULL, 2 INCREMENTAL. It only takes effect
+/// when set BEFORE the first table exists, which is why it is an open-time
+/// argument and not something a retention job can turn on later -- see §7.
+fn open_av(
+    path: &str,
+    key: Option<&str>,
+    sync: &str,
+    indexes: bool,
+    autockpt: i64,
+    autovac: i64,
+) -> Connection {
     let c = Connection::open(path).expect("open");
     if let Some(k) = key {
         // Must be the first statement on the connection.
         c.pragma_update(None, "key", k).expect("PRAGMA key");
+    }
+    if autovac > 0 {
+        // Must precede both WAL and the schema.
+        c.pragma_update(None, "auto_vacuum", autovac).expect("auto_vacuum");
     }
     c.pragma_update(None, "journal_mode", "WAL").expect("WAL");
     c.pragma_update(None, "synchronous", sync).expect("synchronous");
@@ -860,6 +879,134 @@ fn crash_verify(db: &str) {
 
 // ------------------------------------------------------------------------ main
 
+// --------------------------------------------------------------- retention (§7)
+//
+// `encrypted-storage` behavior 6: "a retention job runs hourly and deletes
+// events older than storage.events_max_days or oldest-first above
+// storage.events_max_gb". S6 never implemented it, so the whole size-cap half of
+// the contract was untested. The question this answers is narrower than "does
+// DELETE work": **does deleting rows give the disk back?** A cap expressed in
+// gigabytes is a promise about a FILE SIZE, and in SQLite a DELETE returns pages
+// to an internal freelist rather than to the filesystem.
+fn retention(db: &str, events: u64, autovac: i64, reclaim: &str, indexes: bool) {
+    let _ = std::fs::remove_file(db);
+    let _ = std::fs::remove_file(format!("{db}-wal"));
+    let _ = std::fs::remove_file(format!("{db}-shm"));
+
+    let key = "0123456789abcdef0123456789abcdef";
+    let c = open_av(db, Some(key), "NORMAL", indexes, 0, autovac);
+    let av: i64 = c.query_row("PRAGMA auto_vacuum", [], |r| r.get(0)).unwrap_or(-1);
+
+    // fill
+    let mut rng = Rng(0xDEAD_BEEF_0000_0001);
+    let t_fill = Instant::now();
+    {
+        let tr = c.unchecked_transaction().expect("tx");
+        {
+            let mut st = tr
+                .prepare_cached(
+                    "INSERT INTO events(id,seq,ts,category,etype,module,pname,pid,dip,dnsname,fpath,labtrain,doc)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+                )
+                .expect("prep");
+            for n in 1..=events {
+                let e = gen_event(&mut rng, n, "agent", "host", Card { dests: 0, pids: 0 });
+                st.execute(params![
+                    e.id, e.seq, e.ts, e.category, e.etype, e.module, e.pname, e.pid, e.dip,
+                    e.dnsname, e.fpath, e.labtrain, e.doc
+                ])
+                .expect("insert");
+            }
+        }
+        tr.commit().expect("commit");
+    }
+    let fill_ms = t_fill.elapsed().as_millis();
+    let _ = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0));
+
+    let size = |p: &str| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let on_disk = |p: &str| size(p) + size(&format!("{p}-wal"));
+    let pages = |c: &Connection| -> (i64, i64, i64) {
+        (
+            c.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap_or(0),
+            c.query_row("PRAGMA freelist_count", [], |r| r.get(0)).unwrap_or(0),
+            c.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap_or(0),
+        )
+    };
+
+    let rows0: i64 = c.query_row("SELECT count(*) FROM events", [], |r| r.get(0)).unwrap();
+    let (pc0, fl0, psz) = pages(&c);
+    let bytes0 = on_disk(db);
+
+    // Delete the oldest half, which is what "oldest-first above events_max_gb"
+    // does when the cap is exceeded by 2x.
+    let t_del = Instant::now();
+    let deleted = c
+        .execute(
+            "DELETE FROM events WHERE seq <= (SELECT max(seq)/2 FROM events)",
+            [],
+        )
+        .expect("delete");
+    let del_ms = t_del.elapsed().as_millis();
+    let _ = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0));
+    let (pc1, fl1, _) = pages(&c);
+    let bytes1 = on_disk(db);
+
+    // Now try to give the space back, by whichever route was asked for.
+    let t_rec = Instant::now();
+    let reclaim_note = match reclaim {
+        "none" => "nothing attempted".to_string(),
+        "incremental" => {
+            if av == 2 {
+                // This pragma frees ONE PAGE PER STEP, so it has to be driven to
+                // completion. query_row and execute_batch both stop after the
+                // first step, free a single page and look exactly like a flat
+                // refusal -- which is how I first misread it, and it reproduces
+                // identically on plain SQLite, so it is the API and not
+                // SQLCipher. Passing a page count (incremental_vacuum(N)) does
+                // NOT help; stepping is what does the work.
+                let mut steps: u64 = 0;
+                {
+                    let mut st = c.prepare("PRAGMA incremental_vacuum").expect("prep iv");
+                    let mut rows = st.query([]).expect("iv query");
+                    while rows.next().expect("iv step").is_some() {
+                        steps += 1;
+                    }
+                }
+                format!("incremental_vacuum stepped to completion over {steps} step(s)")
+            } else {
+                "REFUSED: auto_vacuum is not INCREMENTAL on this file".to_string()
+            }
+        }
+        "vacuum" => {
+            c.execute_batch("VACUUM").expect("vacuum");
+            "VACUUM completed".to_string()
+        }
+        other => format!("unknown reclaim mode {other}"),
+    };
+    let rec_ms = t_rec.elapsed().as_millis();
+    let _ = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0));
+    let (pc2, fl2, _) = pages(&c);
+    let bytes2 = on_disk(db);
+    let rows1: i64 = c.query_row("SELECT count(*) FROM events", [], |r| r.get(0)).unwrap();
+    let ck: String = c
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap_or_else(|_| "FAILED".into());
+
+    println!(
+        "S6_RETENTION {{\"autovac\":{},\"autovac_effective\":{},\"reclaim\":\"{}\",\"indexes\":{},\
+         \"events\":{},\"fill_ms\":{},\"rows_before\":{},\"rows_after\":{},\"deleted\":{},\
+         \"delete_ms\":{},\"reclaim_ms\":{},\"reclaim_note\":\"{}\",\"page_size\":{},\
+         \"pages_filled\":{},\"pages_after_delete\":{},\"pages_after_reclaim\":{},\
+         \"freelist_filled\":{},\"freelist_after_delete\":{},\"freelist_after_reclaim\":{},\
+         \"bytes_filled\":{},\"bytes_after_delete\":{},\"bytes_after_reclaim\":{},\
+         \"pct_reclaimed\":{:.1},\"integrity\":\"{}\"}}",
+        autovac, av, reclaim, indexes, events, fill_ms, rows0, rows1, deleted, del_ms, rec_ms,
+        reclaim_note, psz, pc0, pc1, pc2, fl0, fl1, fl2, bytes0, bytes1, bytes2,
+        if bytes0 > 0 { 100.0 * (bytes0 as f64 - bytes2 as f64) / bytes0 as f64 } else { 0.0 },
+        ck
+    );
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let get = |k: &str, d: &str| -> String {
@@ -875,6 +1022,13 @@ fn main() {
         Some("checks") => checks(&get("dir", "/tmp/s6-checks")),
         Some("crash-write") => crash_write(&get("db", "/tmp/s6-crash.db")),
         Some("crash-verify") => crash_verify(&get("db", "/tmp/s6-crash.db")),
+        Some("retention") => retention(
+            &get("db", "/tmp/s6-ret.db"),
+            get("events", "200000").parse().expect("events"),
+            get("autovac", "0").parse().expect("autovac"),
+            &get("reclaim", "none"),
+            !has("no-indexes"),
+        ),
         Some("run") => run(Cfg {
             rate: get("rate", "5000").parse().expect("rate"),
             dur: get("dur", "30").parse().expect("dur"),
@@ -898,7 +1052,8 @@ fn main() {
         }),
         _ => {
             eprintln!(
-                "usage:\n  s6 run [--rate N] [--dur S] [--batch N] [--flush-ms N] [--sync NORMAL|FULL] [--autockpt N] [--ckpt-ms N]\n         [--no-indexes] [--no-cipher] [--readers N] [--queue N] [--no-store] [--db PATH] [--label L] [--trace PATH]\n         [--dest-pool N] [--pid-pool N]   distinct values for the indexed dip/pid columns; 0 = unbounded (the original behaviour)\n  s6 checks [--dir D]\n  s6 crash-write [--db PATH]\n  s6 crash-verify [--db PATH]"
+                "usage:\n  s6 run [--rate N] [--dur S] [--batch N] [--flush-ms N] [--sync NORMAL|FULL] [--autockpt N] [--ckpt-ms N]\n         [--no-indexes] [--no-cipher] [--readers N] [--queue N] [--no-store] [--db PATH] [--label L] [--trace PATH]\n         [--dest-pool N] [--pid-pool N]   distinct values for the indexed dip/pid columns; 0 = unbounded (the original behaviour)\n  s6 retention [--db PATH] [--events N] [--autovac 0|1|2] [--reclaim none|incremental|vacuum] [--no-indexes]
+  s6 checks [--dir D]\n  s6 crash-write [--db PATH]\n  s6 crash-verify [--db PATH]"
             );
             std::process::exit(2);
         }

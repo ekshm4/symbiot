@@ -13,10 +13,13 @@ Throwaway feasibility code. See `RESULT.md` for the answer.
   h2-capable nginx origin with its own CA, then drives curl (plain, `--http2`,
   `--pinnedpubkey`) through the proxy and benchmarks RSA vs EC leaf minting.
   It then installs **Firefox and Chromium** and drives each through the proxy —
-  the two browser arms of the pass mark. Firefox passes; **Chromium refuses the
-  minted leaf** even with the CA in its NSS db, which is `RESULT.md` §2.5. Each
-  browser arm pairs a treatment with a control, because a rejected handshake and
-  a request that never arrived look identical otherwise.
+  the browser arms of the pass mark. Firefox passes from its own profile NSS db.
+  **Chromium refuses the minted leaf from `~/.pki/nssdb`** and accepts it from a
+  **`CACertificates` managed policy**, which is `RESULT.md` §2.5. Every browser
+  arm pairs a treatment with a control, because a rejected handshake and a
+  request that never arrived look identical otherwise — and the policy arms rest
+  on a control that removes the policy, not on a probe that guesses whether it
+  was read.
   Never run it on a real machine — it installs a CA into the system trust store.
 - `run-guest.sh` — the S4/S12 harness. No host root.
 - `logs/` — `matrix-s7.jsonl`, the full serial log, `environment.txt`.

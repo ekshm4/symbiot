@@ -11,7 +11,8 @@ guest (qcow2 overlay, no host root, via ./run-guest.sh):
 origin: local nginx with TLS + HTTP/2, its own CA, SANs for 6 hostnames
 proxy:  explicit HTTP CONNECT MITM (guest/proxy.py), mints leaves on demand
 
-Both browsers the pass mark names are installed and run (checks 11 and 12).
-Firefox trusts the CA from its own profile NSS db and is inspected; Chromium
-refuses it from ~/.pki/nssdb with ERR_CERT_AUTHORITY_INVALID. Browser arms are
-6.1 only.
+Both browsers the pass mark names are installed and run (checks 11-13).
+Firefox trusts the CA from its own profile NSS db and is inspected. Chromium
+refuses it from ~/.pki/nssdb (ERR_CERT_AUTHORITY_INVALID) but accepts it from a
+CACertificates managed policy, verified with the NSS entry deleted and a control
+run with neither route present. Browser arms are 6.1 only.

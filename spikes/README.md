@@ -27,7 +27,7 @@ in `FEASIBILITY-SPIKES.md` §2, not against "it worked".
 | **S3** | Can every connection be attributed to the right program? | **pass** | 166/166, 0 wrong. Attribution must be joined **in the kernel at connect time**; the cache must be primed from `/proc` or everything that exec'd before startup is unattributable. |
 | **S4** | Can we block what users expect to block? | **pass** | `nft` applies a rule in **2 ms**. **Per-program blocking works** via `socket cgroupv2` and is inherited by forked and exec'd children. But a blocked connection **hangs** rather than failing fast. |
 | **S5** | Can the App render the stream and Globe from the socket? | **partial** | **58.8 fps** with 500 endpoints and ~4,070 arcs, using 5–17% of the frame budget. Memory misses: 357 MB PSS against 300 MB, and **216 MB is the floor just to open a webview**. |
-| **S6** | Can SQLCipher keep up with the pipeline? | **partial** | SQLCipher is **not** the obstacle; the ten mandated indexes are (14–23× WAL amplification). The cipher alone is 1.6 core-%/1k ev/s against a whole-pipeline budget of 1. 5 GB of events is **5.5 hours**, not 30 days. |
+| **S6** | Can SQLCipher keep up with the pipeline? | **partial** | SQLCipher is **not** the obstacle; the ten mandated indexes are — without them the HDD sustains 4,754 ev/s at 0% shed, with them 584–1,514. The cipher alone is 1.6 core-%/1k ev/s against a whole-pipeline budget of 1. 5 GB of events is **5.5 hours**, not 30 days. **§6 re-measured destination cardinality**: it changes nothing on tmpfs, and the HDD varies **2.4× between identical runs**, so the headline 613 ev/s is one sample and not a figure. |
 | **S9** | Can isolation-forest scoring and training run on a Pi? | **partial** (no Pi) | Training is a non-issue (3.5 ms). **Scoring has only a 4.3× margin** against 50 µs — exactly what a Cortex-A72's 4–6× slowdown would erase. Quality is flat from 25 to 400 trees. |
 | **S10** | Can we ship one-command installs? | **pass** | Protected in 8.9–51.5 s against a 120 s budget, no prompts, clean purge. Found a shipping bug: `symbiot status` can't read its own state dir as a normal user. |
 | **S11** | Can route probing run without root abuse or long waits? | **pass** | **Needs no capability at all** — UDP + `IP_RECVERR` traced 20/20 with every capability dropped, closing a gap S1 left open. But the rate limit, not the probe, sets user-visible latency. |
@@ -64,7 +64,10 @@ the timings are not**, because the method was not written down precisely enough
 to repeat. Where a number matters, the spec should say *how* it is measured —
 the same defect S2, S6 and S9 each found in a different budget.
 
-**S7 then found it in a write-up of ours.** Its per-request and leaf-keygen
+**S6 §6 and S7 then found it in write-ups of ours.** S6's headline throughput
+figure turned out to be one sample from a distribution with a 2.4× spread — the
+same configuration measured 1,502 and 619 ev/s — so a number that had been
+quoted precisely could only ever support "it sheds heavily". Its per-request and leaf-keygen
 figures were quoted from a run whose log a later arm overwrote, and the same
 script on the same image measured them 34–55% apart (§2.6 of its RESULT). The
 ratios held; the absolute numbers never should have been stated as precise.

@@ -430,3 +430,103 @@ OPENSSL_NO_PKG_CONFIG=1 OPENSSL_LIB_DIR=/usr/lib/x86_64-linux-gnu \
 Every run prints one `S6_SUMMARY {...}` JSON line; `logs/` holds them all,
 plus `trace-200.tsv` (per-commit trace), `wal-growth.txt` and
 `environment.txt`.
+
+## 6. Destination cardinality, re-measured — and the headline number has an error bar
+
+§4.6 named one generator property as **"the number most likely to be pessimistic,
+and the first thing to re-measure against a real capture"**: the indexed columns
+carry synthetic high-cardinality values, while real traffic repeats destinations
+heavily. This section measures it. The answer is not the one §4.6 expected, and
+it is not the opposite either — **the question cannot be resolved on this disk**,
+and finding that out is worth more than either answer.
+
+Added `--dest-pool N` and `--pid-pool N`, which bound how many *distinct* values
+the indexed `dip` and `pid` columns take. `0` keeps the original unbounded
+behaviour, so every figure above still reproduces. Those two columns are the
+whole of the criticism: of the ten indexed columns, `ts` is genuinely unique in
+reality too, and `category`, `etype`, `module`, `labtrain`, `pname` and `dnsname`
+were **already** drawn from small pools by the generator.
+
+One generator bug had to be fixed first, and it would have faked the result.
+Deriving the pool member from the index directly gave small pools only low
+addresses (`1.0.0.1`), whose strings are shorter than a random full-range
+address — so a smaller pool would have looked cheaper partly because **its rows
+were smaller**. The index is now mixed across the address space; mean `dip`
+length is 13.2 characters at every pool size while cardinality varies as asked.
+
+### 6.1 On tmpfs, cardinality changes nothing
+
+Rate 5,000/s, 20 s, cipher on, `/dev/shm`.
+
+| destinations | indexes | stored/s | drop % | core-%/1k ev/s | bytes/event |
+|---|---|---|---|---|---|
+| unbounded (as published) | yes | 4,977 | 0 | **9.09** | 1,262 |
+| 10,000 | yes | 4,982 | 0 | 9.10 | 1,263 |
+| 1,000 | yes | 4,985 | 0 | 9.06 | 1,263 |
+| 200 | yes | 4,985 | 0 | 8.65 | 1,263 |
+| 20 | yes | 4,986 | 0 | 7.44 | 1,263 |
+| 200 dests + 300 pids | yes | 4,981 | 0 | 9.06 | 1,263 |
+| **unbounded (control)** | **no** | 4,988 | 0 | **3.23** | 1,067 |
+| **200 (control)** | **no** | 4,990 | 0 | 2.95 | 1,067 |
+
+The two controls differ by 9% on CPU while being identical in every way that
+should matter, which puts the **noise floor at about 0.3 core-points**. Against
+that, unbounded → realistic moves CPU from 9.09 to 9.06: **nothing**. Bytes per
+event are 1,262–1,263 at every pool size including unbounded.
+
+### 6.2 On the HDD, the same configuration varies 2.4×
+
+| run | destinations | indexes | stored/s | drop % |
+|---|---|---|---|---|
+| 1 | unbounded | yes | 584 | 33.1 |
+| 2 | 200 + 300 pids | yes | **1,502** | 7.5 |
+| 3 | 10,000 | yes | **1,514** | 9.0 |
+| 4 | 1,000 | yes | 595 | 16.7 |
+| 5 | 20 + 300 pids | yes | 779 | 14.7 |
+| 6 | unbounded (**repeat of 1**) | yes | 609 | 18.8 |
+| 7 | **200 + 300 pids (repeat of 2)** | yes | **619** | 18.6 |
+| 8 | unbounded (control) | **no** | 4,754 | 0 |
+| 9 | 200 + 300 pids (control) | **no** | 4,768 | 0 |
+
+**Runs 2 and 7 are the same configuration and differ 2.4×.** That swing is
+larger than any difference between configurations, and the two fast runs land at
+*different* pool sizes while five slow runs span the range — so the fast mode
+tracks something other than cardinality, most likely page-cache warmth or where a
+WAL checkpoint happened to fall. I first read runs 1 and 2 as a 2.6×
+cardinality win; the repeat says that was noise. **No cardinality effect is
+resolvable here.**
+
+### 6.3 What this does and does not change
+
+**Unchanged, and now better supported:** the index set is the dominant cost.
+Without indexes the HDD sustains 4,754–4,768 ev/s at 0% shed; with them,
+584–1,514. A 3–8× gap dwarfs the noise, so §4.2 stands — and §6.1 sharpens *why*:
+cost tracks the **number of B-trees**, not the cardinality of their keys, because
+repeating destinations helps one index in ten. Cutting the set is the only lever
+cardinality was ever a candidate to replace.
+
+**Unchanged:** the CPU argument behind §4.1 and D-073. It rests on core-% per
+1,000 events/s, which §6.1 measures stably and repeatably on tmpfs, where
+cardinality does nothing. Nothing here softens the budget problem.
+
+**Changed:** `§2`'s headline "5,000 ev/s collapses to 613/s with 16.5% shed" is
+**one sample from a distribution with at least a 2.4× spread**, and it was
+reported as a figure. The honest statement is that an indexed, ciphered store on
+a 5400 rpm HDD at 5,000 ev/s offered sustains **roughly 600–1,500 ev/s with
+7–33% shed**, and that the spread is not explained. Every conclusion built on
+"613" should be reread as "it sheds heavily", which is all that figure can
+support.
+
+**Still open:** §4.6's caveat is **untested, not retired.** Whether real
+destination repetition helps a disk-bound store is unanswered; it needs a machine
+where a 20-second run repeats to better than 2.4%, not 2.4×, or a method that
+pins cache state and reports a median over several runs.
+
+### 6.4 The spec consequence
+
+Add to the list in §4: **a storage throughput budget must name the disk class,
+the destination cardinality, and how many runs the figure is a median of.**
+Without the first two it is not comparable; without the third it is not a
+measurement. S2 found this for the capture budget's event rate, S6's §4.1 for the
+pipeline budget, S9 twice for the scoring budget and its tree count — this is the
+fifth instance, and the first one found in a number this spike itself published.

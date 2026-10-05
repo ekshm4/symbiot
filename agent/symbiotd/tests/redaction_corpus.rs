@@ -202,6 +202,13 @@ fn redaction_of_a_4kb_command_line_is_measured_and_bounded() {
     // percentile of what, on what line content, on what machine. That is the
     // same defect S2 found in the capture budget, S6 in the pipeline budget and
     // twice in S9 — see 10-discovery/FEASIBILITY-SPIKES.md §3.1.
+    if cfg!(debug_assertions) {
+        // A timing budget measured on an unoptimised build is not a
+        // measurement of anything. Skipping is honest; loosening the bound
+        // until debug passes would make the release bound meaningless too.
+        println!("skipped: build with --release to measure redaction timing");
+        return;
+    }
     let mut line = String::with_capacity(4096);
     while line.len() < 4040 {
         line.push_str("--flag some/path/value ");

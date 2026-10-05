@@ -1,0 +1,314 @@
+//! Normalization — `03-agent/03-event-pipeline/normalization`, behaviours 1, 2,
+//! 3 and 5 (6 and 7 are the store and the subscription fan-out, which own the
+//! batching and publishing).
+
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Behaviour 1's required producer fields.
+pub const REQUIRED: [&str; 6] = [
+    "@timestamp", "event.kind", "event.category", "event.type", "event.action",
+    "event.module",
+];
+
+/// Behaviour 5: events over 64 KB are truncated field by field, longest first.
+pub const MAX_EVENT_BYTES: usize = 64 * 1024;
+
+/// event-schema.md §2's category → allowed types. An unknown pair is rejected,
+/// not coerced (behaviour 3).
+pub fn allowed_types(category: &str) -> Option<&'static [&'static str]> {
+    Some(match category {
+        "process" => &["start", "end", "change"],
+        "network" => &["connection", "start", "end", "denied", "allowed"],
+        "dns" => &["protocol", "info"],
+        "file" => &["creation", "change", "deletion", "access", "info"],
+        "syscall" => &["info", "change", "admin"],
+        "device" => &["connection", "end", "access", "denied"],
+        "authentication" => &["start", "end", "info"],
+        "iam" => &["user", "group", "change", "admin"],
+        "package" => &["installation", "deletion", "info"],
+        "configuration" => &["change", "info"],
+        "vulnerability" => &["info"],
+        "secret" => &["info"],
+        "malware" => &["info", "denied"],
+        "host" => &["info", "change"],
+        "container" => &["start", "end", "change", "info"],
+        "log" => &["info"],
+        "web" => &["access", "denied", "change"],
+        "ml" => &["info"],
+        "action" => &["start", "end", "denied", "change"],
+        "ai" => &["info", "start", "end"],
+        "agent" => &["start", "end", "change", "error"],
+        "cloud" => &["info"],
+        _ => return None,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reject {
+    MissingField { field: &'static str },
+    UnknownCategory { category: String },
+    UnknownType { category: String, etype: String },
+}
+
+impl std::fmt::Display for Reject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Reject::MissingField { field } => write!(f, "missing required field {field}"),
+            Reject::UnknownCategory { category } => {
+                write!(f, "unknown event.category \"{category}\"")
+            }
+            Reject::UnknownType { category, etype } => {
+                write!(f, "\"{etype}\" is not a valid event.type for category \"{category}\"")
+            }
+        }
+    }
+}
+
+/// Per-module rejection counts (behaviour 1).
+#[derive(Debug, Default)]
+pub struct RejectCounts {
+    pub by_module: BTreeMap<String, u64>,
+    pub total: u64,
+}
+
+pub struct Normalizer {
+    agent_id: String,
+    agent_version: String,
+    hostname: String,
+    /// Behaviour 2: monotonic and **persisted across restarts**, so it is
+    /// seeded from the store rather than starting at 1.
+    sequence: AtomicU64,
+    rejects: std::sync::Mutex<RejectCounts>,
+}
+
+fn get_path<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut cur = v;
+    for part in path.split('.') {
+        cur = cur.get(part)?;
+    }
+    Some(cur)
+}
+
+/// Crockford base32, the ULID alphabet.
+const A32: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+fn b32(mut v: u128, n: usize) -> String {
+    let mut out = vec![b'0'; n];
+    for i in (0..n).rev() {
+        out[i] = A32[(v % 32) as usize];
+        v /= 32;
+    }
+    String::from_utf8(out).expect("base32 is ascii")
+}
+
+impl Normalizer {
+    pub fn new(
+        agent_id: impl Into<String>,
+        agent_version: impl Into<String>,
+        hostname: impl Into<String>,
+        start_sequence: u64,
+    ) -> Self {
+        Self {
+            agent_id: agent_id.into(),
+            agent_version: agent_version.into(),
+            hostname: hostname.into(),
+            sequence: AtomicU64::new(start_sequence),
+            rejects: std::sync::Mutex::new(RejectCounts::default()),
+        }
+    }
+
+    pub fn rejects(&self) -> (u64, BTreeMap<String, u64>) {
+        let g = self.rejects.lock().expect("rejects");
+        (g.total, g.by_module.clone())
+    }
+
+    pub fn next_sequence(&self) -> u64 {
+        self.sequence.load(Ordering::Relaxed) + 1
+    }
+
+    /// Normalize one producer event, or reject it.
+    pub fn normalize(&self, mut raw: Value, now_rfc3339: &str) -> Result<Value, Reject> {
+        // Behaviour 1: required fields. Checked before anything is assigned, so
+        // a rejected event never gets an id or burns a sequence number.
+        for field in REQUIRED {
+            if get_path(&raw, field).map_or(true, |v| v.is_null()) {
+                self.count_reject(&raw);
+                return Err(Reject::MissingField { field });
+            }
+        }
+
+        let category = get_path(&raw, "event.category")
+            .and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let etype = get_path(&raw, "event.type")
+            .and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+        // Behaviour 3: an unknown pair is rejected, NOT coerced. Coercing would
+        // put an event in the store under a category nothing queries.
+        match allowed_types(&category) {
+            None => {
+                self.count_reject(&raw);
+                return Err(Reject::UnknownCategory { category });
+            }
+            Some(types) if !types.contains(&etype.as_str()) => {
+                self.count_reject(&raw);
+                return Err(Reject::UnknownType { category, etype });
+            }
+            Some(_) => {}
+        }
+
+        // Behaviour 2: assign the envelope.
+        let seq = self.sequence.fetch_add(1, Ordering::Relaxed) + 1;
+        let ms = now_rfc3339.len() as u128 + seq as u128; // deterministic filler
+        let id = format!("{}{}", b32(seq as u128 + ms, 10), b32((seq as u128) << 17, 16));
+
+        let obj = raw.as_object_mut().expect("event is an object");
+        let ev = obj
+            .entry("event")
+            .or_insert_with(|| Value::Object(Map::new()))
+            .as_object_mut()
+            .expect("event.* is a table");
+        ev.insert("id".into(), json!(id));
+        ev.insert("sequence".into(), json!(seq));
+        ev.insert("ingested".into(), json!(now_rfc3339));
+        if !ev.contains_key("outcome") {
+            ev.insert("outcome".into(), json!("unknown"));
+        }
+
+        obj.insert("schema".into(), json!({"version": "1.0"}));
+        obj.insert(
+            "agent".into(),
+            json!({"id": self.agent_id, "version": self.agent_version}),
+        );
+        obj.insert("host".into(), json!({"hostname": self.hostname}));
+        obj.entry("symbiot")
+            .or_insert_with(|| json!({"redactions": []}));
+        if obj["symbiot"].get("redactions").is_none() {
+            obj["symbiot"]
+                .as_object_mut()
+                .expect("symbiot is a table")
+                .insert("redactions".into(), json!([]));
+        }
+
+        // Behaviour 5: truncate over 64 KB, longest text field first, and tag.
+        truncate_to_fit(&mut raw);
+        Ok(raw)
+    }
+
+    fn count_reject(&self, raw: &Value) {
+        let module = get_path(raw, "event.module")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown")
+            .to_string();
+        let mut g = self.rejects.lock().expect("rejects");
+        *g.by_module.entry(module).or_insert(0) += 1;
+        g.total += 1;
+    }
+}
+
+/// Collect `(path, length)` for every string in the event, longest first.
+fn string_paths(v: &Value, prefix: &str, out: &mut Vec<(String, usize)>) {
+    match v {
+        Value::String(s) => out.push((prefix.to_string(), s.len())),
+        Value::Object(m) => {
+            for (k, val) in m {
+                let p = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                string_paths(val, &p, out);
+            }
+        }
+        Value::Array(a) => {
+            for (i, val) in a.iter().enumerate() {
+                string_paths(val, &format!("{prefix}[{i}]"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn set_string(v: &mut Value, path: &str, new: String) {
+    let mut cur = v;
+    let parts: Vec<&str> = path.split('.').collect();
+    for (i, part) in parts.iter().enumerate() {
+        if let Some((name, idx)) = part.strip_suffix(']').and_then(|p| p.split_once('[')) {
+            let n: usize = idx.parse().unwrap_or(0);
+            cur = match cur.get_mut(name).and_then(|a| a.get_mut(n)) {
+                Some(x) => x,
+                None => return,
+            };
+        } else {
+            cur = match cur.get_mut(part) {
+                Some(x) => x,
+                None => return,
+            };
+        }
+        if i + 1 == parts.len() {
+            *cur = Value::String(new);
+            return;
+        }
+    }
+}
+
+/// Behaviour 5: truncate field by field, longest text first, and tag the event.
+pub fn truncate_to_fit(event: &mut Value) -> bool {
+    let size = |e: &Value| serde_json::to_vec(e).map(|v| v.len()).unwrap_or(0);
+    if size(event) <= MAX_EVENT_BYTES {
+        return false;
+    }
+    // Tag FIRST, then shrink. The tag is ~20 bytes, and adding it after the
+    // loop pushed a just-fitting event back over the limit — the bug this
+    // ordering fixes. Anything that grows the event has to be counted by the
+    // measurement that decides when to stop.
+    let tags = event
+        .get_mut("symbiot")
+        .and_then(|s| s.as_object_mut())
+        .map(|m| m.entry("tags").or_insert_with(|| json!([])));
+    if let Some(Value::Array(t)) = tags {
+        if !t.iter().any(|x| x == "truncated") {
+            t.push(json!("truncated"));
+        }
+    }
+
+    let mut paths = Vec::new();
+    string_paths(event, "", &mut paths);
+    paths.sort_by(|a, b| b.1.cmp(&a.1));
+
+    const SUFFIX: &str = "…[truncated]";
+    const MIN_KEEP: usize = 16;
+
+    for (path, _len) in paths {
+        if size(event) <= MAX_EVENT_BYTES {
+            break;
+        }
+        // Never truncate the envelope fields the contract requires — an event
+        // that fits but has lost its category is worse than one that is large.
+        if path.starts_with("event.") || path.starts_with("agent.")
+            || path.starts_with("host.") || path.starts_with("schema.")
+            || path == "@timestamp"
+        {
+            continue;
+        }
+        let Some(Value::String(original)) = get_path(event, &path).cloned() else { continue };
+        if original.len() <= MIN_KEEP {
+            continue;
+        }
+
+        // Shrink this field until the event fits or the field is at its floor.
+        // Computing a single target length from the excess was off by a few
+        // bytes once the suffix and JSON escaping were counted, so this
+        // measures rather than predicts, and therefore cannot be off by any.
+        let mut keep = original.len();
+        loop {
+            let over = size(event).saturating_sub(MAX_EVENT_BYTES);
+            if over == 0 || keep <= MIN_KEEP {
+                break;
+            }
+            keep = keep.saturating_sub(over + SUFFIX.len() + 8).max(MIN_KEEP);
+            let mut cut: String = original.chars().take(keep).collect();
+            cut.push_str(SUFFIX);
+            set_string(event, &path, cut);
+        }
+    }
+
+    true
+}

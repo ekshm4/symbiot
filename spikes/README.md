@@ -33,7 +33,7 @@ in `FEASIBILITY-SPIKES.md` §2, not against "it worked".
 | **S11** | Can route probing run without root abuse or long waits? | **pass** | **Needs no capability at all** — UDP + `IP_RECVERR` traced 20/20 with every capability dropped, closing a gap S1 left open. But the rate limit, not the probe, sets user-visible latency. |
 | **S12** | Can an attacker with root silently blind the Agent? | **pass** | **Root cannot remove the probes** — `bpftool link detach` is refused on both kernels. Blinding it means stopping it, and that is recorded. Five limits for the trust docs. |
 
-| **S7** | Is per-app TLS inspection workable on a desktop? | **partial** (no browser) | Works for curl on system trust and **pinned clients fail cleanly** (curl exit 90). HTTP/2 survives. But **HTTP/3 bypasses the design entirely** — QUIC never sends CONNECT — and browsers use NSS, not the system store. EC leaves mint 8.5× faster than RSA. |
+| **S7** | Is per-app TLS inspection workable on a desktop? | **partial** (Firefox yes, **Chrome no**) | Works for curl on system trust, **Firefox works through interception**, and **pinned clients fail cleanly** (curl exit 90). HTTP/2 survives. But **Chromium refuses the CA from the NSS user db** (`ERR_CERT_AUTHORITY_INVALID`) so interception needs **three** trust stores — system, per-profile NSS, and a Chromium enterprise policy `certutil` cannot write. And **HTTP/3 bypasses the design entirely** — QUIC never sends CONNECT. EC leaves mint 8.5–10× faster than RSA. |
 
 | **S8** | Is a local model good enough for the "Explain" sentence? | **partial** (a fail on the strict reading) | A 1B model writes a 5/5 sentence for one alert in 1.7 s and a useless one for the next. **Schema-valid is not good enough**: the constrained strategy was 4/4 valid while emitting `{"what":"it","why":"it","do":"it"}`. **The deterministic template beats both models at 0 ms.** The 0.5B invents threats. |
 
@@ -42,7 +42,7 @@ another spike — see below.
 
 ## Hardware that was never available
 
-**No Raspberry Pi 4, so arm64 is untested across all ten spikes**, and D-015
+**No Raspberry Pi 4, so arm64 is untested across all twelve spikes**, and D-015
 promises it. No 1–2 vCPU VPS either, and the reference laptop has a **5400 rpm
 HDD**, so every S6 I/O figure is a floor. S9 is where this stops being a caveat
 and becomes the answer: its one at-risk budget flips at exactly the slowdown a Pi
@@ -63,6 +63,11 @@ The lesson is worth more than either number: **the verdicts here are robust and
 the timings are not**, because the method was not written down precisely enough
 to repeat. Where a number matters, the spec should say *how* it is measured —
 the same defect S2, S6 and S9 each found in a different budget.
+
+**S7 then found it in a write-up of ours.** Its per-request and leaf-keygen
+figures were quoted from a run whose log a later arm overwrote, and the same
+script on the same image measured them 34–55% apart (§2.6 of its RESULT). The
+ratios held; the absolute numbers never should have been stated as precise.
 
 ## Running any of them
 

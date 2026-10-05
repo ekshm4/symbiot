@@ -6,8 +6,12 @@ host: Ubuntu 24.04.4 LTS
 guest (qcow2 overlay, no host root, via ./run-guest.sh):
   debian-12  kernel 6.1.0-53-cloud-amd64
   openssl 3.0.22, curl 7.88.1, nginx 1.22.1, libnss3-tools (certutil)
+  firefox-esr 153.4.0esr, chromium 154.0.8037.92 (both from the Debian archive)
 
 origin: local nginx with TLS + HTTP/2, its own CA, SANs for 6 hostnames
 proxy:  explicit HTTP CONNECT MITM (guest/proxy.py), mints leaves on demand
 
-NO browser installed — the Firefox/Chrome half of the pass mark is unverified.
+Both browsers the pass mark names are installed and run (checks 11 and 12).
+Firefox trusts the CA from its own profile NSS db and is inspected; Chromium
+refuses it from ~/.pki/nssdb with ERR_CERT_AUTHORITY_INVALID. Browser arms are
+6.1 only.

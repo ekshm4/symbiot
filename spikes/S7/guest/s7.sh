@@ -373,7 +373,7 @@ if [ -n "$CRVER" ]; then
     PROXY3=$!
     for _ in $(seq 1 40); do grep -q S7_PROXY "/tmp/s7-proxy3-$tag.log" 2>/dev/null && break; sleep 0.1; done
     DOM=$(timeout 120 chromium $CRFLAGS --user-data-dir="/tmp/s7-cr-profile-$tag" "$@" \
-          --dump-dom "https://$HOSTN/" 2>"/tmp/s7-cr-run-$tag.log")
+          --dump-dom "${S7URL:-https://$HOSTN/}" 2>"/tmp/s7-cr-run-$tag.log")
     CRRC=$?
     sleep 2
     kill $PROXY3 2>/dev/null
@@ -436,6 +436,131 @@ PYY
   fi
 else
   mark note "chromium not installed" "the Chrome half of the row stays unverified; Firefox is covered by check 11"
+fi
+
+
+# ============================================================================
+# 13. The remedy check 12 points at: Chromium's CACertificates policy
+#     (added 2026-10-05)
+#
+# Check 12 established that Chromium refuses a CA installed in the NSS user
+# database. The documented path for an administratively added root is the
+# enterprise policy CACertificates (Chrome 131+), which certutil cannot write.
+# RESULT.md §4.5 recorded that remedy as EXPECTED and UNMEASURED, which is a
+# weak thing for a spec consequence to rest on: this check measures it, so
+# tls-interception either gains a mechanism that works or D-028 gains a
+# feasibility problem.
+#
+# Three arms and a control, because this spike has twice produced a confident
+# wrong answer from a measurement with nothing holding it down:
+#
+#   13a precondition  Is managed policy read by THIS build at all? Which
+#                     directory a Chromium reads is a PACKAGING choice, not a
+#                     Chrome one, so "it did not work" and "the file was in the
+#                     wrong place" are indistinguishable without this. A
+#                     URLBlocklist entry in the same policy file settles it
+#                     behaviourally -- if Chromium refuses a host it would
+#                     otherwise fetch, the file was read. That beats reading
+#                     chrome://policy, whose table renders into a shadow root
+#                     that --dump-dom does not print.
+#   13b policy + NSS  the additive case: does the policy help when the NSS entry
+#                     check 12 used is still there?
+#   13c policy only   the NSS entry deleted, so trust can only come from the
+#                     policy. This is the arm that answers the question.
+#   13d control       policy files removed too, so NEITHER route is present. If
+#                     13c passes and this also passes, then something else --
+#                     the system trust store, which this guest also installed
+#                     the CA into at check 3 -- is doing the work, and 13c's
+#                     conclusion would be wrong. A pass in 13c is only
+#                     attributable to the policy if this fails.
+# ============================================================================
+if [ -n "$CRVER" ]; then
+  say "--- Chrome, second arm: the CACertificates enterprise policy ---"
+  BLOCKH=e.s7.test
+
+  # CACertificates takes base64-encoded DER, which is a PEM body with the
+  # headers and newlines removed.
+  CAB64=$(openssl x509 -in "$D/ca.crt" -outform DER 2>/dev/null | base64 -w0)
+  say "CA as base64 DER: ${#CAB64} chars"
+
+  # Google Chrome reads /etc/opt/chrome, Debian's chromium reads /etc/chromium,
+  # and some builds read /etc/chromium-browser. Writing all three costs nothing
+  # and removes file placement as an explanation for a failure.
+  POLDIRS="/etc/chromium/policies/managed /etc/chromium-browser/policies/managed /etc/opt/chrome/policies/managed"
+  for pd in $POLDIRS; do
+    mkdir -p "$pd" 2>/dev/null || continue
+    printf '{"CACertificates":["%s"],"URLBlocklist":["%s"]}\n' "$CAB64" "$BLOCKH" > "$pd/symbiot-s7.json"
+  done
+  say "policy written to:$(for pd in $POLDIRS; do [ -f "$pd/symbiot-s7.json" ] && printf ' %s' "$pd"; done)"
+
+  # --- 13a: is managed policy read at all? ---------------------------------
+  S7URL="https://$BLOCKH/" run_chromium polprobe
+  PBLK=$(printf '%s' "$DOM" | grep -ci 'BLOCKED_BY_ADMINISTRATOR\|blocked by your administrator\|ERR_BLOCKED' || true)
+  PPST=$(read_stats polprobe "$BLOCKH")
+  say "chromium[policy-probe] rc=$CRRC blocked-page=$PBLK; $PPST"
+  # This probe is REPORTED, not believed. On 2026-10-05 it did not fire while
+  # CACertificates from the SAME FILE demonstrably worked (13c vs 13d), so as a
+  # gate it produced a false negative that suppressed a clean result. The
+  # precondition that actually holds is 13d: if removing the policy removes the
+  # trust, the policy was both read and load-bearing, which is what the probe
+  # was only trying to approximate.
+  if [ "${PBLK:-0}" -ge 1 ]; then
+    say "policy-probe: URLBlocklist fired, so the file is definitely read"
+  else
+    say "policy-probe: URLBlocklist did NOT fire ($PPST) -- inconclusive on its own; 13d below is the precondition that counts"
+  fi
+
+  # --- 13b: policy + the NSS entry ----------------------------------------
+  run_chromium polnss
+  PNBODY=$(printf '%s' "$DOM" | grep -c 's7-origin-ok' || true)
+  PNST=$(read_stats polnss "$HOSTN")
+  say "chromium[policy+nss] rc=$CRRC body-match=$PNBODY; $PNST"
+  say "chromium[policy+nss] stderr: $(tail -3 /tmp/s7-cr-run-polnss.log 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+
+  # --- 13c: policy only, NSS entry deleted --------------------------------
+  certutil -D -d sql:/root/.pki/nssdb -n "symbiot-s7" >/dev/null 2>&1
+  NSSLEFT=$(certutil -L -d sql:/root/.pki/nssdb 2>/dev/null | grep -c symbiot-s7 || true)
+  say "CA entries left in /root/.pki/nssdb after delete: $NSSLEFT"
+  run_chromium polonly
+  POBODY=$(printf '%s' "$DOM" | grep -c 's7-origin-ok' || true)
+  POST=$(read_stats polonly "$HOSTN")
+  say "chromium[policy-only] rc=$CRRC body-match=$POBODY; $POST"
+  say "chromium[policy-only] stderr: $(tail -3 /tmp/s7-cr-run-polonly.log 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+
+  # --- 13d: control -- neither the policy nor the NSS entry ---------------
+  for pd in $POLDIRS; do rm -f "$pd/symbiot-s7.json"; done
+  run_chromium nopol
+  NPBODY=$(printf '%s' "$DOM" | grep -c 's7-origin-ok' || true)
+  NPST=$(read_stats nopol "$HOSTN")
+  say "chromium[control: no policy, no nss] rc=$CRRC body-match=$NPBODY; $NPST"
+
+  PNINS=$(printf '%s' "$PNST" | sed -n 's/.*inspected_host=\([0-9]*\).*/\1/p')
+  PNHS=$(printf '%s'  "$PNST" | sed -n 's/.*hs_host=\([0-9]*\).*/\1/p')
+  POINS=$(printf '%s' "$POST" | sed -n 's/.*inspected_host=\([0-9]*\).*/\1/p')
+  POHS=$(printf '%s'  "$POST" | sed -n 's/.*hs_host=\([0-9]*\).*/\1/p')
+  NPINS=$(printf '%s' "$NPST" | sed -n 's/.*inspected_host=\([0-9]*\).*/\1/p')
+
+  POLOK=0
+  [ "${POBODY:-0}" -ge 1 ] && [ "${POINS:-0}" -gt 0 ] && [ "${POHS:-0}" -eq 0 ] && POLOK=1
+  # The control is EXPECTED to fail, and check 12 is why: the CA was in the
+  # system trust store for that check too and Chromium still refused the leaf,
+  # so this build does not honour the system store. 13d confirms that rather
+  # than discovering it -- but it has to be run, because if it passed, 13c's
+  # pass would be the system store's doing and not the policy's.
+  CTLFAILED=0
+  if [ "${NPBODY:-0}" -eq 0 ] || [ "${NPINS:-0}" -eq 0 ]; then CTLFAILED=1; fi
+
+  if [ "$POLOK" -eq 1 ] && [ "$CTLFAILED" -eq 1 ]; then
+    mark ok "the CACertificates policy makes Chromium trust the CA" "with the CA REMOVED from the NSS db and present only in the managed policy, chromium (${CRVER}) loaded the origin's own body through the proxy and the proxy inspected it; 0 handshake rejections for $HOSTN. The control with neither route present was refused (inspected ${NPINS:-0}), so the pass is attributable to the policy and not to the system trust store. This is the mechanism tls-interception must use for Chromium-family browsers"
+  elif [ "$POLOK" -eq 1 ]; then
+    mark note "Chromium trusts the CA, but the control does not isolate the policy" "the policy-only arm was inspected (${POINS:-0}) AND so was the control with neither the policy nor the NSS entry (${NPINS:-0}). Something other than the policy is granting trust -- most likely the system trust store this guest also installed the CA into -- so this run cannot credit the policy. Re-run with the system store entry removed as well"
+  elif [ "${PNBODY:-0}" -ge 1 ] && [ "${PNINS:-0}" -gt 0 ]; then
+    mark note "the policy appears to work only alongside the NSS entry" "policy+nss was inspected (${PNINS}) but policy-only was not (inspected ${POINS:-0}, hs=${POHS:-0}), which is the opposite of how an administratively added root should behave. Worth a second look before the spec names either path"
+  elif [ "${PBLK:-0}" -ge 1 ]; then
+    mark no "the CACertificates policy does not make Chromium trust the CA" "the policy file WAS read (the URLBlocklist probe fired) and chromium still refused the leaf for $HOSTN: policy+nss inspected ${PNINS:-0} hs=${PNHS:-0}; policy-only inspected ${POINS:-0} hs=${POHS:-0}. No route tried here lets Symbiot inspect Chromium's traffic, so D-028 may have a FEASIBILITY problem rather than a specification gap -- but rule out the CACertificates ENCODING first (this writes base64 DER; confirm that is what this Chrome build expects) before reporting it as one"
+  else
+    mark note "the CACertificates arms failed, but nothing proves the policy was read" "chromium refused the leaf (policy+nss inspected ${PNINS:-0}, policy-only inspected ${POINS:-0}) AND the URLBlocklist probe did not fire, so file placement, the key's encoding and the mechanism itself are all still candidates. Do not report this as a feasibility problem: find a policy this build demonstrably honours first"
+  fi
 fi
 
 

@@ -111,8 +111,13 @@ QPID=$!
 # cloud-init does not reach runcmd for the better part of a minute, so give the
 # boot a floor before believing any sentinel, and report QEMU's own death rather
 # than swallowing it.
+# Wall-clock budget. Two browser installs made the guest's own work ~600 s, but
+# wall time is not guest time: with another VM resident on this host the guest
+# got ~25% of real time and 1800 s expired with it still installing firefox, at
+# 253 s of guest clock and only 1 min of CPU used. So the budget is tunable --
+# raise it when the host is busy rather than editing this file.
 START=$(date +%s)
-DEADLINE=$(( START + 1500 ))
+DEADLINE=$(( START + ${S7_DEADLINE:-1800} ))
 REASON=""
 while :; do
   if ! kill -0 "$QPID" 2>/dev/null; then REASON="qemu exited on its own"; break; fi
@@ -120,7 +125,7 @@ while :; do
      grep -q 'GUEST_HARNESS_COMPLETE\|S7_DONE' "$LOG" 2>/dev/null; then
     REASON="sentinel seen"; sleep 3; break
   fi
-  if [ "$(date +%s)" -gt "$DEADLINE" ]; then REASON="TIMEOUT after 1500 s"; break; fi
+  if [ "$(date +%s)" -gt "$DEADLINE" ]; then REASON="TIMEOUT after ${S7_DEADLINE:-1800} s"; break; fi
   sleep 2
 done
 kill "$QPID" 2>/dev/null || true

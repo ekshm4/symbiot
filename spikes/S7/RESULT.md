@@ -1,35 +1,45 @@
 # S7 — Is per-app TLS inspection workable on a normal desktop?
 
 **Spike row:** `10-discovery/FEASIBILITY-SPIKES.md` §2, S7 · **Decision touched:** D-028
-**Run:** 2026-10-03; Firefox arm same day, **Chrome arm 2026-10-04** · **Time box:** 3 days · **Used:** about three hours
+**Run:** 2026-10-03; Firefox arm same day, Chrome arm 2026-10-04, **Chromium policy arm 2026-10-05** · **Time box:** 3 days · **Used:** about four hours
 **Pass mark:** works for browsers and curl; pinned apps fail visibly
 
 ## 1. Answer
 
-**PARTIAL.** 11 of 12 checks pass. Two of the three pass-mark clauses are met
-outright; **"works for browsers" is half-met** — Firefox works, **Chromium
-refuses the minted leaf**, and the reason is a *third* trust store that neither
-this spike nor the specs knew about (§2.5, §4.5).
+**PASS.** 12 of 14 checks pass, one is a note (HTTP/3, untestable here) and one
+is a **deliberate negative result**: check 12 records that installing the CA in
+Chromium's NSS user database is *not* sufficient, which is the finding that led
+to the mechanism that is.
 
-*(Verdict history, kept visible rather than silently overwritten. This write-up
-first recorded PARTIAL, because no browser had been run. It became PASS once
-Firefox was installed and verified. It is PARTIAL again because the row names
-**Firefox, Chrome and curl**, and the Chrome arm — run on 2026-10-04 — fails.
-The verdict moved twice because the evidence moved twice, in both directions.)*
+All three clauses of the pass mark are met. **"Works for browsers" needed two
+different mechanisms to get there** — Firefox trusts the CA from its own profile
+NSS database, and Chromium trusts it only from an **enterprise policy**
+(`CACertificates`), never from the NSS user db. So `tls-interception` has **three
+trust paths, not one**, and all three are now measured rather than assumed
+(§2.1, §2.5, §4.5).
+
+*(Verdict history, kept visible rather than silently overwritten. PARTIAL first,
+because no browser had been run. PASS once Firefox was verified. PARTIAL again on
+2026-10-04 when the Chrome arm failed. PASS now that the policy path is measured
+with a control. **Four moves, each because the evidence moved** — and the two
+interesting ones are the downgrades, because each exposed a trust store the specs
+did not know about.)*
 
 | Pass-mark clause | Result |
 |---|---|
 | works for **curl** | **met** — curl gets the origin's body back through an intercepting proxy on system trust alone, and the proxy sees the plaintext |
-| works for **browsers** | **half-met** — **Firefox 153.4.0esr**, with the CA in its own profile NSS database, completed TLS against our minted leaf and the proxy inspected its request, with **0 handshake rejections** (§2.4). **Chromium 154.0.8037.92 fails** with the same CA at `C,,` trust in `/root/.pki/nssdb`: `ERR_CERT_AUTHORITY_INVALID`, 0 inspected requests (§2.5) |
+| works for **browsers** | **met, by two different mechanisms** — **Firefox 153.4.0esr** trusts the CA from its own profile NSS database (§2.4). **Chromium 154.0.8037.92** refuses it from the NSS user db (`ERR_CERT_AUTHORITY_INVALID`) but **accepts it from a `CACertificates` managed policy**, with the NSS entry deleted and a control confirming the policy is what grants the trust (§2.5) |
 | **pinned apps fail visibly** | **met** — `curl --pinnedpubkey` refuses with exit **90** (pinned key mismatch) and says so; the control proves the pin itself is good, since the same pin succeeds when the proxy is bypassed |
 
-**The Chromium failure is a missing trust path, not a broken proxy.** An
-`--ignore-certificate-errors` control run through the same proxy is inspected
-cleanly — body matched, 0 handshake errors — so the proxy carries Chromium's
-traffic fine and the one variable left is whether Chromium accepts the CA. It
-does not, and `certutil` cannot make it: Chromium-family browsers need an
-**enterprise-policy** trust path. **So `tls-interception` has three trust stores
-to manage, not the two this spike reported a day earlier** (§4.1, §4.5).
+**The Chromium story in one line:** it is not that interception fails for
+Chrome, it is that **Chrome does not take a root from the place the obvious
+implementation would put it.** `certutil` writes to `~/.pki/nssdb`, reports
+success and lists the CA, and Chromium still answers
+`ERR_CERT_AUTHORITY_INVALID`; the same CA in a managed-policy file works. **So
+`tls-interception` has three trust paths to manage, not the one the spec
+mentions** (§4.1, §4.5), and the Chromium one is root-owned and system-wide
+rather than per-user — a different kind of act from writing a browser profile,
+which D-028's consent has to cover under that description.
 
 **HTTP/2 survives interception** — negotiated `h2` end to end against an
 h2-capable nginx origin, with the proxy seeing the plaintext `PRI * HTTP/2.0`
@@ -73,19 +83,21 @@ traffic arrives differs. §4.7 records that the transparent path is untested.
 |---|---|---|
 | system (`/usr/local/share/ca-certificates` + `update-ca-certificates`) | one file copy and one command | **works** — "1 added"; curl trusts it with no flags (§2.2) |
 | NSS, **per Firefox profile** (`<profile>/cert9.db`) | `certutil -A -d sql:… -t "C,,"` | **works** — Firefox completed TLS with the minted leaf (§2.4) |
-| Chromium family | `certutil` into `~/.pki/nssdb` — **not sufficient** | **fails** — the CA installs and lists, and Chromium still answers `ERR_CERT_AUTHORITY_INVALID`. Needs an **enterprise policy** instead (§2.5, §4.5) |
+| Chromium family | an **enterprise policy** — `CACertificates` in `/etc/chromium/policies/managed/` (root-owned, system-wide, per vendor) | **works** — Chromium completed TLS with the minted leaf and the proxy inspected the request **with the NSS entry deleted**. `certutil` into `~/.pki/nssdb` is **not sufficient** and never was: the CA installs and lists, and Chromium answers `ERR_CERT_AUTHORITY_INVALID` (§2.5, §4.5) |
 
 These are **separate stores with separate tooling**. A user who trusts the CA
 system-wide still has a browser that does not, and vice versa. Nothing in
 `03-agent/09-traffic-and-privacy/tls-interception` says *any* of them must be
 handled beyond the system store (§4.1).
 
-The third row is the one this spike got wrong on its first pass. `~/.pki/nssdb`
-is widely documented as "where Chrome on Linux keeps its certificates", and it
-*is* where `certutil` writes — but writing there did not make Chromium trust the
-CA, and only running Chromium showed that. **An install that reports success is
-not a trust store that works**; the only proof is a browser completing a
-handshake.
+The third row is the one this spike got wrong twice — first by assuming NSS
+covered both browsers, then by assuming the fix without measuring it.
+`~/.pki/nssdb` is widely documented as "where Chrome on Linux keeps its
+certificates", and it *is* where `certutil` writes — but writing there did not
+make Chromium trust the CA, and only running Chromium showed that. **An install
+that reports success is not a trust store that works**; the only proof is a
+browser completing a handshake. The same standard is why the policy row says
+"works" rather than "should work": it was measured, with a control.
 
 ### 2.2 Interception works, and the proxy really does see plaintext
 
@@ -136,7 +148,7 @@ localhost by default, and the test origin resolves to 127.0.0.1, so without it t
 browser never reaches the proxy at all and the result looks like a silent failure
 rather than a configuration miss.
 
-### 2.5 Chrome, and why it fails
+### 2.5 Chrome: why NSS fails, and what works instead
 
 Same guest, same proxy, same CA — installed into `/root/.pki/nssdb` with
 `certutil -t "C,,"`, listed and confirmed present (1 entry) — then
@@ -173,33 +185,66 @@ And both certificates are well formed for Chrome's own rules: the leaf is
 the CA is `basicConstraints=critical,CA:TRUE,pathlen:0` with
 `keyUsage=critical,keyCertSign,cRLSign`. Nothing about the certificates explains
 the refusal. **What explains it is that modern Chromium does not take a
-user-installed root from the NSS user database as authoritative**; the supported
+user-installed root from the NSS user database as authoritative.** The supported
 path for an administratively added root is the **enterprise policy**
-`CACertificates` (Chrome 131+), which `certutil` cannot write. That is a spec
-consequence, not a spike bug (§4.5).
+`CACertificates` (Chrome 131+), which `certutil` cannot write — and that is now
+measured, not inferred.
+
+#### The policy path, with a control
+
+The CA was written as base64 DER (1,128 characters) into a managed-policy file in
+all three candidate directories — `/etc/chromium/policies/managed/`,
+`/etc/chromium-browser/...` and `/etc/opt/chrome/...` — because which one a build
+reads is a **packaging** choice, not a Chrome one, and writing all three removes
+file placement as an explanation for a failure.
+
+| Arm | CA reachable via | Inspected | Handshake failures | Body matched |
+|---|---|---|---|---|
+| check 12 | NSS user db only | **0** | **2** | no |
+| 13b | policy **+** NSS | 1 | 0 | yes |
+| **13c** | **policy only** (NSS entry deleted, `0` left in the db) | **1** | **0** | **yes** |
+| **13d control** | **neither** | **0** | **2** | no |
+
+**13c against 13d is the whole result.** The only difference between them is
+whether the policy file exists; removing it takes the trust away. That makes the
+pass attributable to `CACertificates` and to nothing else — in particular not to
+the system trust store, which this guest also installed the CA into and which
+check 12 had already shown Chromium ignores.
+
+Reproduced across two runs (2026-10-05), identically.
 
 ### 2.6 Cost, and the fix for most of it
 
-| | this run (in `logs/`) | first run (2026-10-03) |
-|---|---|---|
-| mean per request through the proxy | **111 ms** | 83 ms |
-| mean per request direct | **10 ms** | 7 ms |
-| leaf minting, 6 distinct hostnames (RSA-2048, in-proxy) | median **262.6 ms**, max **478 ms** | median 265 ms, max 471 ms |
-| leaf generation benchmark, mean of 5 | RSA-2048 **366 ms** · **EC P-256 36 ms** | RSA 237 ms · EC 28 ms |
+**The same script on the same image, four runs.** The rightmost is the one in
+`logs/`.
 
-**Both columns are the same script on the same image, and only the right-hand
-one was in this write-up until the Chrome arm overwrote the log it came from.**
-Minting is stable (263 against 265 ms median); the per-request and keygen means
-move 34–55% between runs on a shared-CPU guest. So the figures to carry forward
-are the **ratios**, which hold: interception costs about **an order of magnitude
-per request** in a Python proxy, and **EC is 8.5–10× cheaper to mint than
-RSA-2048**. Quoting 83 ms or 237 ms as precise would be quoting noise — the same
-defect S1, S2, S6, S9 and S10 each found in a budget that names a number without
-naming its method.
+| | run 1 (10-03) | run 2 (10-04) | run 3 (10-05) | run 4 (10-05, in `logs/`) |
+|---|---|---|---|---|
+| mean per request through the proxy | 83 ms | 111 ms | 83 ms | **84 ms** |
+| mean per request direct | 7 ms | 10 ms | 8 ms | **9 ms** |
+| leaf minting, 6 hostnames, median | 265 ms | 263 ms | — | **331 ms** |
+| leaf generation, RSA-2048 | 237 ms | 366 ms | 139 ms | **140 ms** |
+| leaf generation, EC P-256 | 28 ms | 36 ms | 28 ms | **34 ms** |
+| **EC advantage** | 8.5× | 10× | 5× | **4×** |
+
+**Read the shape, not the figures.** Per-request cost is the steadiest thing
+here — 83, 111, 83, 84 ms against 7–10 ms direct, so interception costs roughly
+**an order of magnitude per request** in a Python proxy, and the structural part
+of that is one extra TLS handshake. **RSA keygen is the noisiest**, swinging
+139–366 ms across four runs of identical code, which drags the EC advantage over
+a **4–10×** range. So even the ratio has to be quoted as a range: EC is
+*several times* cheaper, reliably, and the exact multiple is not a property of
+the algorithms but of what else the host was doing.
+
+That is worth stating plainly because this write-up quoted "237 ms" and "8.5×"
+as though they were precise, from a run whose log a later arm had overwritten.
+**A single measurement of a keygen on a contended VM is not a number, and it
+reads exactly like one** — the same defect S1, S2, S6, S9 and S10 each found in
+a spec budget, found here in our own evidence.
 
 Minting is a **first-connection** penalty per host, paid once and cached. At
-263 ms it is visible as a stall on the first visit to every new site; at 36 ms it
-is not. The proxy used RSA because that is the default nobody thinks about.
+~300 ms it is visible as a stall on the first visit to every new site; at ~30 ms
+it is not. The proxy used RSA because that is the default nobody thinks about.
 
 The steady-state figure should not be read as the Agent's: this proxy is
 Python and relays with `select` in userspace. What **is** structural is two TLS
@@ -251,6 +296,25 @@ cheat its way to being faster.
    "the request never reached the proxy" are indistinguishable from the outside.
    Both Chrome arms exist for that reason, and the control is what turns "Chrome
    doesn't work" into "Chromium does not honour an NSS-installed root".
+9. **I built an indirect precondition where a direct control was available, and
+   it nearly cost me the result.** Before trusting the policy arms I wanted proof
+   the policy file had been *read* at all — otherwise "the policy does not work"
+   and "the file was in the wrong directory" look identical. So I put a
+   `URLBlocklist` entry in the same file and checked whether Chromium blocked a
+   host. **It did not fire** — while `CACertificates` from that same file
+   demonstrably worked. Because I had made the probe a *gate*, the script
+   reported "the remedy stays unmeasured" on top of a clean, controlled positive
+   result, and I nearly wrote that up as the finding.
+
+   The precondition I actually needed was already in the experiment: **13d. If
+   removing the policy removes the trust, the policy was both read and
+   load-bearing** — which is precisely what the probe was trying to approximate,
+   measured directly instead of inferred. The probe is now reported, not
+   believed. Its signal also differed between the two runs (one showed handshake
+   attempts to the blocked host, the other none), which says the *detection* was
+   unreliable — a block page's text is not reliably in `--dump-dom` — rather than
+   the policy being unreliable. **When a direct control is available, do not build
+   an indirect proxy for it and then outrank the control with it.**
 
 ## 4. Scope consequence
 
@@ -297,20 +361,23 @@ carries a large and growing share of browser traffic.
 
 ### 4.4 Use EC leaves, and say so
 
-RSA-2048 minting is **366 ms against EC P-256's 36 ms** for the same security
-level, and 237 against 28 ms in the earlier run — **an 8.5–10× reduction either
-way** (§2.6). First-visit latency is the most visible cost of interception to a
-user, so that reduction for a one-line change of key type belongs in the spec
-rather than being rediscovered. Also worth specifying: a pre-generated key pool,
-so even the 36 ms is off the connection path.
+RSA-2048 minting costs **several times** what EC P-256 does for the same security
+level — **4–10× across four runs** (§2.6), the spread being host noise rather
+than anything about the algorithms. First-visit latency is the most visible cost
+of interception to a user, so that reduction for a one-line change of key type
+belongs in the spec rather than being rediscovered. Specify the key type, and
+specify a **pre-generated key pool** so even the ~30 ms is off the connection
+path. Do **not** specify a target in milliseconds: §2.6 shows that number is not
+reproducible on a loaded machine.
 
 ### 4.5 Chromium needs an enterprise-policy trust path, and someone must own it
 
-Measured (§2.5): with the CA installed and listed in `~/.pki/nssdb` at `C,,`,
-Chromium 154 answers `ERR_CERT_AUTHORITY_INVALID`, while the same request
-succeeds through the same proxy when certificate validation is switched off. The
-spec must therefore name the Chromium path explicitly, and each part of it is a
-decision rather than an implementation detail:
+Measured (§2.5), in both directions: with the CA installed and listed in
+`~/.pki/nssdb` at `C,,`, Chromium 154 answers `ERR_CERT_AUTHORITY_INVALID`; with
+the same CA in a `CACertificates` managed policy **and the NSS entry deleted**, it
+completes the handshake and the proxy inspects the request; with the policy
+removed again, it refuses. So the spec must name the Chromium path explicitly,
+and each part of it is a decision rather than an implementation detail:
 
 - **Where the policy goes.** `CACertificates` in a managed-policy JSON file under
   `/etc/opt/chrome/policies/managed/` (and the Chromium and Edge equivalents) —
@@ -329,10 +396,11 @@ decision rather than an implementation detail:
   off is worse than one left in a user profile: it is system-wide and survives
   profile resets. §4.6's off switch now has a third store to clean.
 
-**Untested here:** no enterprise policy was written, so "the policy path makes
-Chromium trust it" is a documented expectation, **not a measured result** — it is
-the obvious next arm of this spike and the one that would close the browser
-clause.
+**Measured, as of 2026-10-05** (§2.5): a `CACertificates` policy makes Chromium
+trust the CA with the NSS entry deleted, and removing the policy takes the trust
+away. The mechanism is settled; what remains unmeasured is the *management* of
+it — Edge, Brave and the other forks were not tested, and no policy was ever
+*removed and verified gone* (§4.6).
 
 ### 4.6 Untested and worth its own work: turning it off
 
@@ -344,10 +412,15 @@ and is completely unmeasured.
 
 ### 4.7 Honest limits of this spike
 
-- **Chromium fails and the fix is unverified.** The failure is measured and
-  isolated (§2.5); the enterprise-policy remedy (§4.5) is **not** — no policy
-  file was written and no Chromium run has ever trusted our CA. Edge, Brave and
-  the other Chromium forks are untested entirely.
+- **One Chromium, one policy directory that mattered.** The policy path is
+  measured on Chromium 154 from the Debian archive. **Edge, Brave, Vivaldi and
+  Opera are untested**, and because the file was written to all three candidate
+  directories at once, *which* directory this build actually read was never
+  isolated — the spec needs that per vendor (§4.5).
+- **Removing the policy was never verified as a removal.** 13d deletes the file
+  to serve as a control, which shows trust disappears for a *fresh* profile. It
+  does not show that an already-running browser drops the CA, or that nothing is
+  cached — and §4.6's off switch is exactly where that matters.
 - **Explicit CONNECT proxying, not transparent interception.** The real design
   would likely redirect with nftables (which S4 showed works). The TLS mechanics
   are the same; SNI-based destination discovery and the redirect path are not
@@ -375,28 +448,41 @@ and is completely unmeasured.
 - `tls-interception` is **not in v1** (D-028 makes it opt-in and the row's own
   fallback is to defer it), so none of this is urgent.
 
-## 5. What it would take to turn this into a pass
+## 5. Where this leaves D-028
 
-**One arm, and it is small:** write a Chromium managed-policy file with
-`CACertificates`, install the CA through it instead of `certutil`, and re-run
-check 12. If Chromium then completes the handshake and the proxy inspects the
-request, the browser clause is met and S7 is a pass. If it does not, **D-028 has
-a real problem** — it would mean Symbiot cannot inspect the traffic of the
-browser family most users run, and the decision has to say so plainly rather than
-implying the Console sees everything. Either outcome is worth more than any other
-work left in this spike, which is why it is the recommendation.
+**Per-app TLS inspection is workable, and nothing here threatens D-028.** TLS is
+terminated and re-originated, the proxy reads plaintext, HTTP/2 survives, both
+browsers the row names work through it, and pinned clients fail cleanly with a
+named error — the behaviour that matters most for trust.
 
-Nothing else here is a feasibility risk. **The mechanism works**: TLS is
-terminated and re-originated, the proxy reads plaintext, HTTP/2 survives, a real
-browser (Firefox) works through it, and pinned clients fail cleanly with a named
-error — the behaviour that matters most for trust. What is left is specification
-work: name all three trust stores and the removal path (§4.1, §4.5), specify the
-ALPN rule (§4.2), take a position on QUIC (§4.3), and switch to EC leaves (§4.4).
+What the spike changed is **how much the feature has to own**. It is not one CA
+install, it is **three**, with three different mechanisms, two different scopes
+(per-user profile, system-wide policy) and no shared removal path:
 
-**The honest summary of the cost side** is that interception multiplies
-per-request latency by roughly an order of magnitude in a Python proxy — of which
-the structural part is one extra TLS handshake, not the Python — and adds a
-first-connection stall that EC removes almost entirely.
+| Client | Store | Scope | Installed by |
+|---|---|---|---|
+| curl and anything using OpenSSL | system | system-wide | `update-ca-certificates` |
+| Firefox | NSS, **per profile** | one user, one profile | `certutil -d sql:…` |
+| Chromium family | **enterprise policy** | system-wide, **root**, per vendor | a managed-policy JSON file |
+
+All of the remaining work is specification, not feasibility: name the three
+stores and the removal path (§4.1, §4.5), specify the ALPN rule (§4.2), take a
+position on QUIC (§4.3), and specify EC leaves and a key pool (§4.4).
+
+**Two things deserve to outrank the rest**, because they are where this design
+can mislead a user rather than merely cost them latency:
+
+1. **QUIC/HTTP/3 is invisible to this design** (§4.3) and a growing share of
+   browser traffic. The Console must say what it cannot see.
+2. **The off switch is wholly unmeasured** (§4.6) and now has three stores to
+   clean, one of them a root-owned file that survives profile resets. A CA left
+   behind is a lasting weakening of the user's security, which is a worse failure
+   than not shipping the feature.
+
+**On cost:** interception multiplies per-request latency by roughly an order of
+magnitude in a Python proxy — the structural part being one extra TLS handshake,
+not the Python — plus a first-connection stall that EC largely removes. The
+absolute figures in §2.6 should not be carried into a spec; the ratios should.
 
 ## How to reproduce
 
@@ -410,10 +496,16 @@ installs `libnss3-tools`, `nginx-light`, `firefox-esr` and `chromium` itself.
 **No root on the host** — the guest does the CA installation, which is the part
 you would not want run on a real machine.
 
-The two browser installs dominate the runtime (chromium alone is about 135 s of
-`apt-get`), so the harness deadline is **1500 s**, raised from 900 s when the
-Chrome arm was added. A run that reports 11 checks and no check 12 has hit the
-deadline, not found a different answer.
+The two browser installs dominate the runtime, so the harness takes
+**`S7_DEADLINE`** (seconds, default 1800; it was 900 before the browser arms).
+The guest needs roughly **600 s of its own time**, but wall time is not guest
+time: with another VM resident on the host this guest got about a quarter of real
+time and 1800 s expired while it was still installing Firefox, at 253 s of guest
+clock having used one minute of CPU. **A run that stops mid-install has hit the
+deadline on a contended host, not found a different answer** — raise
+`S7_DEADLINE` rather than editing the script. Note that a timed-out run
+overwrites `logs/` before it fails, so save the previous log first if it still
+matters.
 
 Each run prints `S7_CHECK` lines against each clause of the pass mark, an
 `S7_SUMMARY` JSON line, and the proxy's own stats (mint times, ALPN view, and the

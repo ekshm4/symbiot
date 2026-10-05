@@ -7,7 +7,7 @@ Throwaway feasibility code. See `RESULT.md` for the answer.
   (verifying the origin properly), and relays while capturing the plaintext.
   **Negotiates ALPN upstream first** and offers the client only what upstream
   accepted — doing it the other way round silently breaks every HTTP/2 client,
-  which is `RESULT.md` §3.1.
+  which is `RESULT.md` §3 item 1.
 - `guest/s7.sh` — runs as root **inside a throwaway guest**: generates the CA,
   installs it into the system trust store and an NSS database, stands up an
   h2-capable nginx origin with its own CA, then drives curl (plain, `--http2`,

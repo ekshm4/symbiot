@@ -1,0 +1,38 @@
+# quiet_day — 2 h of normal activity: git, package managers, Chrome,
+# NetworkManager (00-foundation/mocks/fixtures.md §1).
+#
+# Used for: baseline, empty and low states. Nothing here should ever raise an
+# alert; a scenario that produces findings is not a quiet day.
+name: quiet_day
+title: A quiet two hours on a developer laptop
+description: >
+  Baseline traffic with no findings. Process starts and exits for git, apt-get,
+  dpkg, Chrome, NetworkManager, gnome-shell and ssh; outbound connections to
+  GitHub, the Debian mirror, Google and a CDN, each preceded by its DNS
+  question; a handful of package installs. One agent/start at t=0.
+
+agent:
+  id: 7c0e9f1c-0000-4000-8000-00000000c0de
+  hostname: ek-laptop
+  version: 0.1.0
+
+streams:
+  - path: events.jsonl
+    format: jsonl
+    # Each line carries a relative offset _t_ms, stripped before delivery
+    # (fixtures.md §3).
+    offset_field: _t_ms
+
+alerts: []    # a quiet day raises none
+plans: []     # and proposes none
+
+timeline:
+  duration_ms: 7164000        # 119.4 min
+  events: 255
+  first_offset_ms: 0
+  categories:                 # counts, for tests that assert the shape
+    agent: 1
+    process: 147
+    network: 48
+    dns: 38
+    package: 21

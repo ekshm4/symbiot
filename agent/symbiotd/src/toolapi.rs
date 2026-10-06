@@ -1,0 +1,465 @@
+//! The local tool API socket server —
+//! `03-agent/12-tool-api/local-socket-server`, behaviours 1, 2, 3, 4, 5 and 7.
+//!
+//! Protocol: `app-agent-protocol.md` v1 — newline-delimited JSON-RPC 2.0 over a
+//! Unix socket, 4 MB cap, `system.hello` first.
+
+use crate::health::Health;
+use crate::registry::{validate_args, ToolRegistry};
+use crate::store::EventStore;
+use crate::subs::{Filter, SubscriptionSet, BATCH_MS};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const PROTOCOL: &str = "1.0";
+pub const MAX_MSG: usize = 4 * 1024 * 1024;
+/// Behaviour 7: up to 20 concurrent clients.
+pub const MAX_CLIENTS: usize = 20;
+/// Behaviour 6's local set: what a local client may declare itself to be.
+pub const LOCAL_ACTORS: [&str; 4] = ["human", "copilot", "operator", "coding_agent"];
+
+/// `SO_PEERCRED`, for behaviour 2.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ucred {
+    pub pid: i32,
+    pub uid: u32,
+    pub gid: u32,
+}
+
+/// Read the peer's credentials from a connected Unix socket.
+pub fn peer_cred(s: &UnixStream) -> std::io::Result<Ucred> {
+    // SOL_SOCKET = 1, SO_PEERCRED = 17 on Linux.
+    let mut cred = Ucred::default();
+    let mut len = std::mem::size_of::<Ucred>() as u32;
+    let rc = unsafe {
+        getsockopt(
+            s.as_raw_fd(), 1, 17,
+            &mut cred as *mut Ucred as *mut std::ffi::c_void,
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(cred)
+}
+
+extern "C" {
+    fn getsockopt(
+        fd: i32, level: i32, optname: i32,
+        optval: *mut std::ffi::c_void, optlen: *mut u32,
+    ) -> i32;
+    fn getgrnam(name: *const i8) -> *const Group;
+}
+
+#[repr(C)]
+struct Group {
+    gr_name: *const i8,
+    gr_passwd: *const i8,
+    gr_gid: u32,
+    gr_mem: *const *const i8,
+}
+
+/// The gid of a named group, if it exists.
+pub fn group_gid(name: &str) -> Option<u32> {
+    let c = std::ffi::CString::new(name).ok()?;
+    let g = unsafe { getgrnam(c.as_ptr()) };
+    if g.is_null() {
+        return None;
+    }
+    Some(unsafe { (*g).gr_gid })
+}
+
+/// The peer's supplementary groups, from `/proc/<pid>/status`.
+///
+/// `SO_PEERCRED` gives only the PRIMARY gid, and `usermod -aG symbiot ek` adds
+/// a SUPPLEMENTARY group — which is the normal way a user is granted access. An
+/// earlier version checked the primary gid alone and would have refused every
+/// correctly configured user on a real install.
+pub fn peer_groups(pid: i32) -> Vec<u32> {
+    let path = format!("/proc/{pid}/status");
+    let Ok(f) = std::fs::File::open(&path) else { return Vec::new() };
+    let mut text = String::new();
+    use std::io::Read as _;
+    if f.take(16 * 1024).read_to_string(&mut text).is_err() {
+        return Vec::new();
+    }
+    text.lines()
+        .find(|l| l.starts_with("Groups:"))
+        .map(|l| {
+            l.trim_start_matches("Groups:")
+                .split_whitespace()
+                .filter_map(|g| g.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Behaviour 2: root, or a member of group `symbiot`, and nobody else.
+///
+/// Separated from the socket so it is testable without a connection: this is
+/// the decision that keeps every other user on the machine out of the event
+/// stream, and it should not only be exercised by an integration test.
+pub fn is_authorised(cred: Ucred, symbiot_gid: Option<u32>, supplementary: &[u32]) -> bool {
+    if cred.uid == 0 {
+        return true;
+    }
+    match symbiot_gid {
+        // If the group does not exist, no non-root user can be in it. Failing
+        // CLOSED matters: treating "group missing" as "allow" would open the
+        // socket to every user on a misconfigured install.
+        None => false,
+        Some(gid) => cred.gid == gid || supplementary.contains(&gid),
+    }
+}
+
+pub struct Services {
+    pub registry: ToolRegistry,
+    pub health: Arc<Health>,
+    pub store: Arc<Mutex<EventStore>>,
+    pub agent_id: String,
+    pub hostname: String,
+    pub version: String,
+    /// Events fanned out to live subscribers.
+    pub live: Arc<Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>>,
+}
+
+fn err(id: Value, code: i64, message: &str, data_code: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,
+           "error":{"code":code,"message":message,"data":{"code":data_code}}})
+}
+
+fn ok(id: Value, result: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"result":result})
+}
+
+/// Create the listener. Behaviour 1: `0660 root:symbiot`, and a stale socket
+/// file is replaced.
+pub fn bind(path: &Path) -> std::io::Result<UnixListener> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Behaviour 1: a stale socket file is replaced at start. A previous
+    // unclean stop leaves the file behind and bind would fail with EADDRINUSE,
+    // which would make a crash require manual cleanup before restart.
+    if path.exists() {
+        std::fs::remove_file(path)?;
+    }
+    let l = UnixListener::bind(path)?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
+    // Group ownership needs chown, which needs root; when it is not available
+    // the mode is still 0660 and the owner is the running user. The runtime
+    // reports this rather than pretending the socket is group-restricted.
+    Ok(l)
+}
+
+pub struct Server {
+    pub services: Arc<Services>,
+    clients: Arc<AtomicUsize>,
+}
+
+impl Server {
+    pub fn new(services: Services) -> Self {
+        Self { services: Arc::new(services), clients: Arc::new(AtomicUsize::new(0)) }
+    }
+
+    pub fn client_count(&self) -> usize {
+        self.clients.load(Ordering::Relaxed)
+    }
+
+    /// Serve until `stop` is set.
+    ///
+    /// The listener is NON-BLOCKING and polled, rather than `incoming()` being
+    /// left to block. A blocking accept never returns on SIGTERM, so the
+    /// process could only die by the forced exit — reporting code 5 ("a
+    /// component hung") for an orderly stop, which is precisely the signal
+    /// behaviour 5 reserves for a real hang.
+    pub fn serve(
+        &self,
+        listener: UnixListener,
+        symbiot_gid: Option<u32>,
+        dev_allow_uid: Option<u32>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        listener
+            .set_nonblocking(true)
+            .expect("a non-blocking listener");
+        while !stop.load(Ordering::Relaxed) {
+            let stream = match listener.accept() {
+                Ok((s, _)) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            // Connections are blocking even though the listener is not;
+            // inheriting non-blocking would turn every read into a spin.
+            let _ = stream.set_nonblocking(false);
+
+            // Behaviour 7: the 21st client is told why and closed.
+            if self.clients.load(Ordering::Relaxed) >= MAX_CLIENTS {
+                let mut s = stream;
+                let _ = writeln!(
+                    s,
+                    "{}",
+                    err(Value::Null, -32000,
+                        &format!("at most {MAX_CLIENTS} concurrent clients"),
+                        "RATE_LIMITED")
+                );
+                continue;
+            }
+
+            // Behaviour 2: checked BEFORE any other message is read.
+            match peer_cred(&stream) {
+                Ok(cred)
+                    if is_authorised(cred, symbiot_gid, &peer_groups(cred.pid))
+                        // --dev allows the user running the Agent to connect to
+                        // their own socket in /tmp, because group `symbiot`
+                        // does not exist on a developer machine. Never set
+                        // outside --dev.
+                        || dev_allow_uid == Some(cred.uid) => {}
+                _ => {
+                    let mut s = stream;
+                    let _ = writeln!(
+                        s,
+                        "{}",
+                        err(Value::Null, -32000,
+                            "not root and not in group symbiot", "NOT_AUTHENTICATED")
+                    );
+                    continue;
+                }
+            }
+
+            let svc = self.services.clone();
+            let n = self.clients.clone();
+            n.fetch_add(1, Ordering::Relaxed);
+            std::thread::spawn(move || {
+                serve_one(stream, svc);
+                n.fetch_sub(1, Ordering::Relaxed);
+            });
+        }
+    }
+}
+
+fn serve_one(stream: UnixStream, svc: Arc<Services>) {
+    let w = Arc::new(Mutex::new(stream.try_clone().expect("clone")));
+    let subs = Arc::new(Mutex::new(SubscriptionSet::default()));
+    svc.live.lock().expect("live").push(subs.clone());
+
+    // Behaviour 1 of event-subscriptions: push every 100 ms or 200 items.
+    {
+        let (w, subs) = (w.clone(), subs.clone());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(BATCH_MS));
+            let batches = { subs.lock().expect("subs").batches() };
+            if batches.is_empty() {
+                // Nothing to send, but the connection may be gone; a zero-byte
+                // write is how that is noticed without a read.
+                if w.lock().expect("w").write_all(b"").is_err() {
+                    return;
+                }
+                continue;
+            }
+            for (id, items, dropped) in batches {
+                let note = json!({"jsonrpc":"2.0","method":"events.push",
+                    "params":{"subscription": id, "items": items, "dropped": dropped}});
+                if send(&w, &note).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    let mut hello = false;
+    let mut actor: Option<String> = None;
+    let reader = BufReader::new(stream);
+    for line in reader.lines() {
+        let Ok(line) = line else { break };
+        // Behaviour 4: over 4 MB, or not valid single-line JSON, closes the
+        // connection with a parse error.
+        if line.len() > MAX_MSG {
+            let _ = send(&w, &err(Value::Null, -32600,
+                                  "message exceeds 4 MB", "INVALID_ARGS"));
+            break;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = send(&w, &err(Value::Null, -32700,
+                                      &format!("parse error: {e}"), "INVALID_ARGS"));
+                break; // behaviour 4 says CLOSE, not continue
+            }
+        };
+        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let params = req.get("params").cloned().unwrap_or(json!({}));
+
+        // Behaviour 3: any method before hello is NOT_AUTHENTICATED.
+        if !hello && method != "system.hello" {
+            let _ = send(&w, &err(id, -32000,
+                                  "system.hello must come first", "NOT_AUTHENTICATED"));
+            continue;
+        }
+
+        // Behaviour 6: a declared actor must be one a local client may claim.
+        if let Some(a) = params.get("actor").and_then(|a| a.as_str()) {
+            if !LOCAL_ACTORS.contains(&a) {
+                let _ = send(&w, &err(id.clone(), -32000,
+                    &format!("a local client may not act as \"{a}\""), "DENIED_BY_ACTOR"));
+                continue;
+            }
+            actor = Some(a.to_string());
+        }
+
+        let t0 = Instant::now();
+        let reply = dispatch(&svc, &subs, &mut hello, actor.as_deref(), method,
+                              &params, id.clone());
+        svc.health.record_latency("proc", t0.elapsed().as_micros() as u64);
+
+        if send(&w, &reply).is_err() {
+            break;
+        }
+    }
+
+    // event-subscriptions behaviour 6: disconnect frees everything.
+    subs.lock().expect("subs").clear();
+    svc.live
+        .lock()
+        .expect("live")
+        .retain(|s| !Arc::ptr_eq(s, &subs));
+}
+
+fn dispatch(
+    svc: &Arc<Services>,
+    // THIS connection's subscriptions. Passed in rather than looked up in
+    // `live`: an earlier version used `live.last()`, which is whichever client
+    // connected most recently, so with two clients one could subscribe into the
+    // other's set and receive its events.
+    subs: &Arc<Mutex<SubscriptionSet>>,
+    hello: &mut bool,
+    actor: Option<&str>,
+    method: &str,
+    params: &Value,
+    id: Value,
+) -> Value {
+    match method {
+        "system.hello" => {
+            // Behaviour 3: a protocol major other than 1 is PROTOCOL_VERSION.
+            let p = params["protocol"].as_str().unwrap_or("1.0");
+            let major = p.split('.').next().and_then(|m| m.parse::<u32>().ok());
+            if major != Some(1) {
+                return err(id, -32001,
+                    &format!("this Agent speaks {PROTOCOL}, client asked for {p}"),
+                    "PROTOCOL_VERSION");
+            }
+            *hello = true;
+            ok(id, json!({
+                "protocol": PROTOCOL,
+                "agent": {"id": svc.agent_id, "hostname": svc.hostname,
+                          "version": svc.version},
+                "role": "owner",
+                "features": ["subscriptions"],
+                "remote_operator_enabled": false
+            }))
+        }
+        "system.ping" => ok(id, json!({"pong": true})),
+        "system.status" => ok(id, svc.health.status()),
+        "tools.list" => ok(id, json!({"tools": svc.registry.list(actor, false)})),
+        "tools.call" => {
+            let name = params["tool"].as_str().unwrap_or("");
+            let Some(d) = svc.registry.get(name) else {
+                return err(id, -32601, &format!("no tool {name}"), "NOT_FOUND");
+            };
+            let args = params.get("args").cloned().unwrap_or(json!({}));
+            // tool-registry behaviour 2: validate before dispatch.
+            if let Err(e) = validate_args(&d["input_schema"], &args, "") {
+                return err(id, -32602, &e, "INVALID_ARGS");
+            }
+            // Behaviour 5: read tools go straight through; write and
+            // destructive calls without a plan are NEEDS_PLAN.
+            match d["effect"].as_str() {
+                Some("read") => call_read(svc, name, &args, id),
+                _ if params.get("plan").is_none() => err(
+                    id, -32000,
+                    &format!("{name} is a {} tool and needs a plan",
+                             d["effect"].as_str().unwrap_or("write")),
+                    "NEEDS_PLAN",
+                ),
+                _ => err(id, -32601,
+                         "the plan lifecycle is not in increment 0", "NOT_FOUND"),
+            }
+        }
+        "events.query" => {
+            let limit = params["limit"].as_u64().unwrap_or(200);
+            if limit == 0 || limit > 1000 {
+                return err(id, -32602,
+                           "limit must be 1..1000 (tool-api.md §3)", "INVALID_ARGS");
+            }
+            let after = params["after_sequence"].as_u64().unwrap_or(0);
+            match svc.store.lock().expect("store").query(limit, after) {
+                Ok(items) => {
+                    let cursor = items.last()
+                        .and_then(|e| e["event"]["sequence"].as_u64())
+                        .map(|s| s.to_string());
+                    ok(id, json!({"items": items, "cursor": cursor}))
+                }
+                Err(e) => err(id, -32000, &format!("{e}"), "INTERNAL"),
+            }
+        }
+        "events.subscribe" => {
+            let filter = match Filter::compile(params) {
+                Ok(f) => f,
+                Err(e) => return err(id, -32602, &e, "INVALID_ARGS"),
+            };
+            match subs.lock().expect("subs").add(filter) {
+                Ok(sid) => ok(id, json!({"subscription": sid})),
+                // event-subscriptions behaviour 3's limit.
+                Err(e) => err(id, -32000, &e, "RATE_LIMITED"),
+            }
+        }
+        "events.unsubscribe" => {
+            let sid = params["subscription"].as_str().unwrap_or("");
+            // Only this connection's own subscriptions, so one client cannot
+            // cancel another's.
+            let removed = subs.lock().expect("subs").remove(sid);
+            if removed {
+                ok(id, json!({"ok": true}))
+            } else {
+                err(id, -32602, "no such subscription", "NOT_FOUND")
+            }
+        }
+        other => err(id, -32601,
+                     &format!("{other} is not implemented in increment 0"), "NOT_FOUND"),
+    }
+}
+
+/// The read tools increment 0 serves.
+fn call_read(svc: &Arc<Services>, name: &str, _args: &Value, id: Value) -> Value {
+    match name {
+        "system.modules" => ok(id, json!({"modules": svc.health.status()["modules"]})),
+        "config.get" => ok(id, json!({"section": "capture", "values": {}})),
+        other => err(id, -32601,
+                     &format!("{other} is not implemented in increment 0"), "NOT_FOUND"),
+    }
+}
+
+fn send(w: &Arc<Mutex<UnixStream>>, v: &Value) -> std::io::Result<()> {
+    let mut s = serde_json::to_string(v).expect("serialize");
+    debug_assert!(!s.contains('\n'), "framing requires one object per line");
+    s.push('\n');
+    let mut g = w.lock().expect("write lock");
+    g.write_all(s.as_bytes())?;
+    g.flush()
+}

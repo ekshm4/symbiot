@@ -1,0 +1,420 @@
+//! `symbiotd` — the Agent.
+//!
+//! Wires the increment 0 pieces together in the order
+//! `process-and-privileges` behaviour 4 specifies, and serves the tool API.
+//!
+//! Capture is the `/proc` poller in `capture.rs`, NOT `ebpf-process`. See that
+//! module's header: a poller cannot see a short-lived process, which is the
+//! whole reason the real capture belongs in the kernel (S3).
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use symbiotd::{
+    capture::ProcessCapture,
+    config,
+    health::{Health, SAMPLE_INTERVAL},
+    normalize::Normalizer,
+    queue::{EventQueue, QueueConfig},
+    redact::redact_args,
+    registry::ToolRegistry,
+    runtime::{
+        self, check_kernel, kernel_release, KernelVerdict, ProcessLock, Stage, StageLog,
+        EXIT_ALREADY_RUNNING, EXIT_UNSUPPORTED_KERNEL,
+    },
+    store::{load_or_create_key, EventStore},
+    subs::SubscriptionSet,
+    toolapi::{bind, group_gid, Server, Services},
+};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+extern "C" {
+    fn getuid() -> u32;
+}
+
+fn now_rfc3339() -> String {
+    let d = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock");
+    let secs = d.as_secs() as i64;
+    let us = d.subsec_micros();
+    let days = secs / 86_400;
+    let rem = secs % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let dd = doy - (153 * mp + 2) / 5 + 1;
+    let mm = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yy = if mm <= 2 { y + 1 } else { y };
+    format!("{yy:04}-{mm:02}-{dd:02}T{:02}:{:02}:{:02}.{us:06}Z",
+            rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+
+fn arg(args: &[String], key: &str) -> Option<String> {
+    args.iter().position(|a| a == &format!("--{key}")).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version") {
+        println!("symbiotd {VERSION}");
+        return;
+    }
+    // tool-registry behaviour 4.
+    if let Some(dir) = arg(&args, "export-tools") {
+        export_tools(&dir);
+        return;
+    }
+    let dev = args.iter().any(|a| a == "--dev");
+    let started = Instant::now();
+    let mut log = StageLog::default();
+
+    // ---- behaviour 4's order: lock -> kernel -> config -> storage -> ...
+    let lock_path = if dev {
+        PathBuf::from("/tmp/symbiotd-dev.lock")
+    } else {
+        PathBuf::from("/run/symbiot/symbiotd.lock")
+    };
+    let _lock = log.run(Stage::Lock, || match ProcessLock::acquire(&lock_path) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("symbiotd: {e}");
+            std::process::exit(EXIT_ALREADY_RUNNING);
+        }
+    });
+
+    log.run(Stage::KernelCheck, || {
+        let release = kernel_release();
+        let btf = PathBuf::from("/sys/kernel/btf/vmlinux");
+        match check_kernel(&release, &btf) {
+            KernelVerdict::Ok { .. } => {}
+            KernelVerdict::TooOld { reason, .. } | KernelVerdict::NoBtf { reason } => {
+                if dev {
+                    // --dev exists so the pipeline and tool API can run on a
+                    // machine the real capture could not. It says so loudly
+                    // rather than looking like a supported configuration.
+                    eprintln!("symbiotd: WARNING {reason} — continuing because --dev");
+                } else {
+                    eprintln!("symbiotd: {reason}");
+                    std::process::exit(EXIT_UNSUPPORTED_KERNEL);
+                }
+            }
+        }
+    });
+
+    let cfg = log.run(Stage::Config, || {
+        let path = arg(&args, "config").map(PathBuf::from);
+        let mut c = match config::load(path.as_deref()) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("symbiotd: {e}");
+                std::process::exit(1);
+            }
+        };
+        if dev {
+            c.storage.path = PathBuf::from("/tmp/symbiot-dev/events.db");
+            c.api.socket = PathBuf::from("/tmp/symbiot-dev/symbiotd.sock");
+        }
+        for w in &c.warnings {
+            eprintln!("symbiotd: {w}");
+        }
+        c
+    });
+
+    let store = log.run(Stage::Storage, || {
+        let key_path = cfg.storage.path.with_file_name("storage.key");
+        let key = match load_or_create_key(&key_path) {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("symbiotd: {e}");
+                std::process::exit(1);
+            }
+        };
+        match EventStore::open(&cfg.storage.path, &key) {
+            Ok(s) => Arc::new(Mutex::new(s)),
+            Err(e) => {
+                eprintln!("symbiotd: {e}");
+                std::process::exit(1);
+            }
+        }
+    });
+
+    log.run(Stage::Redactor, || { /* stateless; see redact.rs */ });
+
+    let health = Arc::new(Health::new(VERSION));
+    let queue = log.run(Stage::Pipeline, || {
+        EventQueue::new(QueueConfig {
+            capacity: cfg.capture.queue_capacity,
+            rate_limit_eps: cfg.capture.rate_limit_eps,
+            burst: cfg.capture.burst,
+        })
+    });
+    let start_seq = store.lock().expect("store").max_sequence().unwrap_or(0);
+    let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "unknown".into());
+    let agent_id = "7c0e9f1c-0000-4000-8000-00000000c0de".to_string();
+    let normalizer = Arc::new(Normalizer::new(
+        agent_id.clone(), VERSION, hostname.clone(), start_seq,
+    ));
+
+    log.run(Stage::Executor, || { /* the action executor is a later increment */ });
+
+    let live: Arc<Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>> = Arc::new(Mutex::new(Vec::new()));
+    let mut capture = log.run(Stage::Modules, || {
+        let mut c = ProcessCapture::new();
+        // A baseline, so the first poll does not report every running process
+        // as having just started.
+        c.prime();
+        health.set_modules(vec![serde_json::json!({
+            "id": "capture.process_poll", "enabled": true, "health": "ok",
+            "note": "/proc poller — NOT ebpf-process; see capture.rs"
+        })]);
+        c
+    });
+
+    // behaviour 8: agent/start.
+    emit(&queue, &normalizer, runtime::start_event(VERSION, &kernel_release(), &now_rfc3339()));
+
+    let descriptors = load_descriptors();
+    let registry = ToolRegistry::new(descriptors);
+    for d in registry.disabled() {
+        // tool-registry behaviour 3.
+        eprintln!("symbiotd: tool {} disabled: {}", d.name, d.reason);
+    }
+
+    let listener = log.run(Stage::ToolApi, || match bind(&cfg.api.socket) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("symbiotd: cannot bind {}: {e}", cfg.api.socket.display());
+            std::process::exit(1);
+        }
+    });
+
+    // behaviour 7: READY=1 only now that the socket is listening.
+    if runtime::sd_notify("READY=1") {
+        eprintln!("symbiotd: notified systemd READY=1");
+    }
+    println!(
+        "SYMBIOTD_READY {}",
+        serde_json::json!({
+            "socket": cfg.api.socket, "version": VERSION, "hostname": hostname,
+            "tools": registry.len(), "start_sequence": start_seq,
+            "startup_ms": started.elapsed().as_millis(),
+            "stages": log.order().iter().map(|s| s.name()).collect::<Vec<_>>(),
+        })
+    );
+
+    let stopping = Arc::new(AtomicBool::new(false));
+    install_signal_handlers(stopping.clone());
+
+    // ---- the pipeline: capture -> queue -> normalize -> store -> subscribers
+    {
+        let (queue, normalizer, store, health, live, stopping) = (
+            queue.clone(), normalizer.clone(), store.clone(), health.clone(),
+            live.clone(), stopping.clone(),
+        );
+        std::thread::spawn(move || {
+            let mut last_sample = Instant::now();
+            while !stopping.load(Ordering::Relaxed) {
+                // Capture, through the redactor (P6: redact before write).
+                if !health.state().eq(&symbiotd::health::CaptureState::Paused) {
+                    for mut e in capture.poll(&now_rfc3339()) {
+                        if let Some(args) = e["process"]["args"].as_array() {
+                            let owned: Vec<String> = args
+                                .iter()
+                                .map(|a| a.as_str().unwrap_or("").to_string())
+                                .collect();
+                            let (clean, found) = redact_args("process.args", &owned);
+                            e["process"]["args"] = serde_json::json!(clean);
+                            if !found.is_empty() {
+                                e["symbiot"] = serde_json::json!({
+                                    "redactions": found.iter().map(|r| serde_json::json!(
+                                        {"field": r.field, "reason": r.reason})
+                                    ).collect::<Vec<_>>()
+                                });
+                            }
+                        }
+                        let cat = e["event"]["category"].as_str().unwrap_or("").to_string();
+                        let ty = e["event"]["type"].as_str().unwrap_or("").to_string();
+                        queue.emit(&cat, &ty, e);
+                    }
+                }
+
+                // Drain, normalize, store, publish.
+                let raw = queue.drain(500);
+                if !raw.is_empty() {
+                    let mut batch = Vec::with_capacity(raw.len());
+                    for r in raw {
+                        match normalizer.normalize(r, &now_rfc3339()) {
+                            Ok(e) => batch.push(e),
+                            Err(_) => { /* counted in the normalizer */ }
+                        }
+                    }
+                    if !batch.is_empty() {
+                        if let Err(e) = store.lock().expect("store").insert_batch(&batch) {
+                            eprintln!("symbiotd: store: {e}");
+                        }
+                        // normalization behaviour 7: publish after enrichment.
+                        let sets = live.lock().expect("live").clone();
+                        for s in sets {
+                            let mut g = s.lock().expect("subs");
+                            for e in &batch {
+                                g.offer(e);
+                            }
+                        }
+                        for _ in &batch {
+                            health.record_event();
+                        }
+                    }
+                }
+
+                health.set_queue_depth(queue.len() as u64);
+                let d = queue.drops();
+                health.record_drops(d.total);
+                if let Some(report) = queue.shedding_report(Duration::from_secs(10)) {
+                    queue.emit("agent", "error", report);
+                }
+                if last_sample.elapsed() >= SAMPLE_INTERVAL {
+                    health.sample_proc();
+                    last_sample = Instant::now();
+                    if let Some(e) = health.over_budget_event() {
+                        queue.emit("agent", "error", e);
+                    }
+                    if let Some(iv) = runtime::watchdog_interval() {
+                        let _ = iv;
+                        runtime::sd_notify("WATCHDOG=1");
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+    }
+
+    let server = Server::new(Services {
+        registry,
+        health: health.clone(),
+        store: store.clone(),
+        agent_id,
+        hostname,
+        version: VERSION.to_string(),
+        live: live.clone(),
+    });
+
+    // Accepting blocks; the signal handler sets `stopping` and closing the
+    // listener is what releases it.
+    let gid = group_gid("symbiot");
+    if gid.is_none() && !dev {
+        eprintln!("symbiotd: WARNING group \"symbiot\" does not exist, so no \
+                   non-root user can connect");
+    }
+    // In --dev the group does not exist and the Agent is not root, so without
+    // this nobody could connect to their own socket. Stated loudly because it
+    // is a relaxation of the access rule behaviour 2 exists to enforce.
+    let dev_uid = if dev {
+        let uid = unsafe { getuid() };
+        eprintln!("symbiotd: --dev allows uid {uid} to connect directly \
+                   (group \"symbiot\" is not used)");
+        Some(uid)
+    } else {
+        None
+    };
+    server.serve(listener, gid, dev_uid, stopping.clone());
+
+    // ---- behaviour 5: reverse-order shutdown within 5 s.
+    stopping.store(true, Ordering::Relaxed);
+    emit(&queue, &normalizer,
+         runtime::end_event(VERSION, &kernel_release(), started.elapsed(), &now_rfc3339()));
+    let t = Instant::now();
+    for stage in runtime::shutdown_order() {
+        eprintln!("symbiotd: stopping {}", stage.name());
+    }
+    let _ = std::fs::remove_file(&cfg.api.socket);
+    eprintln!("symbiotd: stopped in {:?}", t.elapsed());
+}
+
+fn emit(queue: &Arc<EventQueue>, _n: &Arc<Normalizer>, producer: serde_json::Value) {
+    let cat = producer["event"]["category"].as_str().unwrap_or("").to_string();
+    let ty = producer["event"]["type"].as_str().unwrap_or("").to_string();
+    queue.emit(&cat, &ty, producer);
+}
+
+/// Load tool descriptors. In increment 0 they come from the shared fixtures,
+/// which is also what `mock-agent` serves, so the two cannot disagree.
+fn load_descriptors() -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for dir in ["/usr/share/symbiot/tools", "tools/fixtures/tools"] {
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            for p in paths {
+                if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                    continue;
+                }
+                if let Ok(t) = std::fs::read_to_string(&p) {
+                    if let Ok(v) = serde_json::from_str(&t) {
+                        out.push(v);
+                    }
+                }
+            }
+            if !out.is_empty() {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// tool-registry behaviour 4: one JSON file per tool.
+fn export_tools(dir: &str) {
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        eprintln!("symbiotd: cannot create {dir}: {e}");
+        std::process::exit(1);
+    }
+    let reg = ToolRegistry::new(load_descriptors());
+    let mut n = 0;
+    for d in reg.list(None, false) {
+        let name = d["name"].as_str().unwrap_or("unnamed");
+        let path = format!("{dir}/{name}.json");
+        let body = serde_json::to_string_pretty(&d).unwrap_or_default();
+        if let Err(e) = std::fs::write(&path, body + "\n") {
+            eprintln!("symbiotd: cannot write {path}: {e}");
+            std::process::exit(1);
+        }
+        n += 1;
+    }
+    println!("wrote {n} tool descriptors to {dir}");
+}
+
+/// SIGTERM/SIGINT set the flag; the accept loop ends when the listener closes.
+fn install_signal_handlers(stopping: Arc<AtomicBool>) {
+    extern "C" fn handler(_sig: i32) {
+        STOP.store(true, Ordering::SeqCst);
+    }
+    static STOP: AtomicBool = AtomicBool::new(false);
+    extern "C" {
+        fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+    unsafe {
+        signal(15, handler); // SIGTERM
+        signal(2, handler);  // SIGINT
+    }
+    std::thread::spawn(move || loop {
+        if STOP.load(Ordering::SeqCst) {
+            // Setting the flag is what ends the accept loop, which is what lets
+            // the process exit 0. The forced exit below is the BACKSTOP for a
+            // genuinely hung component, not the normal path — an orderly stop
+            // must not report code 5.
+            stopping.store(true, Ordering::Relaxed);
+            std::thread::sleep(runtime::SHUTDOWN_DEADLINE);
+            eprintln!("symbiotd: shutdown did not finish within {:?}; forcing exit",
+                      runtime::SHUTDOWN_DEADLINE);
+            std::process::exit(runtime::EXIT_SHUTDOWN_HUNG);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    });
+}

@@ -7,3 +7,6 @@ pub mod store;
 pub mod registry;
 pub mod subs;
 pub mod health;
+pub mod capture;
+pub mod toolapi;
+pub mod runtime;

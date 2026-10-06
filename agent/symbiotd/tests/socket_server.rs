@@ -237,3 +237,55 @@ fn the_twenty_first_client_is_refused_with_a_reason() {
     assert_eq!(h["result"]["protocol"], "1.0",
                "a slot must free up when a client leaves: {h}");
 }
+
+// ------------------------------------------------------------- notifications
+
+#[test]
+fn a_notification_is_executed_but_not_answered() {
+    // JSON-RPC 2.0 §4.1: a request with no `id` member MUST NOT be answered.
+    // The Agent used to reply with `"id": null`, which sends the client a frame
+    // it has no waiter for — a client correlating by id either drops it
+    // silently or mistakes it for the answer to its NEXT request.
+    let r = start("notify");
+    let mut c = connect(&r);
+    hello(&mut c);
+
+    // No `id` member at all.
+    send_line(&mut c, &json!({"jsonrpc":"2.0","method":"system.ping","params":{}}));
+
+    // Nothing may come back. A following REQUEST must then get its own answer,
+    // which also proves the notification did not desynchronise the stream.
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":7,"method":"system.ping","params":{}}));
+    let reply = read_line(&c).expect("the request after it must still be answered");
+    assert_eq!(reply["id"], 7,
+               "the first frame back must answer the REQUEST, not the notification: {reply}");
+    assert_eq!(reply["result"]["pong"], true);
+}
+
+#[test]
+fn an_id_of_null_is_a_request_and_is_still_answered() {
+    // The distinction that makes the check above correct: `id: null` is a
+    // request whose id is null, not a notification. Treating the two the same
+    // would silently drop answers a client is waiting for.
+    let r = start("nullid");
+    let mut c = connect(&r);
+    hello(&mut c);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":null,"method":"system.ping","params":{}}));
+    let reply = read_line(&c).expect("an explicit null id is still a request");
+    assert!(reply["id"].is_null(), "{reply}");
+    assert_eq!(reply["result"]["pong"], true);
+}
+
+#[test]
+fn a_notification_before_hello_is_also_silent() {
+    // The refusal path must not leak a frame either.
+    let r = start("notifyprehello");
+    let mut c = connect(&r);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","method":"system.ping","params":{}}));
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"system.hello",
+                              "params":{"protocol":"1.0"}}));
+    let reply = read_line(&c).expect("the hello must still be answered");
+    assert_eq!(reply["id"], 1,
+               "a refused notification must produce no frame: {reply}");
+    assert_eq!(reply["result"]["protocol"], "1.0");
+}

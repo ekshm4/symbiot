@@ -394,23 +394,40 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
                 break; // behaviour 4 says CLOSE, not continue
             }
         };
+        // A request with NO `id` member is a Notification, and JSON-RPC 2.0
+        // §4.1 says it MUST NOT be answered. Answering one sends the client a
+        // frame it has no waiter for, which a client that correlates by id
+        // either discards silently or mistakes for the answer to its NEXT
+        // request. `id: null` is NOT the same thing — that is a request whose
+        // id happens to be null, and it does get a reply — so this looks at
+        // whether the member is present rather than at its value.
+        let notification = !req.as_object().map_or(false, |o| o.contains_key("id"));
         let id = req.get("id").cloned().unwrap_or(Value::Null);
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or(json!({}));
 
+        // `reply` is sent only for a request. Errors below still compute a
+        // reply rather than returning early, so a notification takes exactly
+        // the same path and cannot diverge from it.
+        macro_rules! answer {
+            ($v:expr) => {{
+                if !notification && send(&w, &$v).is_err() {
+                    break;
+                }
+                continue;
+            }};
+        }
+
         // Behaviour 3: any method before hello is NOT_AUTHENTICATED.
         if !hello && method != "system.hello" {
-            let _ = send(&w, &err(id, -32000,
-                                  "system.hello must come first", "NOT_AUTHENTICATED"));
-            continue;
+            answer!(err(id, -32000, "system.hello must come first", "NOT_AUTHENTICATED"));
         }
 
         // Behaviour 6: a declared actor must be one a local client may claim.
         if let Some(a) = params.get("actor").and_then(|a| a.as_str()) {
             if !LOCAL_ACTORS.contains(&a) {
-                let _ = send(&w, &err(id.clone(), -32000,
+                answer!(err(id.clone(), -32000,
                     &format!("a local client may not act as \"{a}\""), "DENIED_BY_ACTOR"));
-                continue;
             }
             actor = Some(a.to_string());
         }
@@ -420,7 +437,8 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
                               &params, id.clone());
         svc.health.record_latency("proc", t0.elapsed().as_micros() as u64);
 
-        if send(&w, &reply).is_err() {
+        // The notification still RAN — only its answer is withheld.
+        if !notification && send(&w, &reply).is_err() {
             break;
         }
     }

@@ -8,5 +8,7 @@ pub mod registry;
 pub mod subs;
 pub mod health;
 pub mod capture;
+#[cfg(feature = "ebpf")]
+pub mod ebpf_capture;
 pub mod toolapi;
 pub mod runtime;

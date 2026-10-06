@@ -13,6 +13,12 @@
 //! `/proc` is too late to attribute a short-lived process, and a
 //! `docker run --rm` is gone before userspace can stat it. A poller MISSES
 //! those, which is the whole reason the real capture is in the kernel.
+//!
+//! The real capture now exists, in `ebpf_capture.rs`. `Source` at the bottom of
+//! this file chooses between the two at startup and reports which one is live,
+//! so the poller is the FALLBACK rather than the implementation. Everything
+//! above `Source` is still only the poller and still claims no `ebpf-process`
+//! behaviour.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -166,4 +172,98 @@ pub fn end_event(p: &Proc, now: &str) -> Value {
                     "executable": p.executable},
         "user": {"id": p.uid}
     })
+}
+
+/// Which capture source is live.
+///
+/// The Agent prefers the kernel probes and falls back to the poller, because a
+/// degraded capture that says so is better than a dead module — but the two are
+/// NOT equivalent, and nothing here pretends they are: they report different
+/// module ids, and `note()` states the fallback's limitation in the health
+/// output where an operator will actually see it.
+pub enum Source {
+    #[cfg(feature = "ebpf")]
+    Ebpf(Box<crate::ebpf_capture::EbpfCapture>),
+    Poll(ProcessCapture),
+}
+
+impl Source {
+    /// Try the probes, fall back to the poller. The second element is why the
+    /// fallback happened, or `None` if the probes loaded.
+    pub fn start() -> (Self, Option<String>) {
+        #[cfg(feature = "ebpf")]
+        {
+            match crate::ebpf_capture::EbpfCapture::start() {
+                Ok(c) => return (Source::Ebpf(Box::new(c)), None),
+                Err(e) => {
+                    let mut p = ProcessCapture::new();
+                    p.prime();
+                    return (Source::Poll(p), Some(e.to_string()));
+                }
+            }
+        }
+        #[cfg(not(feature = "ebpf"))]
+        {
+            let mut p = ProcessCapture::new();
+            p.prime();
+            (
+                Source::Poll(p),
+                Some("this build has no eBPF support compiled in (cargo feature \"ebpf\")".into()),
+            )
+        }
+    }
+
+    pub fn module_id(&self) -> &'static str {
+        match self {
+            #[cfg(feature = "ebpf")]
+            Source::Ebpf(_) => crate::ebpf_capture::MODULE,
+            Source::Poll(_) => "capture.process_poll",
+        }
+    }
+
+    pub fn known(&self) -> usize {
+        match self {
+            #[cfg(feature = "ebpf")]
+            Source::Ebpf(c) => c.known(),
+            Source::Poll(c) => c.known(),
+        }
+    }
+
+    pub fn poll(&mut self, now_rfc3339: &str) -> Vec<Value> {
+        match self {
+            #[cfg(feature = "ebpf")]
+            Source::Ebpf(c) => c.poll(now_rfc3339),
+            Source::Poll(c) => c.poll(now_rfc3339),
+        }
+    }
+
+    /// Behaviour 8: samples the kernel dropped since the last poll. The poller
+    /// has no equivalent — it does not drop samples, it misses them entirely,
+    /// which is a different and worse thing that `note()` states.
+    pub fn lost_since_last_poll(&mut self) -> u64 {
+        match self {
+            #[cfg(feature = "ebpf")]
+            Source::Ebpf(c) => c.lost_since_last_poll(),
+            Source::Poll(_) => 0,
+        }
+    }
+
+    pub fn note(&self, fallback_reason: Option<&str>) -> String {
+        match self {
+            #[cfg(feature = "ebpf")]
+            Source::Ebpf(c) => {
+                let offs: Vec<String> =
+                    c.offsets().iter().map(|(n, o)| format!("{n}={o}")).collect();
+                format!(
+                    "kernel tracepoints; offsets read from this kernel at startup ({})",
+                    offs.join(" ")
+                )
+            }
+            Source::Poll(_) => format!(
+                "/proc poller — NOT ebpf-process: it MISSES processes that live \
+                 under a poll interval. Reason the probes are not in use: {}",
+                fallback_reason.unwrap_or("unknown")
+            ),
+        }
+    }
 }

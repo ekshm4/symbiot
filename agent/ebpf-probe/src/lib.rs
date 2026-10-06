@@ -202,6 +202,22 @@ impl Probes {
         RingBuf::try_from(map).map_err(|e| ProbeError::Ebpf(e.to_string()))
     }
 
+    /// Take the ring buffer OUT of the `Ebpf`, so a long-running caller can
+    /// hold it across polls.
+    ///
+    /// `events()` borrows the map, which ties the `RingBuf` to the borrow and
+    /// makes it impossible to store beside the `Probes` it came from. Taking it
+    /// hands over an owned `MapData` instead. It can only be taken once, which
+    /// is correct: two readers of one ring buffer would each see half the
+    /// events and neither would know it.
+    pub fn take_events(&mut self) -> Result<RingBuf<MapData>, ProbeError> {
+        let map = self
+            .ebpf
+            .take_map("EVENTS")
+            .ok_or_else(|| ProbeError::Ebpf("no EVENTS map (already taken?)".into()))?;
+        RingBuf::try_from(map).map_err(|e| ProbeError::Ebpf(e.to_string()))
+    }
+
     /// Per-CPU counters, summed. Behaviour 8's lost-sample count is `ST_RINGBUF_FULL`.
     pub fn stats(&mut self) -> Result<Vec<u64>, ProbeError> {
         let map = self

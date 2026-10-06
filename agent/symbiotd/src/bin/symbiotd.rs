@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use symbiotd::{
-    capture::ProcessCapture,
+    capture::Source,
     config,
     health::{Health, SAMPLE_INTERVAL},
     normalize::Normalizer,
@@ -174,13 +174,21 @@ fn main() {
 
     let live: Arc<Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>> = Arc::new(Mutex::new(Vec::new()));
     let mut capture = log.run(Stage::Modules, || {
-        let mut c = ProcessCapture::new();
-        // A baseline, so the first poll does not report every running process
-        // as having just started.
-        c.prime();
+        // Prefer the kernel probes; fall back to the /proc poller if they
+        // cannot load. `Source::start` primes the poller itself when it falls
+        // back, so the first poll is a baseline rather than a burst reporting
+        // every running process as having just started.
+        let (c, fallback) = Source::start();
+        if let Some(why) = &fallback {
+            // Loud, because a fallback changes what the Agent can see. S3
+            // established the poller misses short-lived processes entirely.
+            eprintln!("symbiotd: eBPF capture unavailable, using the /proc poller: {why}");
+        }
         health.set_modules(vec![serde_json::json!({
-            "id": "capture.process_poll", "enabled": true, "health": "ok",
-            "note": "/proc poller — NOT ebpf-process; see capture.rs"
+            "id": c.module_id(),
+            "enabled": true,
+            "health": if fallback.is_some() { "degraded" } else { "ok" },
+            "note": c.note(fallback.as_deref()),
         })]);
         c
     });

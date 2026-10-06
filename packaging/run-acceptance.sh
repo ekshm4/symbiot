@@ -130,7 +130,7 @@ REASON=""
 while :; do
   if ! kill -0 "$QPID" 2>/dev/null; then REASON="qemu exited on its own"; break; fi
   if [ $(( $(date +%s) - START )) -gt 20 ] &&
-     grep -q 'GUEST_HARNESS_COMPLETE\|ACCEPT_DONE\|EBPF_DONE' "$LOG" 2>/dev/null; then
+     grep -qE 'GUEST_HARNESS_COMPLETE|[A-Z][A-Z_]*_DONE' "$LOG" 2>/dev/null; then
     REASON="sentinel seen"; sleep 3; break
   fi
   if [ "$(date +%s)" -gt "$DEADLINE" ]; then REASON="TIMEOUT after ${GUEST_DEADLINE:-2400} s"; break; fi
@@ -143,9 +143,14 @@ echo "[harness] guest finished ($REASON); $(wc -l < "$LOG") lines of serial outp
 if [ -s "$QERR" ]; then echo "[harness] qemu stderr:"; sed 's/^/  /' "$QERR"; fi
 echo
 
+# Any <PREFIX>_CHECK/_LOG/_SUMMARY/_DONE is extracted, rather than a list of
+# known prefixes. A hardcoded list meant a guest script whose prefix was not on
+# it ran fine and reported nothing, which looks identical to a guest that never
+# ran. A new acceptance script should not need this file edited to be heard.
+#
 # The serial log prefixes every line with "[   73.6] cloud-init[505]: " and ends
 # lines with CR, so an anchored ^S4_ never matches. Strip both, then extract.
-if ! sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | grep -oE '(ACCEPT|EBPF)_(CHECK|SUMMARY|LOG|DONE).*'; then
+if ! sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | grep -oE '[A-Z][A-Z_]*_(CHECK|SUMMARY|LOG|DONE).*'; then
   echo "[harness] no ACCEPT_ lines in the log. Last 25 lines:"
   sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | tail -25
   exit 1

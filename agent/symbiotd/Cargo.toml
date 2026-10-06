@@ -9,7 +9,19 @@ publish = false
 name = "symbiotd"
 path = "src/lib.rs"
 
+# eBPF is OFF by default, and that is deliberate: building the probes needs a
+# nightly toolchain and bpf-linker, which a stock `cargo build` on a stable
+# toolchain does not have. `packaging/build-deb.sh` turns it on, and the Agent
+# reports in its module health which source is actually live, so a build
+# without it is visible rather than silently degraded.
+[features]
+default = []
+ebpf = ["dep:ebpf-probe", "dep:symbiotd-common", "dep:aya"]
+
 [dependencies]
+ebpf-probe = { path = "../ebpf-probe", optional = true }
+symbiotd-common = { path = "../symbiotd-common", optional = true }
+aya = { version = "0.13", optional = true }
 serde_json = "1"
 toml = "0.8"
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }

@@ -22,10 +22,27 @@ echo "building symbiot ${VERSION} (${ARCH})"
 for b in symbiotd symbiot; do
     [ -x "agent/symbiotd/target/release/$b" ] || {
         echo "missing agent/symbiotd/target/release/$b — build it first:" >&2
-        echo "  cargo build --release --manifest-path agent/symbiotd/Cargo.toml" >&2
+        echo "  cargo build --release --features ebpf \\" >&2
+        echo "        --manifest-path agent/symbiotd/Cargo.toml" >&2
         exit 1
     }
 done
+
+# REFUSE to package an Agent with no eBPF compiled in.
+#
+# The feature is off by default, because building the probes needs nightly and
+# bpf-linker. That default is right for `cargo build` and wrong for a package:
+# such an Agent starts, reports "capturing", and falls back to the /proc poller,
+# which MISSES exactly the short-lived processes the capture exists to see. It
+# says so in its health, but nobody reads health on a machine that looks fine.
+# A package is the one place this must be a hard error rather than a note.
+if ! grep -qa 'capture\.ebpf_process' agent/symbiotd/target/release/symbiotd; then
+    echo "refusing to package: symbiotd was built WITHOUT the eBPF feature" >&2
+    echo "  it would silently fall back to the /proc poller. Rebuild with:" >&2
+    echo "  cargo build --release --features ebpf \\" >&2
+    echo "        --manifest-path agent/symbiotd/Cargo.toml" >&2
+    exit 1
+fi
 
 install -d "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/lib/systemd/system" \
            "$ROOT/usr/share/symbiot/tools" "$ROOT/usr/share/doc/symbiot"

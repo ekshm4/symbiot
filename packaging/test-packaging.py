@@ -80,15 +80,31 @@ else:
     print("  skip systemd-analyze not available")
 
 # --- behaviour 2: the preflight actually aborts ---------------------------
-def run_preinst(fake_release):
-    """Run preinst with a stubbed `uname`, so an old kernel can be simulated."""
+def run_with_fake_uname(script, args, fake_release):
+    """Run a script with a stubbed `uname`, so an old kernel can be simulated.
+
+    This is the only way to exercise "refuses an old kernel" on a machine that
+    has a new one, and the refusal is the whole point of the check.
+    """
     with tempfile.TemporaryDirectory() as d:
         stub = Path(d, "uname")
         stub.write_text(f'#!/bin/sh\n[ "$1" = "-r" ] && echo "{fake_release}" || /bin/uname "$@"\n')
         stub.chmod(0o755)
         env = dict(os.environ, PATH=f"{d}:{os.environ['PATH']}")
-        return subprocess.run(["/bin/sh", str(ROOT / "packaging/debian/preinst"), "install"],
+        return subprocess.run(["/bin/sh", str(script)] + args,
                               capture_output=True, text=True, env=env)
+
+
+def run_preinst(fake_release):
+    return run_with_fake_uname(ROOT / "packaging/debian/preinst", ["install"], fake_release)
+
+
+def run_preflight(fake_release=None):
+    """The SHIPPED script, which is what a user runs by hand before installing."""
+    script = ROOT / "packaging/preflight/preflight.sh"
+    if fake_release is None:
+        return subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True)
+    return run_with_fake_uname(script, [], fake_release)
 
 p = run_preinst("5.4.0-200-generic")
 check("preinst refuses a 5.4 kernel", p.returncode == 1, f"rc={p.returncode}")
@@ -143,6 +159,47 @@ if DEB.exists():
     check("package ships the unit", "symbiotd.service" in contents)
 else:
     print(f"  skip {DEB} not built")
+
+# ---------------------------------------------------------------- preflight.sh
+#
+# preinst INLINES this logic, because in preinst the package is not unpacked
+# yet and /usr/share/symbiot/preflight.sh does not exist. That is correct and
+# documented — and it means the same rules live in two files, which can drift.
+# These checks cover the shipped script on its own AND pin the two together.
+print("\npreflight.sh (install-and-service behaviour 2)")
+
+pf = run_preflight()
+check("preflight.sh reports ok on this machine", pf.returncode == 0,
+      (pf.stdout + pf.stderr).strip().splitlines()[-1] if (pf.stdout + pf.stderr).strip() else "no output")
+check("and says what it verified rather than only exiting 0",
+      "preflight ok" in pf.stdout and "BTF" in pf.stdout,
+      pf.stdout.strip())
+
+old = run_preflight("5.4.0-200-generic")
+check("preflight.sh refuses a 5.4 kernel", old.returncode != 0,
+      f"exit {old.returncode}")
+check("and names the requirement and that nothing was installed",
+      "5.15" in old.stderr and "Nothing has been installed" in old.stderr,
+      old.stderr.strip().splitlines()[0] if old.stderr.strip() else "no stderr")
+
+junk = run_preflight("not-a-version")
+check("preflight.sh refuses an unparseable release rather than guessing",
+      junk.returncode != 0, f"exit {junk.returncode}")
+
+pf_text = (ROOT / "packaging/preflight/preflight.sh").read_text()
+pre_text = (ROOT / "packaging/debian/preinst").read_text()
+for needle, what in [
+    ("5.15", "the same minimum kernel"),
+    ("/sys/kernel/btf/vmlinux", "the same BTF path"),
+    ("/sys/fs/cgroup/cgroup.controllers", "the same cgroup v2 probe"),
+]:
+    check(f"preflight.sh and preinst name {what}",
+          needle in pf_text and needle in pre_text,
+          f"preflight.sh: {needle in pf_text}, preinst: {needle in pre_text}")
+
+if DEB.exists():
+    check("package ships preflight.sh so a user can run it before installing",
+          "/usr/share/symbiot/preflight.sh" in contents)
 
 print(f"\n{len(ok)} passed, {len(bad)} failed")
 sys.exit(1 if bad else 0)

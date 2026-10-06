@@ -118,9 +118,13 @@ MAP = {
                    "event_id_is_a_real_ulid_whose_timestamp_decodes_to_now"),
     "ag-03-event-pipeline__normalization__unknown_category_rejected": (
         "passing", "config_and_normalize.rs: an_unknown_category_or_type_pair_is_rejected_not_coerced"),
-    # batched_write_visibility and publish_after_enrich: no test covers either
-    # claim on its own. app/src/dev/bridge-check.ts would, but it needs a
-    # running Agent and has never been run.
+    "ag-03-event-pipeline__normalization__batched_write_visibility": (
+        "passing", "pipeline_order.rs: a batch is queryable once the turn completes, a "
+                   "turn takes at most 500, and an empty queue is a no-op"),
+    "ag-03-event-pipeline__normalization__publish_after_enrich": (
+        "passing", "pipeline_order.rs: subscribers receive the enriched event (asserted "
+                   "by its envelope), what a subscriber saw is also in the store, and a "
+                   "rejected event reaches neither destination"),
 
     # ------------------------------------------- 03-agent/12-tool-api
     "ag-12-tool-api__event-subscriptions__subscribe_batches": (
@@ -184,8 +188,11 @@ MAP = {
         "skipped", "systemd-analyze verify is clean and the exposure level is recorded at "
                    "5.2 MEDIUM, down from S10's 7.9 EXPOSED, but D-072 is still Proposed so "
                    "there is no accepted target to pass against"),
-    # install_preflight: preflight.sh ships, but no run exercises it. The glibc
-    # refusal an earlier run checked was apt's dependency resolution, not this.
+    "ag-13-cli-and-packaging__install-and-service__install_preflight": (
+        "passing", "test-packaging.py: preinst refuses 5.4 and an unparseable release and "
+                   "accepts 7.0; the shipped preflight.sh does the same and says what it "
+                   "verified; and both name the same 5.15, BTF path and cgroup probe, so "
+                   "the duplicated logic cannot drift"),
 
     # ------------------------------------------- 01-frontend/01-ui-shell
     "fe-01-ui-shell__navigation-and-tabs__registry_tabs": (

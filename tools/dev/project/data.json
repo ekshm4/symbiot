@@ -1,6 +1,6 @@
 {
- "generated": "2026-10-06 16:18",
- "commit": "8293589 harness: give the guest room on disk",
+ "generated": "2026-10-06 20:20",
+ "commit": "acf41e8 pipeline: extract one turn into the library and test its ordering",
  "branch": "build/inc-0-step-0",
  "spikes": [
   {
@@ -255,10 +255,10 @@
   ]
  },
  "measured": {
-  "generated": "2026-10-06 16:18",
-  "tests": 148,
+  "generated": "2026-10-06 20:19",
+  "tests": 217,
   "tests_failing": 0,
-  "builds": 3,
+  "builds": 4,
   "checks": 106,
   "checks_failing": 0,
   "runs": 6,

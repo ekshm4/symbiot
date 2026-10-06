@@ -1,6 +1,6 @@
 {
- "generated": "2026-10-06 16:18",
- "commit": "8293589 harness: give the guest room on disk",
+ "generated": "2026-10-06 20:19",
+ "commit": "acf41e8 pipeline: extract one turn into the library and test its ordering",
  "tests": [
   {
    "build": "symbiotd (default)",
@@ -53,19 +53,7 @@
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
-   "name": "an_unknown_category_or_type_pair_is_rejected_not_coerced",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "config_and_normalize.rs",
    "name": "an_event_already_under_the_limit_is_untouched",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "config_and_normalize.rs",
-   "name": "a_rejected_event_does_not_burn_a_sequence_number",
    "status": "pass"
   },
   {
@@ -77,7 +65,13 @@
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
-   "name": "the_category_type_table_matches_the_event_schema",
+   "name": "a_rejected_event_does_not_burn_a_sequence_number",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "config_and_normalize.rs",
+   "name": "an_unknown_category_or_type_pair_is_rejected_not_coerced",
    "status": "pass"
   },
   {
@@ -89,19 +83,25 @@
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
+   "name": "the_category_type_table_matches_the_event_schema",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "config_and_normalize.rs",
    "name": "the_normalizer_assigns_the_envelope",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
-   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
+   "name": "unknown_top_level_keys_warn_once_each_and_are_ignored",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
-   "name": "unknown_top_level_keys_warn_once_each_and_are_ignored",
+   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
    "status": "pass"
   },
   {
@@ -120,6 +120,48 @@
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
    "name": "oversized_events_are_truncated_longest_field_first_and_tagged",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "what_a_subscriber_sees_is_also_in_the_store",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "a_rejected_event_is_neither_stored_nor_published",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "a_filtered_subscription_only_receives_what_it_asked_for",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "a_batch_is_queryable_once_the_turn_completes",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "an_empty_queue_is_a_no_op_rather_than_an_empty_batch",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "one_turn_takes_at_most_the_batch_maximum",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "subscribers_receive_the_enriched_event_not_the_raw_one",
    "status": "pass"
   },
   {
@@ -149,6 +191,12 @@
   {
    "build": "symbiotd (default)",
    "file": "queue_behaviours.rs",
+   "name": "a_paused_agent_discards_without_counting_drops",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "queue_behaviours.rs",
    "name": "shedding_drops_p2_first_then_p1_and_p0_only_when_full",
    "status": "pass"
   },
@@ -156,12 +204,6 @@
    "build": "symbiotd (default)",
    "file": "queue_behaviours.rs",
    "name": "shedding_is_reported_every_interval_when_there_are_drops",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "queue_behaviours.rs",
-   "name": "a_paused_agent_discards_without_counting_drops",
    "status": "pass"
   },
   {
@@ -221,12 +263,6 @@
   {
    "build": "symbiotd (default)",
    "file": "runtime_behaviours.rs",
-   "name": "shutdown_is_the_reverse_of_startup",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "runtime_behaviours.rs",
    "name": "each_stage_records_a_duration_in_order",
    "status": "pass"
   },
@@ -245,6 +281,18 @@
   {
    "build": "symbiotd (default)",
    "file": "runtime_behaviours.rs",
+   "name": "shutdown_is_the_reverse_of_startup",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "runtime_behaviours.rs",
+   "name": "the_lock_is_exclusive_and_released_when_the_holder_drops",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "runtime_behaviours.rs",
    "name": "the_startup_order_is_the_one_the_spec_lists",
    "status": "pass"
   },
@@ -257,13 +305,55 @@
   {
    "build": "symbiotd (default)",
    "file": "runtime_behaviours.rs",
-   "name": "the_lock_is_exclusive_and_released_when_the_holder_drops",
+   "name": "the_lock_survives_the_file_already_existing",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
-   "file": "runtime_behaviours.rs",
-   "name": "the_lock_survives_the_file_already_existing",
+   "file": "socket_server.rs",
+   "name": "a_method_before_hello_is_refused",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "hello_then_ping_works_and_hello_states_the_protocol",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "an_unknown_method_is_not_found_rather_than_ignored",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "a_protocol_other_than_1_is_refused_by_version_not_by_authentication",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "a_line_that_is_not_json_does_not_take_the_server_down",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "a_frame_just_under_the_cap_is_still_served",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "the_twenty_first_client_is_refused_with_a_reason",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "a_frame_over_4mb_is_refused_and_the_connection_closes",
    "status": "pass"
   },
   {
@@ -275,13 +365,13 @@
   {
    "build": "symbiotd (default)",
    "file": "storage_behaviours.rs",
-   "name": "the_key_is_256_bits_at_0600_in_a_0700_directory",
+   "name": "two_keys_are_not_the_same_key",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "storage_behaviours.rs",
-   "name": "two_keys_are_not_the_same_key",
+   "name": "the_key_is_256_bits_at_0600_in_a_0700_directory",
    "status": "pass"
   },
   {
@@ -299,19 +389,25 @@
   {
    "build": "symbiotd (default)",
    "file": "storage_behaviours.rs",
-   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "storage_behaviours.rs",
    "name": "the_sequence_resumes_across_a_restart",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "storage_behaviours.rs",
+   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "storage_behaviours.rs",
    "name": "the_database_cannot_be_read_without_the_key",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "toolapi_parts.rs",
+   "name": "a_client_may_hold_at_most_16_subscriptions",
    "status": "pass"
   },
   {
@@ -329,7 +425,7 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "a_client_may_hold_at_most_16_subscriptions",
+   "name": "an_unsupported_schema_keyword_is_refused_rather_than_ignored",
    "status": "pass"
   },
   {
@@ -347,19 +443,7 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "an_unsupported_schema_keyword_is_refused_rather_than_ignored",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "toolapi_parts.rs",
    "name": "only_matching_events_are_buffered",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "toolapi_parts.rs",
-   "name": "status_carries_everything_behaviour_1_lists",
    "status": "pass"
   },
   {
@@ -371,7 +455,7 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "the_list_is_filtered_by_actor_and_remote_and_sorted_by_name",
+   "name": "status_carries_everything_behaviour_1_lists",
    "status": "pass"
   },
   {
@@ -383,13 +467,7 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "unsubscribe_and_disconnect_free_the_buffers",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "toolapi_parts.rs",
-   "name": "a_batch_is_at_most_200_items",
+   "name": "the_list_is_filtered_by_actor_and_remote_and_sorted_by_name",
    "status": "pass"
   },
   {
@@ -401,7 +479,7 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "overflow_drops_the_oldest_and_reports_the_count_once",
+   "name": "unsubscribe_and_disconnect_free_the_buffers",
    "status": "pass"
   },
   {
@@ -419,6 +497,18 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
+   "name": "a_batch_is_at_most_200_items",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "toolapi_parts.rs",
+   "name": "overflow_drops_the_oldest_and_reports_the_count_once",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "toolapi_parts.rs",
    "name": "cpu_and_rss_are_sampled_from_proc_self",
    "status": "pass"
   },
@@ -431,7 +521,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "capture_source.rs",
-   "name": "the_poller_reports_no_kernel_drops_rather_than_inventing_them",
+   "name": "the_poller_is_never_reported_as_healthy",
    "status": "pass"
   },
   {
@@ -443,19 +533,19 @@
   {
    "build": "symbiotd +ebpf",
    "file": "capture_source.rs",
-   "name": "start_always_yields_a_working_source",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "capture_source.rs",
-   "name": "the_poller_is_never_reported_as_healthy",
+   "name": "the_poller_reports_no_kernel_drops_rather_than_inventing_them",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "capture_source.rs",
    "name": "unprivileged_falls_back_to_the_poller_and_says_why",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "capture_source.rs",
+   "name": "start_always_yields_a_working_source",
    "status": "pass"
   },
   {
@@ -485,19 +575,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
-   "name": "an_unknown_category_or_type_pair_is_rejected_not_coerced",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "config_and_normalize.rs",
    "name": "a_modules_table_is_accepted_without_a_warning",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
-   "name": "the_category_type_table_matches_the_event_schema",
+   "name": "an_unknown_category_or_type_pair_is_rejected_not_coerced",
    "status": "pass"
   },
   {
@@ -509,7 +593,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
-   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
+   "name": "the_category_type_table_matches_the_event_schema",
    "status": "pass"
   },
   {
@@ -533,6 +617,12 @@
   {
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
+   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "config_and_normalize.rs",
    "name": "event_id_is_a_real_ulid_whose_timestamp_decodes_to_now",
    "status": "pass"
   },
@@ -544,14 +634,44 @@
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "queue_behaviours.rs",
-   "name": "a_p0_is_admitted_over_the_rate_limit_while_there_is_room",
+   "file": "pipeline_order.rs",
+   "name": "a_rejected_event_is_neither_stored_nor_published",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "queue_behaviours.rs",
-   "name": "priority_classes_match_the_spec_list",
+   "file": "pipeline_order.rs",
+   "name": "what_a_subscriber_sees_is_also_in_the_store",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "pipeline_order.rs",
+   "name": "an_empty_queue_is_a_no_op_rather_than_an_empty_batch",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "pipeline_order.rs",
+   "name": "a_filtered_subscription_only_receives_what_it_asked_for",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "pipeline_order.rs",
+   "name": "subscribers_receive_the_enriched_event_not_the_raw_one",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "pipeline_order.rs",
+   "name": "a_batch_is_queryable_once_the_turn_completes",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "pipeline_order.rs",
+   "name": "one_turn_takes_at_most_the_batch_maximum",
    "status": "pass"
   },
   {
@@ -563,7 +683,19 @@
   {
    "build": "symbiotd +ebpf",
    "file": "queue_behaviours.rs",
+   "name": "a_p0_is_admitted_over_the_rate_limit_while_there_is_room",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "queue_behaviours.rs",
    "name": "no_report_before_the_interval_elapses",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "queue_behaviours.rs",
+   "name": "priority_classes_match_the_spec_list",
    "status": "pass"
   },
   {
@@ -641,12 +773,6 @@
   {
    "build": "symbiotd +ebpf",
    "file": "runtime_behaviours.rs",
-   "name": "each_stage_records_a_duration_in_order",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "runtime_behaviours.rs",
    "name": "kernel_versions_parse",
    "status": "pass"
   },
@@ -654,6 +780,12 @@
    "build": "symbiotd +ebpf",
    "file": "runtime_behaviours.rs",
    "name": "shutdown_is_the_reverse_of_startup",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "runtime_behaviours.rs",
+   "name": "each_stage_records_a_duration_in_order",
    "status": "pass"
   },
   {
@@ -688,14 +820,56 @@
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "storage_behaviours.rs",
-   "name": "a_key_readable_by_others_means_storage_refuses_to_open",
+   "file": "socket_server.rs",
+   "name": "hello_then_ping_works_and_hello_states_the_protocol",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_method_before_hello_is_refused",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_frame_just_under_the_cap_is_still_served",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_line_that_is_not_json_does_not_take_the_server_down",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_protocol_other_than_1_is_refused_by_version_not_by_authentication",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "an_unknown_method_is_not_found_rather_than_ignored",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "the_twenty_first_client_is_refused_with_a_reason",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_frame_over_4mb_is_refused_and_the_connection_closes",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "storage_behaviours.rs",
-   "name": "two_keys_are_not_the_same_key",
+   "name": "a_key_readable_by_others_means_storage_refuses_to_open",
    "status": "pass"
   },
   {
@@ -707,13 +881,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "storage_behaviours.rs",
-   "name": "stored_events_round_trip_and_query_newest_first",
+   "name": "two_keys_are_not_the_same_key",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "storage_behaviours.rs",
-   "name": "migrations_run_once_in_order_and_are_recorded",
+   "name": "stored_events_round_trip_and_query_newest_first",
    "status": "pass"
   },
   {
@@ -725,7 +899,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "storage_behaviours.rs",
-   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
+   "name": "migrations_run_once_in_order_and_are_recorded",
    "status": "pass"
   },
   {
@@ -736,14 +910,8 @@
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "toolapi_parts.rs",
-   "name": "a_reversible_write_must_name_an_undo_tool",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "toolapi_parts.rs",
-   "name": "an_unsupported_schema_keyword_is_refused_rather_than_ignored",
+   "file": "storage_behaviours.rs",
+   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
    "status": "pass"
   },
   {
@@ -755,19 +923,31 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
+   "name": "a_filter_is_compiled_once_and_an_unsupported_one_is_refused",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "toolapi_parts.rs",
+   "name": "a_reversible_write_must_name_an_undo_tool",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "toolapi_parts.rs",
    "name": "args_are_validated_and_the_first_error_names_its_json_pointer",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "an_invalid_descriptor_disables_only_that_tool",
+   "name": "an_unsupported_schema_keyword_is_refused_rather_than_ignored",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "a_filter_is_compiled_once_and_an_unsupported_one_is_refused",
+   "name": "an_invalid_descriptor_disables_only_that_tool",
    "status": "pass"
   },
   {
@@ -791,13 +971,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "the_over_budget_event_needs_the_whole_window_not_one_sample",
+   "name": "the_list_is_filtered_by_actor_and_remote_and_sorted_by_name",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "the_list_is_filtered_by_actor_and_remote_and_sorted_by_name",
+   "name": "the_over_budget_event_needs_the_whole_window_not_one_sample",
    "status": "pass"
   },
   {
@@ -815,13 +995,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "bind_replaces_a_stale_socket_file",
+   "name": "unsubscribe_and_disconnect_free_the_buffers",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "unsubscribe_and_disconnect_free_the_buffers",
+   "name": "bind_replaces_a_stale_socket_file",
    "status": "pass"
   },
   {
@@ -845,12 +1025,6 @@
   {
    "build": "ebpf-probe (default)",
    "file": "offset_parsing.rs",
-   "name": "a_field_that_is_not_there_is_absent_rather_than_approximated",
-   "status": "pass"
-  },
-  {
-   "build": "ebpf-probe (default)",
-   "file": "offset_parsing.rs",
    "name": "a_plain_scalar_field",
    "status": "pass"
   },
@@ -863,19 +1037,25 @@
   {
    "build": "ebpf-probe (default)",
    "file": "offset_parsing.rs",
-   "name": "common_pid_is_still_reachable_by_its_real_name",
-   "status": "pass"
-  },
-  {
-   "build": "ebpf-probe (default)",
-   "file": "offset_parsing.rs",
    "name": "a_prefixed_field_does_not_answer_for_its_suffix",
    "status": "pass"
   },
   {
    "build": "ebpf-probe (default)",
    "file": "offset_parsing.rs",
+   "name": "a_field_that_is_not_there_is_absent_rather_than_approximated",
+   "status": "pass"
+  },
+  {
+   "build": "ebpf-probe (default)",
+   "file": "offset_parsing.rs",
    "name": "data_loc_brackets_mid_declaration_do_not_hide_the_name",
+   "status": "pass"
+  },
+  {
+   "build": "ebpf-probe (default)",
+   "file": "offset_parsing.rs",
+   "name": "common_pid_is_still_reachable_by_its_real_name",
    "status": "pass"
   },
   {
@@ -889,18 +1069,252 @@
    "file": "offset_parsing.rs",
    "name": "pid_is_not_common_pid",
    "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "CapabilityBoundingSet is exactly the keep-set",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "CAP_NET_RAW is absent (S11 showed it is not needed)",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "unit sets NoNewPrivileges=yes",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "unit sets ProtectHome=read-only",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "unit sets ProtectSystem=full",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "unit sets Restart=on-failure",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "unit sets WatchdogSec=30s",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "unit sets Type=notify",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "writable paths are the three the spec names",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "MemoryDenyWriteExecute is not yes (it would stop eBPF loading)",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "ProtectControlGroups is not set (D-075 needs cgroup writes)",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "SystemCallFilter does not use the non-existent @bpf group",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "SystemCallFilter names bpf and perf_event_open explicitly",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "systemd-analyze verify reports nothing else",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preinst refuses a 5.4 kernel",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "and names the requirement, not an errno",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preinst accepts a 7.0 kernel on this machine",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preinst refuses an unparseable kernel release rather than guessing",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preinst does not call the not-yet-unpacked binary",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "postinst creates group symbiot",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "postinst adds the installing user to it (D-071's failure mode)",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "postinst tells them to log out for the group to take effect",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "postinst creates /var/lib/symbiot 0700",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "postinst enables and starts the service",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "purge removes the store and config",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "package carries no scenarios or .jsonl fixtures",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "package carries no tools/dev",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "package ships the tool descriptors the registry needs",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "package ships both binaries",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "package ships the unit",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preflight.sh reports ok on this machine",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "and says what it verified rather than only exiting 0",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preflight.sh refuses a 5.4 kernel",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "and names the requirement and that nothing was installed",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preflight.sh refuses an unparseable release rather than guessing",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preflight.sh and preinst name the same minimum kernel",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preflight.sh and preinst name the same BTF path",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "preflight.sh and preinst name the same cgroup v2 probe",
+   "status": "pass"
+  },
+  {
+   "build": "packaging (test-packaging.py)",
+   "file": "test-packaging.py",
+   "name": "package ships preflight.sh so a user can run it before installing",
+   "status": "pass"
   }
  ],
  "acceptance": [
   {
    "run": "ebpf-debian-12",
    "kernel": "6.1.0-53-cloud-amd64, Debian GNU/Linux 12 (bookworm), glibc 2.36",
-   "mtime": "2026-10-06 15:10",
+   "mtime": "2026-10-06 20:11",
    "checks": [
     {
      "status": "pass",
      "what": "the lineage table is primed from /proc at startup",
-     "detail": "86 processes known before attaching"
+     "detail": "87 processes known before attaching"
     },
     {
      "status": "pass",
@@ -920,12 +1334,12 @@
     {
      "status": "pass",
      "what": "every exec produces a process/start event",
-     "detail": "25 starts captured"
+     "detail": "26 starts captured"
     },
     {
      "status": "pass",
      "what": "start events carry the program name",
-     "detail": "25 of 25 named"
+     "detail": "26 of 26 named"
     },
     {
      "status": "pass",
@@ -935,7 +1349,7 @@
     {
      "status": "pass",
      "what": "start events carry a ppid from the fork probe",
-     "detail": "25 of 25 had a non-zero ppid"
+     "detail": "26 of 26 had a non-zero ppid"
     },
     {
      "status": "pass",
@@ -950,22 +1364,22 @@
     {
      "status": "pass",
      "what": "a signal-killed process produces process/end",
-     "detail": "pid 823 (SIGKILL)"
+     "detail": "pid 576 (SIGKILL)"
     },
     {
      "status": "pass",
      "what": "process/end carries the real exit code (behaviour 3)",
-     "detail": "pid 821 exited 42, reported 42"
+     "detail": "pid 574 exited 42, reported 42"
     },
     {
      "status": "pass",
      "what": "a clean exit reports 0, not a stale code from another process",
-     "detail": "pid 822 exited 0, reported 0"
+     "detail": "pid 575 exited 0, reported 0"
     },
     {
      "status": "pass",
      "what": "a killed process reports the signal, not an exit code (behaviour 3)",
-     "detail": "pid 823 reported signal 9"
+     "detail": "pid 576 reported signal 9"
     },
     {
      "status": "pass",
@@ -973,19 +1387,19 @@
      "detail": "6 deep: [\"systemd\", \"cloud-init\", \"runcmd\", \"sh\", \"guest.sh\", \"probe-test\"]"
     },
     {
-     "status": "note",
+     "status": "pass",
      "what": "argument truncation is reported when it happens",
-     "detail": "16 argument slots per event, 256 bytes each = 4096 total; truncation seen this run: false"
+     "detail": "16 slots of 256 bytes = 4096 total; an 8000-byte argv was spawned on purpose and its event carried the truncation flag"
     },
     {
      "status": "pass",
      "what": "the kernel counters move",
-     "detail": "exec=25 fork=25 exit=25"
+     "detail": "exec=26 fork=26 exit=26"
     },
     {
      "status": "pass",
-     "what": "ring-buffer loss is counted rather than silent (behaviour 8)",
-     "detail": "ringbuf_full=0 this run"
+     "what": "ring-buffer loss is COUNTED when it happens (behaviour 8)",
+     "detail": "800 execs with nothing draining raised ringbuf_full from 0 to 624"
     },
     {
      "status": "pass",

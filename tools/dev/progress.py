@@ -34,6 +34,18 @@ SUITES = [
     ("agent/ebpf-probe", []),
 ]
 
+# Suites that are not cargo. Each is (label, argv, line pattern); the pattern's
+# `status` and `name` groups say what passed. These were invisible on the page
+# while only `cargo test` was read, which made the page undercount what is
+# actually verified.
+SCRIPT_SUITES = [
+    (
+        "packaging (test-packaging.py)",
+        ["python3", "packaging/test-packaging.py"],
+        re.compile(r"^\s{2}(?P<status>ok|FAIL)\s+(?P<name>.+?)(?: — .*)?$"),
+    ),
+]
+
 TEST_LINE = re.compile(r"^test (?P<name>[\w:@<>\- ]+?) \.\.\. (?P<status>ok|FAILED|ignored)")
 SUITE_LINE = re.compile(r"^\s*Running (?:unittests )?(?P<path>\S+)")
 CHECK_LINE = re.compile(
@@ -81,6 +93,29 @@ def run_tests():
             # A non-zero exit with no failed test means the suite did not build.
             out.append({"build": label, "file": "(build)", "status": "fail",
                         "name": "the suite compiles and runs"})
+
+    for label, argv, pattern in SCRIPT_SUITES:
+        print(f"  {label}: {' '.join(argv)}", file=sys.stderr)
+        p = subprocess.run(argv, cwd=ROOT, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=1800)
+        found = 0
+        for line in p.stdout.splitlines():
+            m = pattern.match(line)
+            if not m:
+                continue
+            found += 1
+            out.append({
+                "build": label,
+                "file": argv[-1].split("/")[-1],
+                "name": m.group("name").strip(),
+                "status": "pass" if m.group("status") == "ok" else "fail",
+            })
+        if found == 0:
+            # A suite that printed nothing matchable has not been verified, and
+            # silently contributing zero tests is how a page overstates health.
+            out.append({"build": label, "file": argv[-1].split("/")[-1],
+                        "status": "fail",
+                        "name": "the suite ran and reported checks"})
     return out
 
 

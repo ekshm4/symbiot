@@ -70,12 +70,20 @@ fn main() {
         return;
     }
     let dev = args.iter().any(|a| a == "--dev");
+    // In --dev everything lives under one directory, which SYMBIOT_DEV_DIR can
+    // move. Without that, two --dev Agents collide on the same lock and socket,
+    // so parallel integration tests would fight over them and all but one
+    // would exit 3 ("another symbiotd is running") — correct behaviour, but a
+    // confusing way to discover a hardcoded path.
+    let dev_dir = PathBuf::from(
+        std::env::var("SYMBIOT_DEV_DIR").unwrap_or_else(|_| "/tmp/symbiot-dev".into()),
+    );
     let started = Instant::now();
     let mut log = StageLog::default();
 
     // ---- behaviour 4's order: lock -> kernel -> config -> storage -> ...
     let lock_path = if dev {
-        PathBuf::from("/tmp/symbiotd-dev.lock")
+        dev_dir.join("symbiotd.lock")
     } else {
         PathBuf::from("/run/symbiot/symbiotd.lock")
     };
@@ -116,8 +124,8 @@ fn main() {
             }
         };
         if dev {
-            c.storage.path = PathBuf::from("/tmp/symbiot-dev/events.db");
-            c.api.socket = PathBuf::from("/tmp/symbiot-dev/symbiotd.sock");
+            c.storage.path = dev_dir.join("events.db");
+            c.api.socket = dev_dir.join("symbiotd.sock");
         }
         for w in &c.warnings {
             eprintln!("symbiotd: {w}");
@@ -194,6 +202,13 @@ fn main() {
             std::process::exit(1);
         }
     });
+
+    // Take one sample before announcing readiness. Behaviour 4 says CPU and
+    // RSS are sampled every 5 s, which is not the same as "unknown for the
+    // first 5 s" — a status request right after start would otherwise report
+    // rss_mb 0, which reads as a broken metric rather than a fresh one. CPU
+    // stays 0 until a second sample, because a rate needs two points.
+    health.sample_proc();
 
     // behaviour 7: READY=1 only now that the socket is listening.
     if runtime::sd_notify("READY=1") {

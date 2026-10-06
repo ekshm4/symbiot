@@ -1,6 +1,6 @@
 {
- "generated": "2026-10-06 15:31",
- "commit": "e1f2d62 tools: add a build-progress page generated from measured results",
+ "generated": "2026-10-06 16:18",
+ "commit": "8293589 harness: give the guest room on disk",
  "branch": "build/inc-0-step-0",
  "spikes": [
   {
@@ -199,10 +199,6 @@
  "build": {
   "unverified": [
    {
-    "what": "The acceptance test's main clause",
-    "why": "\"install the .deb on a clean VM and see live process starts\" has not run. The binaries need glibc 2.38; Debian 12 has 2.36 and Ubuntu 22.04 has 2.35. What is verified is that the package refuses such a system (Depends: libc6 (>= 2.38)) instead of installing something that cannot run. The floor was 2.39 until a std::process::Command call was removed from symbiot doctor \u2014 that one subprocess, asking"
-   },
-   {
     "what": "The Tauri shell",
     "why": "Needs libwebkit2gtk-4.1-dev (119 packages, and a mesa upgrade on a live session). tools/dev/bridge.mjs stands in so the screens can be seen against the real Agent in a browser."
    },
@@ -259,13 +255,13 @@
   ]
  },
  "measured": {
-  "generated": "2026-10-06 15:25",
-  "tests": 144,
+  "generated": "2026-10-06 16:18",
+  "tests": 148,
   "tests_failing": 0,
   "builds": 3,
-  "checks": 70,
+  "checks": 106,
   "checks_failing": 0,
-  "runs": 4,
-  "runs_total": 5
+  "runs": 6,
+  "runs_total": 6
  }
 }

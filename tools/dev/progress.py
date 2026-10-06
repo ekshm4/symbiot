@@ -52,12 +52,17 @@ def run_tests():
         if features:
             cmd += ["--features", ",".join(features)]
         print(f"  {label}: {' '.join(cmd)}", file=sys.stderr)
+        # stderr MERGED into stdout, not concatenated after it. cargo prints
+        # "Running <binary>" on stderr and the test results on stdout, so
+        # concatenating put every test line before every Running line and the
+        # file each test belongs to was always "?".
         p = subprocess.run(
             cmd, cwd=os.path.join(ROOT, crate),
-            capture_output=True, text=True, timeout=1800,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=1800,
         )
         binary = "?"
-        for line in (p.stdout + p.stderr).splitlines():
+        for line in p.stdout.splitlines():
             m = SUITE_LINE.match(line)
             if m:
                 binary = os.path.basename(m.group("path")).split("-")[0] or "lib"

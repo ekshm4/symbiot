@@ -45,7 +45,33 @@ fn main() {
 
     let mut probes = match ebpf_probe::load() {
         Ok(p) => {
-            mark!("ok", "the probes load and attach", "4 tracepoints, no verifier rejection");
+            mark!(
+                "ok",
+                "the probes load and attach",
+                format!("{} tracepoints attached, no verifier rejection: {}",
+                        p.attached.len(), p.attached.join(" "))
+            );
+            // The four required programs carry process/start and process/end.
+            // Report a shortfall as a failure even though load() succeeded:
+            // "it loaded" is not the same claim as "capture works".
+            let required = 4;
+            if p.attached.len() < required {
+                mark!("no", "all four required programs attached",
+                      format!("only {} of {required}", p.attached.len()));
+            }
+            // The optional pair supplies behaviour 3. Missing is a note, not a
+            // failure — but a silent miss would be neither.
+            if p.missing.is_empty() {
+                mark!("ok",
+                      "the optional exit-code and signal programs attached too",
+                      "sys_enter_exit_group signal_generate");
+            } else {
+                let why: Vec<String> = p.missing.iter()
+                    .map(|(n, e)| format!("{n}: {e}")).collect();
+                mark!("note",
+                      "an optional program this kernel does not support was skipped",
+                      why.join("; "));
+            }
             p
         }
         Err(e) => {
@@ -94,6 +120,17 @@ fn main() {
     let _ = Command::new("/bin/echo")
         .args(["symbiot-ebpf-marker", "second-arg"])
         .output();
+    // One that exits with a known, non-zero, non-trivial status, for
+    // behaviour 3. 42 rather than 1, so a 1 from something else cannot pass
+    // this check by coincidence.
+    let mut coder = Command::new("/bin/sh").args(["-c", "exit 42"]).spawn().expect("spawn");
+    let coder_pid = coder.id();
+    let _ = coder.wait();
+    // And one that exits 0, so a probe that simply echoed a fixed 42 would be
+    // caught rather than congratulated.
+    let mut zero = Command::new("/bin/sh").args(["-c", "exit 0"]).spawn().expect("spawn");
+    let zero_pid = zero.id();
+    let _ = zero.wait();
     // One that dies by signal, for behaviour 3.
     let mut victim = Command::new("/bin/sleep").arg("30").spawn().expect("spawn");
     let victim_pid = victim.id();
@@ -217,13 +254,66 @@ fn main() {
             format!("no end event for pid {victim_pid}")
         ),
     }
-    // Honest about the gap the probe records rather than invents.
-    mark!(
-        "note",
-        "exit_code and signal are not available from the tracepoint",
-        "task_struct->exit_code is not exposed and the task is gone by the time \
-         userspace looks; the probe ships 0 and this is behaviour 3's open half"
-    );
+    // The exit code and the signal, which come from `sys_enter_exit_group` and
+    // `signal_generate` rather than from task_struct->exit_code — so no CO-RE
+    // and no per-kernel struct offset.
+    match ends.get(&coder_pid) {
+        Some(e) if e.exit_code == 42 && e.signal == 0 => mark!(
+            "ok",
+            "process/end carries the real exit code (behaviour 3)",
+            format!("pid {coder_pid} exited 42, reported {}", e.exit_code)
+        ),
+        Some(e) => mark!(
+            "no",
+            "process/end carries the real exit code (behaviour 3)",
+            format!("pid {coder_pid} exited 42, reported code {} signal {}",
+                    e.exit_code, e.signal)
+        ),
+        None => mark!(
+            "no",
+            "process/end carries the real exit code (behaviour 3)",
+            format!("no end event for pid {coder_pid}")
+        ),
+    }
+    match ends.get(&zero_pid) {
+        Some(e) if e.exit_code == 0 && e.signal == 0 => mark!(
+            "ok",
+            "a clean exit reports 0, not a stale code from another process",
+            format!("pid {zero_pid} exited 0, reported 0")
+        ),
+        Some(e) => mark!(
+            "no",
+            "a clean exit reports 0, not a stale code from another process",
+            format!("pid {zero_pid} exited 0, reported code {} signal {}",
+                    e.exit_code, e.signal)
+        ),
+        None => mark!(
+            "no",
+            "a clean exit reports 0, not a stale code from another process",
+            format!("no end event for pid {zero_pid}")
+        ),
+    }
+    // SIGKILL is 9. The signal must be reported INSTEAD of an exit code: a
+    // killed process never chose a status, and reporting 0 would read as a
+    // clean exit.
+    match ends.get(&victim_pid) {
+        Some(e) if e.signal == 9 && e.exit_code == 0 => mark!(
+            "ok",
+            "a killed process reports the signal, not an exit code (behaviour 3)",
+            format!("pid {victim_pid} reported signal {}", e.signal)
+        ),
+        Some(e) => mark!(
+            "no",
+            "a killed process reports the signal, not an exit code (behaviour 3)",
+            format!("pid {victim_pid} reported code {} signal {} (SIGKILL is 9)",
+                    e.exit_code, e.signal)
+        ),
+        None => mark!(
+            "no",
+            "a killed process reports the signal, not an exit code (behaviour 3)",
+            format!("no end event for pid {victim_pid}")
+        ),
+    }
 
     // --- behaviour 4 -------------------------------------------------------
     let mut table = primed;

@@ -99,6 +99,13 @@ echo "$mods" | grep -q 'offsets read from this kernel' \
 # ------------------------------------------------- 2. the poller's blind spot
 for _ in $(seq 1 20); do /bin/true; done
 /bin/echo symbiot-wired-marker arg-two >/dev/null
+# Behaviour 3, through the whole pipeline: a known non-zero status and a kill.
+/bin/sh -c 'exit 42'
+/bin/sleep 30 & VICTIM=$!
+sleep 0.3
+kill -KILL $VICTIM 2>/dev/null
+wait $VICTIM 2>/dev/null
+log "spawned exit-42 and killed pid $VICTIM"
 sleep 2
 
 ev=$(rpc events.query '{"limit":1000}')
@@ -145,6 +152,24 @@ mark("ok" if lin else "no", "start events carry lineage (behaviour 4)",
 ends = [e for e in evs if e.get("event", {}).get("type") == "end"]
 mark("ok" if ends else "no", "process/end events are produced too (behaviour 2)",
      f"{len(ends)} end events")
+
+# Behaviour 3 reaching the tool API, not just the ring buffer.
+coded = [e for e in ends if e.get("process", {}).get("exit_code") == 42]
+mark("ok" if coded else "no", "an end event carries a real exit code (behaviour 3)",
+     f"exit_code 42 found on {len(coded)} event(s)" if coded
+     else "no event reported exit_code 42")
+
+killed = [e for e in ends if e.get("process", {}).get("signal") == 9]
+mark("ok" if killed else "no", "a killed process reports its signal (behaviour 3)",
+     f"signal 9 on {len(killed)} event(s)" if killed else "no event reported signal 9")
+
+# The outcome field must follow, or a consumer filtering on it sees the wrong set.
+bad = [e for e in coded + killed
+       if e.get("event", {}).get("outcome") != "failure"]
+mark("ok" if coded and killed and not bad else "no",
+     "event.outcome is failure for a bad exit and a kill",
+     "both are failure" if coded and killed and not bad
+     else f"{len(bad)} mismatched")
 PY
 
 kill $AGENT 2>/dev/null

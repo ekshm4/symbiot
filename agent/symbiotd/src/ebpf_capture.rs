@@ -121,11 +121,15 @@ impl EbpfCapture {
             EV_END => {
                 let lin = lineage(&self.table, ev.pid);
                 self.table.remove(&ev.pid);
-                // Behaviour 3: a signal means the process did not exit on its
-                // own terms. exit_code and signal are both 0 from the
-                // tracepoint today (see the probe's note), so the outcome is
-                // "unknown" rather than a confidently wrong "success".
-                let outcome = if ev.signal != 0 { "failure" } else { "unknown" };
+                // Behaviour 3. A signal means the process did not exit on its
+                // own terms; a non-zero status means it chose to fail. Both
+                // come from the probe's exit_group and signal_generate
+                // programs, so they are real values rather than placeholders.
+                let outcome = if ev.signal != 0 || ev.exit_code != 0 {
+                    "failure"
+                } else {
+                    "success"
+                };
                 let mut v = json!({
                     "@timestamp": now,
                     "event": {"kind": "event", "category": "process", "type": "end",
@@ -140,6 +144,10 @@ impl EbpfCapture {
                 });
                 if ev.signal != 0 {
                     v["process"]["signal"] = json!(ev.signal);
+                } else {
+                    // Only when no signal killed it: an exit code of 0 beside
+                    // a fatal signal would read as a clean exit.
+                    v["process"]["exit_code"] = json!(ev.exit_code);
                 }
                 v
             }

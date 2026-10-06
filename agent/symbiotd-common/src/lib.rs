@@ -35,7 +35,38 @@ pub const CFG_EXEC_FILENAME_OFF: u32 = 0;
 pub const CFG_FORK_PARENT_PID_OFF: u32 = 1;
 pub const CFG_FORK_CHILD_PID_OFF: u32 = 2;
 pub const CFG_EXIT_PID_OFF: u32 = 3;
-pub const N_CFG: u32 = 4;
+/// `syscalls/sys_enter_exit_group`'s `error_code` — the status a process passed
+/// to `exit_group`, which IS its exit code.
+pub const CFG_EXITGROUP_CODE_OFF: u32 = 4;
+/// `signal/signal_generate`'s `sig` and `pid`.
+pub const CFG_SIGNAL_SIG_OFF: u32 = 5;
+pub const CFG_SIGNAL_PID_OFF: u32 = 6;
+
+/// What we learned about how a process is about to end, recorded before
+/// `sched_process_exit` fires.
+///
+/// Behaviour 3 wants the exit code and the killing signal. The exit tracepoint
+/// exposes neither, and the task is gone before userspace could look. Rather
+/// than reach into `task_struct->exit_code` — which needs CO-RE and a per-kernel
+/// offset — this is collected from two tracepoints that DO publish it in their
+/// format files, the same way every other offset here is resolved:
+///
+///   * a normal exit calls `exit_group`, whose `error_code` is the status;
+///   * a process killed by a signal never gets there, so the signal is taken
+///     from `signal_generate` instead.
+///
+/// `exit_group_seen` is what makes the two unambiguous: if it is set the process
+/// ended on its own terms and any signal it had received earlier (a SIGCHLD,
+/// say) is irrelevant.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PendingExit {
+    pub code: i32,
+    pub signal: u32,
+    pub exit_group_seen: u32,
+    pub _pad: u32,
+}
+pub const N_CFG: u32 = 7;
 
 /// Per-CPU counters, summed in userspace.
 pub const ST_EXEC: u32 = 0;

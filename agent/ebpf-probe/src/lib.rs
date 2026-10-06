@@ -92,6 +92,48 @@ impl From<aya::programs::ProgramError> for ProbeError {
 /// `sched_process_fork`'s `parent_pid` at 12 on 7.0 and 24 on 5.15. A probe
 /// with the numbers compiled in reads the wrong field on half the supported
 /// kernels, and does so silently — the wrong pid is still a pid.
+/// Find `field`'s offset in one tracepoint's format text.
+///
+/// Split out from `field_offset` so it can be tested: the matching rule is
+/// subtle and got it wrong once in a way no amount of reading caught.
+///
+/// The field name must match the LAST identifier of the declaration exactly.
+/// Matching a suffix instead silently resolved `pid` to `common_pid` — every
+/// format file starts with `common_pid` at offset 4, so a request for the
+/// `signal_generate` target pid returned the SENDER's pid. The probe then
+/// recorded each signal against the process that sent it, which is a plausible
+/// number in the right range and so looked like a correct answer.
+///
+/// Purely numeric tokens are dropped, because `char comm[16]` declares `comm`
+/// and its last token is `16`. Brackets elsewhere must not end the scan either:
+/// `__data_loc char[] filename` declares `filename`.
+pub fn parse_offset(text: &str, field: &str) -> Option<u64> {
+    for line in text.lines() {
+        let line = line.trim();
+        if !line.starts_with("field:") {
+            continue;
+        }
+        // field:const char * filename;	offset:8;	size:8;	signed:0;
+        let decl = line.split(';').next().unwrap_or("");
+        let last = decl
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|w| !w.is_empty() && !w.chars().all(|c| c.is_ascii_digit()))
+            .next_back()
+            .unwrap_or("");
+        if last != field {
+            continue;
+        }
+        if let Some(off) = line
+            .split(';')
+            .find_map(|p| p.trim().strip_prefix("offset:"))
+            .and_then(|v| v.trim().parse::<u64>().ok())
+        {
+            return Some(off);
+        }
+    }
+    None
+}
+
 pub fn field_offset(category: &str, name: &str, field: &str) -> Result<u64, ProbeError> {
     for base in ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"] {
         let path = format!("{base}/events/{category}/{name}/format");
@@ -102,33 +144,8 @@ pub fn field_offset(category: &str, name: &str, field: &str) -> Result<u64, Prob
         if f.take(256 * 1024).read_to_string(&mut text).is_err() {
             continue;
         }
-        for line in text.lines() {
-            let line = line.trim();
-            if !line.starts_with("field:") {
-                continue;
-            }
-            // field:const char * filename; offset:8; size:8; signed:0;
-            let names_this_field = line
-                .split(';')
-                .next()
-                .map(|decl| {
-                    decl.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .last()
-                        .map(|w| w == field)
-                        .unwrap_or(false)
-                        || decl.ends_with(field)
-                })
-                .unwrap_or(false);
-            if !names_this_field {
-                continue;
-            }
-            if let Some(off) = line
-                .split(';')
-                .find_map(|p| p.trim().strip_prefix("offset:"))
-                .and_then(|v| v.trim().parse::<u64>().ok())
-            {
-                return Ok(off);
-            }
+        if let Some(off) = parse_offset(&text, field) {
+            return Ok(off);
         }
     }
     Err(ProbeError::Offset {
@@ -138,16 +155,38 @@ pub fn field_offset(category: &str, name: &str, field: &str) -> Result<u64, Prob
 }
 
 /// Which tracepoint each program attaches to.
-pub const ATTACHMENTS: [(&str, &str, &str); 4] = [
-    ("sys_enter_execve", "syscalls", "sys_enter_execve"),
-    ("sched_process_exec", "sched", "sched_process_exec"),
-    ("sched_process_fork", "sched", "sched_process_fork"),
-    ("sched_process_exit", "sched", "sched_process_exit"),
+/// `(program, category, tracepoint, required)`.
+///
+/// The last two are NOT required. They supply behaviour 3's exit code and
+/// signal, and a kernel that does not publish their fields should lose that
+/// one field rather than lose process capture entirely — the four required
+/// programs are what `process/start` and `process/end` depend on.
+pub const ATTACHMENTS: [(&str, &str, &str, bool); 6] = [
+    ("sys_enter_execve", "syscalls", "sys_enter_execve", true),
+    ("sched_process_exec", "sched", "sched_process_exec", true),
+    ("sched_process_fork", "sched", "sched_process_fork", true),
+    ("sched_process_exit", "sched", "sched_process_exit", true),
+    ("sys_enter_exit_group", "syscalls", "sys_enter_exit_group", false),
+    ("signal_generate", "signal", "signal_generate", false),
 ];
 
 pub struct Probes {
     pub ebpf: Ebpf,
     pub offsets: Vec<(&'static str, u64)>,
+    /// Programs that really did attach.
+    pub attached: Vec<&'static str>,
+    /// Optional programs this kernel could not give us, with the reason.
+    pub missing: Vec<(&'static str, String)>,
+}
+
+/// Maps a program name to the prefix its offset labels use, so a program can
+/// tell whether its own offsets were resolved.
+fn short_name(prog: &str) -> &'static str {
+    match prog {
+        "sys_enter_exit_group" => "exitgroup.",
+        "signal_generate" => "signal.",
+        _ => "\u{0}",
+    }
 }
 
 /// Load the object, publish the tracepoint offsets, then attach.
@@ -158,39 +197,80 @@ pub struct Probes {
 pub fn load() -> Result<Probes, ProbeError> {
     let mut ebpf = Ebpf::load(OBJECT)?;
 
-    let wanted: [(&'static str, u32, &str, &str, &str); 4] = [
-        ("exec.filename", CFG_EXEC_FILENAME_OFF, "sched", "sched_process_exec", "filename"),
-        ("fork.parent_pid", CFG_FORK_PARENT_PID_OFF, "sched", "sched_process_fork", "parent_pid"),
-        ("fork.child_pid", CFG_FORK_CHILD_PID_OFF, "sched", "sched_process_fork", "child_pid"),
-        ("exit.pid", CFG_EXIT_PID_OFF, "sched", "sched_process_exit", "pid"),
+    // `required` mirrors ATTACHMENTS: an offset for an optional program may be
+    // missing on a kernel that does not publish it, and that must cost only
+    // that program.
+    let wanted: [(&'static str, u32, &str, &str, &str, bool); 7] = [
+        ("exec.filename", CFG_EXEC_FILENAME_OFF, "sched", "sched_process_exec", "filename", true),
+        ("fork.parent_pid", CFG_FORK_PARENT_PID_OFF, "sched", "sched_process_fork", "parent_pid", true),
+        ("fork.child_pid", CFG_FORK_CHILD_PID_OFF, "sched", "sched_process_fork", "child_pid", true),
+        ("exit.pid", CFG_EXIT_PID_OFF, "sched", "sched_process_exit", "pid", true),
+        ("exitgroup.error_code", CFG_EXITGROUP_CODE_OFF, "syscalls", "sys_enter_exit_group", "error_code", false),
+        ("signal.sig", CFG_SIGNAL_SIG_OFF, "signal", "signal_generate", "sig", false),
+        ("signal.pid", CFG_SIGNAL_PID_OFF, "signal", "signal_generate", "pid", false),
     ];
 
     let mut offsets = Vec::new();
+    // What could not be resolved or attached, and why. Reported rather than
+    // swallowed: behaviour 3 shipping 0 for a reason is different from
+    // behaviour 3 shipping 0 because nobody noticed.
+    let mut missing: Vec<(&'static str, String)> = Vec::new();
+    let mut attached: Vec<&'static str> = Vec::new();
     {
         let map = ebpf
             .map_mut("CFG")
             .ok_or_else(|| ProbeError::Ebpf("no CFG map in the object".into()))?;
         let mut cfg: Array<&mut MapData, u64> =
             Array::try_from(map).map_err(|e| ProbeError::Ebpf(e.to_string()))?;
-        for (label, slot, cat, tp, field) in wanted {
-            let off = field_offset(cat, tp, field)?;
+        for (label, slot, cat, tp, field, required) in wanted {
+            let off = match field_offset(cat, tp, field) {
+                Ok(o) => o,
+                Err(e) if !required => {
+                    // Leave the slot at 0 and skip. The program that reads it
+                    // is skipped below for the same reason, so nothing ever
+                    // reads offset 0 and reports whatever happens to be there.
+                    missing.push((label, e.to_string()));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             cfg.set(slot, off, 0)
                 .map_err(|e| ProbeError::Ebpf(e.to_string()))?;
             offsets.push((label, off));
         }
     }
 
-    for (prog, category, name) in ATTACHMENTS {
+    for (prog, category, name, required) in ATTACHMENTS {
+        // An optional program whose offsets could not be resolved must not be
+        // attached: it would read offset 0 out of the CFG array and ship
+        // whatever sits at the start of the tracepoint record, which looks
+        // exactly like data.
+        if !required && missing.iter().any(|(l, _)| l.starts_with(short_name(prog))) {
+            continue;
+        }
         let p: &mut TracePoint = ebpf
             .program_mut(prog)
             .ok_or_else(|| ProbeError::Ebpf(format!("no program {prog} in the object")))?
             .try_into()
             .map_err(|e: aya::programs::ProgramError| ProbeError::Ebpf(e.to_string()))?;
-        p.load()?;
-        p.attach(category, name)?;
+        if let Err(e) = p.load() {
+            if required {
+                return Err(e.into());
+            }
+            missing.push((prog, e.to_string()));
+            continue;
+        }
+        if let Err(e) = p.attach(category, name) {
+            if required {
+                return Err(e.into());
+            }
+            missing.push((prog, e.to_string()));
+            continue;
+        }
+        attached.push(prog);
     }
 
-    Ok(Probes { ebpf, offsets })
+    Ok(Probes { ebpf, offsets, attached, missing })
 }
 
 impl Probes {

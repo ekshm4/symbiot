@@ -44,6 +44,16 @@ static PROCS: LruHashMap<u32, ProcInfo> = LruHashMap::with_max_entries(16384, 0)
 #[map]
 static PENDING_ARGS: LruHashMap<u32, ArgsBuf> = LruHashMap::with_max_entries(4096, 0);
 
+/// pid -> how it is ending, recorded by `sys_enter_exit_group` or
+/// `signal_generate` and consumed at `sched_process_exit`.
+///
+/// LRU rather than a plain hash: a process that is signalled but does not die
+/// (SIGCHLD, a handled SIGTERM) leaves an entry nothing will ever consume, and
+/// an LRU evicts those instead of filling up and starting to refuse the ones
+/// that matter.
+#[map]
+static PENDING_EXIT: LruHashMap<u32, PendingExit> = LruHashMap::with_max_entries(4096, 0);
+
 #[map]
 static STATS: PerCpuArray<u64> = PerCpuArray::with_max_entries(N_STATS, 0);
 
@@ -293,12 +303,32 @@ pub fn sched_process_exit(_ctx: TracePointContext) -> u32 {
     ev.exe = info.map(|i| i.exe).unwrap_or([0u8; EXE_LEN]);
     ev.ppid = info.map(|i| i.ppid).unwrap_or(0);
 
-    // The exit code lives in the task's exit_code field, which the tracepoint
-    // does not expose. Userspace cannot read it either — the task is gone by
-    // then — so it is left to the loader to fill 0 and record that it is
-    // unknown rather than invent one. See the loader's note on behaviour 3.
-    ev.exit_code = 0;
-    ev.signal = 0;
+    // Behaviour 3. The exit tracepoint exposes neither the code nor the
+    // signal, so both come from PENDING_EXIT, filled by `sys_enter_exit_group`
+    // and `signal_generate`.
+    //
+    // `exit_group_seen` resolves the two: a process that reached exit_group
+    // ended on its own terms, so its code is authoritative and any signal it
+    // was sent earlier (a SIGCHLD, a handled SIGTERM) must NOT be reported as
+    // having killed it. Only when exit_group was never reached is the signal
+    // the cause of death.
+    match unsafe { PENDING_EXIT.get(&pid) }.copied() {
+        Some(p) if p.exit_group_seen != 0 => {
+            ev.exit_code = p.code;
+            ev.signal = 0;
+        }
+        Some(p) => {
+            ev.exit_code = 0;
+            ev.signal = p.signal;
+        }
+        // Neither probe saw it: both stay 0, which the event records as
+        // unknown rather than as a clean exit.
+        None => {
+            ev.exit_code = 0;
+            ev.signal = 0;
+        }
+    }
+    let _ = PENDING_EXIT.remove(&pid);
 
     let _ = PROCS.remove(&pid);
     bump(ST_EXIT);
@@ -333,4 +363,66 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
     // Unreachable: the BPF verifier rejects any program that can panic, and
     // panic = "abort" is set. This exists only to satisfy no_std.
     loop {}
+}
+
+/// `syscalls/sys_enter_exit_group` — the exit status, for behaviour 3.
+///
+/// Every normal process exit goes through `exit_group`, including a `return`
+/// from `main`, so its `error_code` is the exit code. Catching it here rather
+/// than reading `task_struct->exit_code` avoids CO-RE and a per-kernel struct
+/// offset: this field is published in the tracepoint's format file like every
+/// other offset this probe uses.
+#[tracepoint]
+pub fn sys_enter_exit_group(ctx: TracePointContext) -> u32 {
+    let pid = (bpf_get_current_pid_tgid() >> 32) as u32;
+    // The syscall argument is a long; the exit status is its low byte, the same
+    // truncation the kernel itself applies.
+    let code: u64 = match unsafe { ctx.read_at(cfg(CFG_EXITGROUP_CODE_OFF)) } {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let prev = unsafe { PENDING_EXIT.get(&pid) }.copied();
+    let rec = PendingExit {
+        code: (code & 0xff) as i32,
+        // Keep any signal already seen, but `exit_group_seen` means the
+        // consumer will ignore it: a process that reached exit_group chose to
+        // end, whatever it was sent earlier.
+        signal: prev.map(|p| p.signal).unwrap_or(0),
+        exit_group_seen: 1,
+        _pad: 0,
+    };
+    let _ = PENDING_EXIT.insert(&pid, &rec, 0);
+    0
+}
+
+/// `signal/signal_generate` — the killing signal, for behaviour 3.
+///
+/// A process killed by a signal never reaches `exit_group`, so this is the only
+/// place the signal is available before the task is gone. It fires for EVERY
+/// signal, fatal or not, which is why `exit_group_seen` decides at consumption
+/// time rather than this program trying to guess which signals are fatal — a
+/// guess that would be wrong for a handled SIGTERM either way.
+#[tracepoint]
+pub fn signal_generate(ctx: TracePointContext) -> u32 {
+    let sig: i32 = match unsafe { ctx.read_at(cfg(CFG_SIGNAL_SIG_OFF)) } {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let target: i32 = match unsafe { ctx.read_at(cfg(CFG_SIGNAL_PID_OFF)) } {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    if target <= 0 || sig <= 0 {
+        return 0;
+    }
+    let pid = target as u32;
+    let prev = unsafe { PENDING_EXIT.get(&pid) }.copied();
+    let rec = PendingExit {
+        code: prev.map(|p| p.code).unwrap_or(0),
+        signal: sig as u32,
+        exit_group_seen: prev.map(|p| p.exit_group_seen).unwrap_or(0),
+        _pad: 0,
+    };
+    let _ = PENDING_EXIT.insert(&pid, &rec, 0);
+    0
 }

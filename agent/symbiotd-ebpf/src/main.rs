@@ -239,11 +239,16 @@ pub fn sched_process_fork(ctx: TracePointContext) -> u32 {
         Ok(v) => v,
         Err(_) => return 0,
     };
+    // Counted here, unconditionally: ST_FORK means "forks this probe saw". It
+    // used to be bumped only in the branch below where the parent was already
+    // known from its own exec, which made the counter read 0 on a run with 23
+    // real forks and made the ppid check look like it was passing for a reason
+    // other than the one it states.
+    bump(ST_FORK);
     if let Some(mut info) = unsafe { PROCS.get(&parent) }.copied() {
         info.inherited = 1;
         info.ppid = parent;
         let _ = PROCS.insert(&child, &info, 0);
-        bump(ST_FORK);
     } else {
         // Still record the parentage, so behaviour 4's lineage has a link even
         // for a process whose parent we never saw exec.
@@ -315,6 +320,14 @@ fn submit(ev: &ProcEvent) {
 }
 
 #[cfg(not(test))]
+// The kernel refuses to load a program that calls a GPL-only helper unless the
+// object declares a compatible license, and `bpf_probe_read_*` — which every
+// probe here uses — is GPL-only. Without this section the verifier rejects the
+// load with a bare EACCES that says nothing about licensing.
+#[link_section = "license"]
+#[used]
+static LICENSE: [u8; 4] = *b"GPL\0";
+
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     // Unreachable: the BPF verifier rejects any program that can panic, and

@@ -42,7 +42,14 @@ pub fn argv(slots: &[[u8; ARG_SLOT]; ARG_SLOTS], len: u32) -> Vec<String> {
 /// pointed at a different object than the one it was built with — the probes
 /// and the structs they write must come from the same compilation, because the
 /// layout is a contract between them.
-pub const OBJECT: &[u8] = include_bytes!(env!("SYMBIOTD_EBPF_OBJ"));
+/// `include_bytes_aligned!`, never `include_bytes!`. The `object` crate parses
+/// the ELF header by casting the slice, so it REQUIRES 8-byte alignment and
+/// returns "error parsing ELF data" for a misaligned one. `include_bytes!`
+/// guarantees no alignment at all: with it, this exact object landed at an odd
+/// offset in the binary and every load failed with that error while the same
+/// bytes read from disk with `fs::read` (heap-aligned) loaded fine. The failure
+/// blames the object, which is the wrong place to look.
+pub static OBJECT: &[u8] = aya::include_bytes_aligned!(env!("SYMBIOTD_EBPF_OBJ"));
 
 #[derive(Debug)]
 pub enum ProbeError {

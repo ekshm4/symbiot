@@ -120,6 +120,16 @@ fn main() {
     let _ = Command::new("/bin/echo")
         .args(["symbiot-ebpf-marker", "second-arg"])
         .output();
+    // One whose argv CANNOT fit, so behaviour 5's truncation path actually
+    // executes. 40 arguments of 200 bytes is 8000 bytes against 16 slots of
+    // 256; without this the truncation check only ever reported "no truncation
+    // happened", which says nothing about whether truncation is reported.
+    let long = "x".repeat(200);
+    let mut bigargs: Vec<String> = vec!["symbiot-trunc-marker".to_string()];
+    for _ in 0..40 {
+        bigargs.push(long.clone());
+    }
+    let _ = Command::new("/bin/echo").args(&bigargs).output();
     // One that exits with a known, non-zero, non-trivial status, for
     // behaviour 3. 42 rather than 1, so a 1 from something else cannot pass
     // this check by coincidence.
@@ -329,11 +339,13 @@ fn main() {
 
     // --- behaviour 5 -------------------------------------------------------
     mark!(
-        if truncated_seen { "note" } else { "note" },
+        if truncated_seen { "ok" } else { "no" },
         "argument truncation is reported when it happens",
         format!(
-            "{} argument slots per event, {} bytes each = {} total; truncation seen this run: {}",
-            ARG_SLOTS, ARG_SLOT, ARGS_LEN, truncated_seen
+            "{} slots of {} bytes = {} total; an 8000-byte argv was spawned on \
+             purpose and its event {} the truncation flag",
+            ARG_SLOTS, ARG_SLOT, ARGS_LEN,
+            if truncated_seen { "carried" } else { "did NOT carry" }
         )
     );
 
@@ -352,10 +364,50 @@ fn main() {
                 format!("exec={} fork={} exit={}", s[ST_EXEC as usize],
                         s[ST_FORK as usize], s[ST_EXIT as usize])
             );
+            // Behaviour 8 proper. This check used to be a hardcoded "ok"
+            // printing whatever ringbuf_full happened to be — which was always
+            // 0, because nothing had ever filled the ring. It asserted nothing:
+            // the loss-counting path had never executed in any run.
+            //
+            // So fill it. The ring is 1<<22 bytes and a ProcEvent is about
+            // 4.3 KB, so roughly 950 events fit; a few thousand execs with
+            // nothing draining must overflow it. This runs LAST, after every
+            // other assertion, because the point is to destroy events and the
+            // earlier checks need theirs.
+            let before = s[ST_RINGBUF_FULL as usize];
+            let mut flooded = 0usize;
+            let mut kids = Vec::new();
+            for _ in 0..3000 {
+                match Command::new("/bin/true").spawn() {
+                    Ok(c) => {
+                        kids.push(c);
+                        flooded += 1;
+                    }
+                    Err(_) => break,
+                }
+            }
+            for mut c in kids {
+                let _ = c.wait();
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            let after = probes
+                .stats()
+                .map(|s2| s2[ST_RINGBUF_FULL as usize])
+                .unwrap_or(before);
+            println!(
+                "EBPF_LOG flood spawned {flooded} processes, ringbuf_full {before} -> {after}"
+            );
             mark!(
-                "ok",
-                "ring-buffer loss is counted rather than silent (behaviour 8)",
-                format!("ringbuf_full={} this run", s[ST_RINGBUF_FULL as usize])
+                if after > before { "ok" } else { "no" },
+                "ring-buffer loss is COUNTED when it happens (behaviour 8)",
+                if after > before {
+                    format!("{flooded} execs with nothing draining raised \
+                             ringbuf_full from {before} to {after}")
+                } else {
+                    format!("{flooded} execs did NOT overflow the ring \
+                             (ringbuf_full stayed {after}), so loss counting is \
+                             still unproven")
+                }
             );
             mark!(
                 if s[ST_EXEC_READ_FAIL as usize] == 0 { "ok" } else { "no" },

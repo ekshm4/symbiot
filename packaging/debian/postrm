@@ -1,0 +1,37 @@
+#!/bin/sh
+# install-and-service behaviour 4's Debian half. The kill-switch release and
+# the nftables/CA teardown belong to the increments that create them; this
+# script does the part increment 0 is responsible for, and says what it is NOT
+# doing rather than pretending the system is clean.
+set -e
+
+case "$1" in
+    remove)
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+        fi
+        ;;
+    purge)
+        rm -rf /etc/symbiot
+        # The store holds captured events and the encryption key. Purge means
+        # purge: leaving an encrypted database of someone's activity behind
+        # after they asked for the package to be gone would be the wrong
+        # default, whatever is convenient.
+        rm -rf /var/lib/symbiot
+        rm -rf /run/symbiot
+        if getent group symbiot >/dev/null; then
+            delgroup --system symbiot >/dev/null 2>&1 || true
+        fi
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+        fi
+        echo "symbiot: removed /etc/symbiot and /var/lib/symbiot."
+        # Honest about the rest: increment 0 creates no nftables rules, no CA
+        # and no kill switch, so there is nothing of those to undo. When later
+        # increments add them, behaviour 4 requires this script to undo them
+        # too, and the ledger it reads does not exist yet.
+        ;;
+esac
+
+#DEBHELPER#
+exit 0

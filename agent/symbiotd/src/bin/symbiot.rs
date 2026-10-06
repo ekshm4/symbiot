@@ -127,6 +127,7 @@ fn main() {
 
     let code = match cmd {
         "status" => cmd_status(&socket, json_mode),
+        "doctor" => cmd_doctor(&socket, json_mode),
         "events" => match args.get(2).map(String::as_str) {
             Some("tail") => cmd_events_tail(&socket, json_mode, arg(&args, "category")),
             _ => {
@@ -142,6 +143,7 @@ fn main() {
             eprintln!(
                 "symbiot — talk to the Symbiot Agent\n\n\
                  symbiot status [--json]                  how this machine is doing\n\
+                 symbiot doctor [--json]                  check this machine can run Symbiot\n\
                  symbiot events tail [--category <c>]     live events, one per line\n\
                  symbiot version\n\n\
                  Options: --socket <path>, --json\n\n\
@@ -325,4 +327,165 @@ fn fail(json_mode: bool, code: &str, message: &str) -> i32 {
         eprintln!("{code}: {message}");
     }
     1
+}
+
+// ---------------------------------------------------------------- doctor
+
+/// install-and-service behaviour 5: check kernel, BTF, cgroup v2, nftables,
+/// fanotify, group membership and the socket — **and print fixes**.
+///
+/// Every failing check carries the command that fixes it. A diagnostic that
+/// tells you something is wrong without telling you what to do about it has
+/// moved the work to the reader and kept the hard part.
+fn cmd_doctor(socket: &PathBuf, json_mode: bool) -> i32 {
+    struct Check {
+        name: &'static str,
+        ok: bool,
+        detail: String,
+        fix: Option<String>,
+    }
+    let mut checks: Vec<Check> = Vec::new();
+
+    // kernel >= 5.15
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let ver = {
+        let mut it = release.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty());
+        let a: u32 = it.next().unwrap_or("0").parse().unwrap_or(0);
+        let b: u32 = it.next().unwrap_or("0").parse().unwrap_or(0);
+        (a, b)
+    };
+    checks.push(Check {
+        name: "kernel 5.15 or newer",
+        ok: ver >= (5, 15),
+        detail: release.clone(),
+        fix: Some("Upgrade the kernel, or run Symbiot on a newer machine.".into()),
+    });
+
+    // BTF
+    let btf = std::path::Path::new("/sys/kernel/btf/vmlinux").exists();
+    checks.push(Check {
+        name: "BTF (/sys/kernel/btf/vmlinux)",
+        ok: btf,
+        detail: if btf { "present".into() } else { "missing".into() },
+        fix: Some("This kernel was built without CONFIG_DEBUG_INFO_BTF. Install a \
+                   distribution kernel, which has it.".into()),
+    });
+
+    // cgroup v2
+    let cg2 = std::path::Path::new("/sys/fs/cgroup/cgroup.controllers").exists();
+    checks.push(Check {
+        name: "cgroup v2",
+        ok: cg2,
+        detail: if cg2 { "mounted".into() } else { "not mounted at /sys/fs/cgroup".into() },
+        fix: Some("Boot with systemd.unified_cgroup_hierarchy=1, or upgrade to a \
+                   distribution that defaults to cgroup v2.".into()),
+    });
+
+    // nftables (S4's response path)
+    let nft = ["/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft"]
+        .iter()
+        .any(|p| std::path::Path::new(p).exists());
+    checks.push(Check {
+        name: "nftables (nft)",
+        ok: nft,
+        detail: if nft { "found".into() } else { "not found".into() },
+        fix: Some("sudo apt install nftables".into()),
+    });
+
+    // fanotify — presence of the syscall is the honest check available without
+    // trying to use it, which would need privileges doctor should not need.
+    let fan = std::fs::read_to_string("/proc/kallsyms")
+        .map(|s| s.contains("fanotify_init"))
+        .unwrap_or(true); // unreadable as a normal user; do not claim a failure
+    checks.push(Check {
+        name: "fanotify",
+        ok: fan,
+        detail: "assumed present (kallsyms is root-only; not probed)".into(),
+        fix: None,
+    });
+
+    // group membership — the thing that actually stops people using it (D-071)
+    let in_group = std::process::Command::new("id")
+        .arg("-nG")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace()
+             .any(|g| g == "symbiot"))
+        .unwrap_or(false);
+    let am_root = unsafe { libc_getuid() } == 0;
+    checks.push(Check {
+        name: "membership of group symbiot",
+        ok: in_group || am_root,
+        detail: if am_root {
+            "running as root".into()
+        } else if in_group {
+            "yes".into()
+        } else {
+            "no".into()
+        },
+        fix: Some("sudo usermod -aG symbiot $USER, then log out and back in.".into()),
+    });
+
+    // the socket, and whether it answers
+    let exists = socket.exists();
+    let answers = exists
+        && UnixStream::connect(socket)
+            .map(|mut s| {
+                use std::io::Write as _;
+                s.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"system.hello\",\
+                               \"params\":{\"client\":\"symbiot-doctor\",\
+                               \"client_version\":\"0.1.0\",\"protocol\":\"1.0\"}}\n")
+                    .is_ok()
+            })
+            .unwrap_or(false);
+    checks.push(Check {
+        name: "the Agent answers on its socket",
+        ok: answers,
+        detail: if !exists {
+            format!("{} does not exist", socket.display())
+        } else if answers {
+            "yes".into()
+        } else {
+            "the socket exists but refused us".into()
+        },
+        fix: Some(if exists {
+            "You are probably not in group symbiot — see above.".into()
+        } else {
+            "sudo systemctl start symbiotd".to_string()
+        }),
+    });
+
+    let failed: Vec<&Check> = checks.iter().filter(|c| !c.ok).collect();
+
+    if json_mode {
+        let arr: Vec<Value> = checks
+            .iter()
+            .map(|c| json!({"check": c.name, "ok": c.ok, "detail": c.detail,
+                            "fix": c.fix}))
+            .collect();
+        println!("{}", json!({"ok": failed.is_empty(), "checks": arr,
+                              "version": env!("CARGO_PKG_VERSION")}));
+        return i32::from(!failed.is_empty());
+    }
+
+    for c in &checks {
+        println!("  {} {:<34} {}", if c.ok { "ok  " } else { "FAIL" }, c.name, c.detail);
+    }
+    if failed.is_empty() {
+        println!("\nThis machine can run Symbiot.");
+        return 0;
+    }
+    println!("\n{} of {} checks failed. To fix:", failed.len(), checks.len());
+    for c in &failed {
+        if let Some(f) = &c.fix {
+            println!("\n  {}\n    {}", c.name, f);
+        }
+    }
+    1
+}
+
+extern "C" {
+    #[link_name = "getuid"]
+    fn libc_getuid() -> u32;
 }

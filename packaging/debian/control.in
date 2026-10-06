@@ -1,0 +1,16 @@
+Package: symbiot
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: @ARCH@
+Depends: libc6, nftables
+Recommends: linux-base
+Maintainer: Symbiot <noreply@example.invalid>
+Installed-Size: @SIZE@
+Description: See everything. Share nothing.
+ A local-first security and observability cockpit for Linux. A light agent
+ (symbiotd) watches what every program on this machine does, and a desktop app
+ shows it, explains anything unusual in one plain sentence, and lets you act
+ safely.
+ .
+ Nothing leaves this machine by default.

@@ -32,13 +32,32 @@ If you need to drive an action, use `symbiot` over the socket.
 
 ```sh
 ./agent/symbiotd/target/release/symbiotd --dev &
-node tools/dev/bridge.mjs --socket /tmp/symbiot-dev/symbiotd.sock &
-node --experimental-strip-types app/src/dev/bridge-check.ts
+cd app && npm run check:bridge
 ```
 
-11 checks against the real Agent: status, stored events, a ULID whose timestamp
-decodes to now, the `events.query` limit, the refusal to write, and live events
-arriving over SSE in order.
+`check:bridge` starts and stops the bridge itself, so the only thing it needs
+running is the Agent; if none is listening it prints how to start one and exits
+non-zero **before any check runs**, because a suite that silently skips what it
+cannot do reports "0 failed" having tested nothing. `SYMBIOT_DEV_DIR` points it
+at an Agent started elsewhere, `SYMBIOT_BRIDGE_PORT` moves the bridge.
+
+30 checks against the real Agent, in two halves.
+
+**Through the bridge** (11) — the App's screens' own code path: status, stored
+events, a ULID whose timestamp decodes to now, the `events.query` limit, the
+refusal to write, and live events arriving over SSE in order.
+
+**Straight onto the socket** (19) — the four `agent-client` behaviours
+increment 0 pulls, which the bridge *hides*: it performs `system.hello` for the
+App and re-shapes everything into HTTP, so checking behaviours 1, 2, 4 and 5
+through it would only ever prove the bridge works.
+
+| Behaviour | Checked by observing |
+|---|---|
+| 1 handshake | `system.hello` agreeing `1.0` and naming the Agent; a method before hello as `NOT_AUTHENTICATED`; protocol `2.0` as `PROTOCOL_VERSION` |
+| 2 methods mapped | `system.status`, `tools.list`, `events.query` → `{items, cursor}`, `events.subscribe`, `tools.call` reaching `system.modules` **as a tool** while the same name as a top-level method is `NOT_FOUND`, and `INVALID_ARGS`/`NOT_FOUND` surviving the round trip |
+| 4 batching | a burst of 12 processes arriving as `events.push` batches carrying `subscription`, `items` and `dropped`, at least one batch holding more than one event, none over the 200 cap |
+| 5 deadline | an **unterminated** frame to the real Agent — `toolapi.rs` reads with `BufReader::lines()`, so the bytes arrive and are never dispatched — and a peer that accepts and says nothing; both `TIMEOUT` at their deadline, with a control request answering inside the same deadline so a too-short deadline cannot masquerade as a pass |
 
 `app/src/dev/bridgeAgent.ts` reads the stream with `fetch` and a streaming body
 rather than `EventSource`, because that works in Node as well as a browser — so

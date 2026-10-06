@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:testkit": "node --test --experimental-strip-types src/testkit/testkit.test.ts"
+    "test:testkit": "node --test --experimental-strip-types src/testkit/testkit.test.ts",
+    "check:bridge": "node --experimental-strip-types src/dev/bridge-check.ts"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

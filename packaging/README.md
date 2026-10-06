@@ -64,10 +64,26 @@ be reproduced as their write-ups described.
 
 ### It does not pass yet, and the reason is the point
 
-The binaries are built on Ubuntu 24.04 and need **glibc 2.39**. Every cached
-image is older — Debian 12 has 2.36, Ubuntu 22.04 has 2.35 — so the main clause
-of increment 0's "Done when" (*install, then see live process starts*) has not
-run.
+The binaries need **glibc 2.38**, and every cached image is older — Debian 12
+has 2.36, Ubuntu 22.04 has 2.35 — so the main clause of increment 0's "Done
+when" (*install, then see live process starts*) has not run.
+
+It was 2.39, and one of the two causes was avoidable:
+
+| Symbol | From | Status |
+|---|---|---|
+| `pidfd_spawnp`, `pidfd_getpid` (2.39) | `std::process::Command`, used once to shell out to `id -nG` in `symbiot doctor` | **fixed** — reads `/proc/self/status` and `getgrnam` instead, dropping that binary to **2.34** |
+| `__isoc23_strtol` (2.38) | SQLCipher's C, compiled against glibc 2.38+ headers, which redirect `strtol` for C2x | **not fixed** |
+
+The second resisted `-std=gnu11` and `-D__GLIBC_USE_C2X_STRTOL=0`: `features.h`
+defines that macro itself from `_GNU_SOURCE`, so a command-line define is
+overridden. **The right fix is a build container on the oldest supported
+distribution**, which is what a release pipeline does — not fighting the
+headers. Noted rather than pursued.
+
+The first one is worth the attention anyway: a single `std::process::Command`,
+used to ask a question the kernel had already answered, raised the whole
+package's glibc floor past a platform D-015 lists as supported.
 
 What the test **does** verify is that the package now refuses such a system:
 

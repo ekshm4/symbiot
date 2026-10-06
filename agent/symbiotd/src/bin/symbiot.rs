@@ -406,14 +406,19 @@ fn cmd_doctor(socket: &PathBuf, json_mode: bool) -> i32 {
         fix: None,
     });
 
-    // group membership — the thing that actually stops people using it (D-071)
-    let in_group = std::process::Command::new("id")
-        .arg("-nG")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace()
-             .any(|g| g == "symbiot"))
-        .unwrap_or(false);
+    // group membership — the thing that actually stops people using it (D-071).
+    //
+    // Read from /proc and getgrnam rather than shelling out to `id -nG`. Two
+    // reasons, and the second is the load-bearing one: a subprocess is the wrong
+    // tool for a question the kernel already answered, and
+    // `std::process::Command` pulls in `pidfd_spawnp`/`pidfd_getpid`, which are
+    // GLIBC_2.39. That single call raised the package's glibc floor from 2.36 to
+    // 2.39 and made it refuse to install on Debian 12 — which D-015 lists as a
+    // supported platform.
     let am_root = unsafe { libc_getuid() } == 0;
+    let in_group = group_gid("symbiot")
+        .map(|gid| own_groups().contains(&gid))
+        .unwrap_or(false);
     checks.push(Check {
         name: "membership of group symbiot",
         ok: in_group || am_root,
@@ -488,4 +493,48 @@ fn cmd_doctor(socket: &PathBuf, json_mode: bool) -> i32 {
 extern "C" {
     #[link_name = "getuid"]
     fn libc_getuid() -> u32;
+    #[link_name = "getgrnam"]
+    fn libc_getgrnam(name: *const i8) -> *const CGroup;
+}
+
+#[repr(C)]
+struct CGroup {
+    gr_name: *const i8,
+    gr_passwd: *const i8,
+    gr_gid: u32,
+    gr_mem: *const *const i8,
+}
+
+/// The gid of a named group, if it exists.
+fn group_gid(name: &str) -> Option<u32> {
+    let c = std::ffi::CString::new(name).ok()?;
+    let g = unsafe { libc_getgrnam(c.as_ptr()) };
+    if g.is_null() {
+        return None;
+    }
+    Some(unsafe { (*g).gr_gid })
+}
+
+/// This process's gids, primary and supplementary, from /proc/self/status.
+///
+/// Supplementary matters: `usermod -aG symbiot ek` grants a SUPPLEMENTARY
+/// group, so checking only the primary gid would report "not a member" for
+/// every correctly configured user.
+fn own_groups() -> Vec<u32> {
+    let mut out = Vec::new();
+    if let Ok(f) = std::fs::File::open("/proc/self/status") {
+        use std::io::Read as _;
+        let mut text = String::new();
+        if f.take(16 * 1024).read_to_string(&mut text).is_ok() {
+            for line in text.lines() {
+                if let Some(rest) = line.strip_prefix("Gid:") {
+                    out.extend(rest.split_whitespace().filter_map(|g| g.parse::<u32>().ok()));
+                }
+                if let Some(rest) = line.strip_prefix("Groups:") {
+                    out.extend(rest.split_whitespace().filter_map(|g| g.parse::<u32>().ok()));
+                }
+            }
+        }
+    }
+    out
 }

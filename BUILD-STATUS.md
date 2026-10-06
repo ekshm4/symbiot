@@ -33,7 +33,7 @@ events flowing capture → redactor → queue → normalizer → store → subsc
 | | |
 |---|---|
 | **The acceptance test's main clause** | "install the `.deb` on a clean VM and see live process starts" has **not** run. The binaries need **glibc 2.38**; Debian 12 has 2.36 and Ubuntu 22.04 has 2.35. What *is* verified is that the package **refuses** such a system (`Depends: libc6 (>= 2.38)`) instead of installing something that cannot run. The floor was 2.39 until a `std::process::Command` call was removed from `symbiot doctor` — that one subprocess, asking a question the kernel had already answered, pulled in `pidfd_spawnp` and raised the floor past a platform D-015 lists as supported. The remaining 2.38 is `__isoc23_strtol` from SQLCipher's C and resists compiler flags; the fix is a build container on the oldest supported distribution, as a release pipeline would do. |
-| **`ebpf-process`** | **Probes written and proven in guests; not yet wired into `symbiotd`.** `agent/symbiotd-ebpf` has four tracepoint programs (execve argv, exec, fork, exit) and `agent/ebpf-probe` loads them. `packaging/acceptance/ebpf.sh` reports **14 pass / 0 fail / 2 noted** as root on Debian 12 (6.1), Ubuntu 22.04 (5.15) and Fedora 44 (6.19). The two notes: behaviour 3's `exit_code`/`signal` (needs CO-RE; the probe ships 0) and that no argument truncation happened to occur in those runs. `agent/symbiotd/src/capture.rs` is still the **`/proc` poller** and stays that way until the probes are wired in — it says so in its header, in the module health it reports, and in tests asserting it sees `sleep` and **misses** `/bin/true`. |
+| **`ebpf-process`** | **Implemented and live in `symbiotd`.** Four tracepoint programs in `agent/symbiotd-ebpf`, loaded by `agent/ebpf-probe`, converted to contract events by `agent/symbiotd/src/ebpf_capture.rs`. `capture::Source` prefers them and falls back to the `/proc` poller only when they cannot load, reporting a different module id (`capture.ebpf_process` vs `capture.process_poll`), marking the fallback degraded, and stating the poller's limitation in the note. Proven as root on Fedora 44: **10 pass / 0 fail**, including 20 of 20 `/bin/true` execs reaching the tool API — which `capture.rs`'s own test asserts the poller sees **zero** of. Open: behaviour 3's `exit_code`/`signal` (needs CO-RE; ships 0). |
 | **The Tauri shell** | Needs `libwebkit2gtk-4.1-dev` (119 packages, and a mesa upgrade on a live session). `tools/dev/bridge.mjs` stands in so the screens can be seen against the real Agent in a browser. |
 | **redaction behaviour 7** | 20 µs p99 budget: measured 19–29 µs across identical runs on an idle machine. The spread straddles the budget, so the test reports the distribution and asserts a regression bound rather than claiming a pass. Contrast `event-queue` behaviour 1: 0.18 µs against 5 µs, a 28× margin. |
 | **arm64** | Nothing has run on it. No `qemu-system-aarch64` here. This is the gap D-078 turns on. |
@@ -105,4 +105,51 @@ the slice, so a misaligned one fails exactly that way; the same bytes read with
 `aya::include_bytes_aligned!`. Worth knowing too: `Ebpf::load` parses before it
 needs any privilege, so this class of failure reproduces unprivileged on the host
 in seconds and never needs a VM.
+
+## The eBPF feature flag, and why packaging enforces it
+
+`symbiotd`'s `ebpf` cargo feature is **off by default**, because building the
+probes needs a nightly toolchain and `bpf-linker`, and a plain
+`cargo build` on a stable toolchain has to keep working.
+
+That default is wrong for a package. An Agent built without it starts, reports
+`capture: capturing`, and silently runs the poller — which misses precisely the
+short-lived processes the capture exists to catch. So `packaging/build-deb.sh`
+**refuses to package** a `symbiotd` that does not contain the eBPF module
+string. The refusal is verified in both directions: a default build is rejected,
+not merely an eBPF build accepted.
+
+Two acceptance scripts, both needing no host root:
+
+| script | what it answers |
+|---|---|
+| `packaging/acceptance/ebpf.sh` | do the probes work on this kernel? |
+| `packaging/acceptance/ebpf-wired.sh` | does **`symbiotd`** actually use them? |
+
+The second is the one that would catch a regression to the poller, and its
+decisive check is the short-lived process.
+
+### Still blocked: the dpkg acceptance matrix
+
+`packaging/acceptance/inc0.sh` is dpkg-based and **cannot run on any image we
+have**. The package's glibc floor is **2.38**; Debian 12 is 2.36 and Ubuntu
+22.04 is 2.35, and Fedora 44 (2.43) has no dpkg. So the eBPF wiring was proven
+on Fedora instead.
+
+Narrowed this session — exactly **one** symbol pins the floor:
+
+```
+__isoc23_strtol (GLIBC_2.38)   <- sqlcipher's sqlite3.o, via libsqlite3-sys
+```
+
+glibc redirects `strtol` to it only under `__STDC_VERSION__ > 201710L`, and in
+isolation `-std=gnu17` suppresses it on this gcc (13.3, which already defaults
+to gnu17). But neither `CFLAGS` nor `CFLAGS_x86_64_unknown_linux_gnu` reaches
+that compile — a forced rebuild of `libsqlite3-sys` shows no `-std` on any
+command line and keeps the symbol. So the flag is not the lever here.
+
+The route that will work is building in a container with an older glibc, which
+also removes the need to chase this. **The musl-static route is closed**: the
+pure-Rust crates cross-compile fine (`probe-test` does), but SQLCipher is C and
+needs `x86_64-linux-musl-gcc`, which is not installed and needs root to install.
 

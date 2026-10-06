@@ -44,6 +44,8 @@ mkdir -p "$HERE/logs"
 case "$IMAGE" in
   debian-12)   BASE="$CACHE/debian-12.qcow2" ;;
   ubuntu-2204) BASE="$CACHE/ubuntu-2204.img" ;;
+  # The spec's acceptance VM (20-increments/inc-0 "Done when").
+  ubuntu-2404) BASE="$CACHE/ubuntu-2404.img" ;;
   fedora)      BASE="$CACHE/fedora.qcow2" ;;
   *) echo "unknown image: $IMAGE" >&2; exit 2 ;;
 esac

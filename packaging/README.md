@@ -45,3 +45,53 @@ those; `postrm` says so rather than implying the system is clean. No rpm or
 Arch packaging — S10 noted rpm has no purge, so behaviour 4 needs an rpm answer
 of its own. **The package has never been installed**: that needs root, and a
 clean-VM install is increment 0's acceptance test.
+
+## The acceptance test
+
+```sh
+./packaging/build-deb.sh
+GUEST_DEADLINE=1800 ./packaging/run-acceptance.sh \
+    packaging/acceptance/inc0.sh debian-12 2048 \
+    "dist/symbiot_0.1.0_amd64.deb:/root/symbiot.deb"
+```
+
+`run-acceptance.sh` needs **no host root**: a qcow2 overlay per run, a NoCloud
+seed built with `xorriso`, QEMU user-mode networking, serial console for output.
+Inside the guest we *are* root, which is what makes this runnable where `sudo`
+is not available. It is derived from `spikes/S4/run-guest.sh` and **committed**,
+because S1 and S10 lost theirs to a session scratchpad and could not afterwards
+be reproduced as their write-ups described.
+
+### It does not pass yet, and the reason is the point
+
+The binaries are built on Ubuntu 24.04 and need **glibc 2.39**. Every cached
+image is older — Debian 12 has 2.36, Ubuntu 22.04 has 2.35 — so the main clause
+of increment 0's "Done when" (*install, then see live process starts*) has not
+run.
+
+What the test **does** verify is that the package now refuses such a system:
+
+```
+symbiot : Depends: libc6 (>= 2.39) but 2.36-9+deb12u14 is to be installed
+```
+
+Before `Depends` carried a version, apt installed happily and every binary then
+died on `GLIBC_2.39 not found`. A refusal is the correct failure; a successful
+install of something that cannot run is not.
+
+### To finish it
+
+Either fetch the image the spec actually names —
+
+```sh
+cd ~/.cache/symbiot-s1-vms
+wget -c https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img \
+     -O ubuntu-2404.img     # ~600 MB; a partial download is already there
+./packaging/run-acceptance.sh packaging/acceptance/inc0.sh ubuntu-2404 2048 \
+    "dist/symbiot_0.1.0_amd64.deb:/root/symbiot.deb"
+```
+
+— or, better for a release, build against the **oldest** supported glibc so one
+package installs everywhere. D-015 lists Debian 12, so an amd64 build made on
+24.04 is wrong regardless of this test. musl-static would also work but
+collides with SQLCipher's C dependencies.

@@ -24,6 +24,15 @@ fn main() {
                 _ => note += 1,
             }
             println!("EBPF_CHECK {:<4} {} — {}", $k, $n, $d);
+            // FLUSH every mark. The guest runs this through `| tee`, so stdout
+            // is block-buffered and nothing reaches the serial console until
+            // the process exits. When a later phase hung, the run produced no
+            // output at all — including every check that had already passed —
+            // and looked identical to a guest that never booted.
+            {
+                use std::io::Write as _;
+                let _ = std::io::stdout().flush();
+            }
         }};
     }
 
@@ -376,18 +385,41 @@ fn main() {
             // earlier checks need theirs.
             let before = s[ST_RINGBUF_FULL as usize];
             let mut flooded = 0usize;
-            let mut kids = Vec::new();
-            for _ in 0..3000 {
-                match Command::new("/bin/true").spawn() {
-                    Ok(c) => {
-                        kids.push(c);
-                        flooded += 1;
-                    }
-                    Err(_) => break,
-                }
+            // In BATCHES, reaping each one. An earlier version held 3000
+            // children at once: the guest stopped responding partway through
+            // and the run produced no output at all, including the checks that
+            // had already passed before it. Concurrency is the thing to bound,
+            // not the total — the ring holds roughly 950 events and each
+            // process yields two, so 800 is already ample.
+            //
+            // Flush first, so everything proven above is on the wire before
+            // this phase can disturb the machine.
+            use std::io::Write as _;
+            let _ = std::io::stdout().flush();
+            println!("EBPF_LOG flood phase starting (ringbuf_full={before})");
+            {
+                use std::io::Write as _;
+                let _ = std::io::stdout().flush();
             }
-            for mut c in kids {
-                let _ = c.wait();
+            'flood: for batch in 0..8 {
+                let mut kids = Vec::with_capacity(100);
+                for _ in 0..100 {
+                    match Command::new("/bin/true").spawn() {
+                        Ok(c) => {
+                            kids.push(c);
+                            flooded += 1;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let empty = kids.is_empty();
+                for mut c in kids {
+                    let _ = c.wait();
+                }
+                if empty {
+                    println!("EBPF_LOG flood stopped early at batch {batch}");
+                    break 'flood;
+                }
             }
             std::thread::sleep(Duration::from_millis(300));
             let after = probes

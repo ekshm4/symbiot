@@ -95,8 +95,16 @@ EOF
   # nftables and the dummy module are not guaranteed in a cloud image. Try to
   # install, but never let a failure stop the run: the guest script reports what
   # it could not do, which is more useful than an empty log.
-  echo "  - [ sh, -c, 'apt-get update -qq || true' ]"
-  echo "  - [ sh, -c, 'apt-get install -y -qq ca-certificates nftables systemd-container || true' ]"
+  # apt is OPT-IN, via GUEST_APT=1. These packages exist for the scripts that
+  # need nftables or a container; a probe run needs none of them. Paying for an
+  # apt update plus three packages makes every run depend on network speed and
+  # on how busy the host is: with the host compiling, a guest spent its entire
+  # budget here and produced NO output at all, which is indistinguishable from
+  # a guest that never booted.
+  if [ "${GUEST_APT:-0}" = "1" ]; then
+    echo "  - [ sh, -c, 'apt-get update -qq || true' ]"
+    echo "  - [ sh, -c, 'apt-get install -y -qq ca-certificates nftables systemd-container || true' ]"
+  fi
   echo "  - [ sh, -c, '/root/guest.sh 2>&1 | tee /root/guest.out' ]"
   echo "  - [ sh, -c, 'echo GUEST_HARNESS_COMPLETE' ]"
   echo "power_state:"

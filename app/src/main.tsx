@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { FakeAgentClient } from "./testkit/fakeAgent";
+import { BridgeAgentClient } from "./dev/bridgeAgent";
 import "./ui/tokens.css";
 import "./app.css";
 
@@ -32,8 +33,18 @@ const agent = new FakeAgentClient("dev", {
   batchSize: 1,
 });
 
+// With VITE_SYMBIOT_BRIDGE set, the screens run against the REAL Agent through
+// tools/dev/bridge.mjs. Without it, the testkit fake, so `npm run dev` works
+// with nothing else running.
+const bridge = import.meta.env.VITE_SYMBIOT_BRIDGE as string | undefined;
+const client = bridge ? new BridgeAgentClient(bridge) : agent;
+if (bridge) {
+  // eslint-disable-next-line no-console
+  console.info(`[symbiot] using the dev bridge at ${bridge} (read-only)`);
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App agent={agent} />
+    <App agent={client} />
   </StrictMode>,
 );

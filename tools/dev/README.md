@@ -27,3 +27,19 @@ screens work" would rest on the mock being right.
 path. A bridge that could perform actions would be an unauthenticated hole in
 P4's "one control path into an Agent", on a port with no authentication at all.
 If you need to drive an action, use `symbiot` over the socket.
+
+## Checking it works
+
+```sh
+./agent/symbiotd/target/release/symbiotd --dev &
+node tools/dev/bridge.mjs --socket /tmp/symbiot-dev/symbiotd.sock &
+node --experimental-strip-types app/src/dev/bridge-check.ts
+```
+
+11 checks against the real Agent: status, stored events, a ULID whose timestamp
+decodes to now, the `events.query` limit, the refusal to write, and live events
+arriving over SSE in order.
+
+`app/src/dev/bridgeAgent.ts` reads the stream with `fetch` and a streaming body
+rather than `EventSource`, because that works in Node as well as a browser — so
+this path can be tested outside one. `EventSource`-only code could not be.

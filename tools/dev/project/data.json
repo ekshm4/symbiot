@@ -1,6 +1,6 @@
 {
- "generated": "2026-10-06 20:20",
- "commit": "acf41e8 pipeline: extract one turn into the library and test its ordering",
+ "generated": "2026-10-06 20:22",
+ "commit": "015c9f7 packaging: cover the shipped preflight, and show the packaging suite on the progress page",
  "branch": "build/inc-0-step-0",
  "spikes": [
   {

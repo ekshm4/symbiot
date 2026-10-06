@@ -86,9 +86,9 @@ no host root, because the root is in the guest.
 
 | image | kernel | glibc | `exec.filename` | `fork.parent_pid` | `fork.child_pid` | `exit.pid` | result |
 |---|---|---|---|---|---|---|---|
-| debian-12 | 6.1.0-53 | 2.36 | 8 | 24 | 44 | 4 | 14/0/2 |
-| ubuntu-2204 | 5.15.0-194 | 2.35 | 8 | 24 | 44 | 4 | 14/0/2 |
-| fedora | 6.19.10-300.fc44 | 2.43 | 8 | **12** | **20** | 4 | 14/0/2 |
+| debian-12 | 6.1.0-53 | 2.36 | 8 | 24 | 44 | 4 | 19/0/0 |
+| ubuntu-2204 | 5.15.0-194 | 2.35 | 8 | 24 | 44 | 4 | 19/0/0 |
+| fedora | 6.19.10-300.fc44 | 2.43 | 8 | **12** | **20** | 4 | 19/0/0 |
 
 **Fedora's fork offsets differ from the other two**, which is the point: the
 loader reads every offset from `/sys/kernel/tracing/events/<cat>/<name>/format`
@@ -202,4 +202,20 @@ tests built from real format text from the matrix kernels.
 
 The lesson that generalises: a lookup that cannot fail is not therefore correct.
 Both wrong answers here were plausible small integers.
+
+### Two checks that used to prove nothing
+
+`ringbuf_loss_reported` was a hardcoded `"ok"` that printed whatever
+`ringbuf_full` happened to be — always 0, because nothing had ever filled the
+ring. `args_truncated_and_redacted` printed "truncation seen this run: false"
+and passed. Neither path had executed in any run on any kernel.
+
+Both now induce the condition. An 8000-byte argv (40 arguments of 200) against
+16 slots of 256 makes the event carry the truncation flag, and a flood of 800
+execs with nothing draining takes `ringbuf_full` from 0 to **624** on all three
+kernels. The flood runs last, after every other assertion, because its purpose
+is to destroy events the earlier checks need.
+
+The generalisable part: **a check that cannot fail is not a check.** Both of
+these reported success for runs in which the thing they describe never happened.
 

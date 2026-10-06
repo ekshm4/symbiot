@@ -278,32 +278,14 @@ fn main() {
                     }
                 }
 
-                // Drain, normalize, store, publish.
-                let raw = queue.drain(500);
-                if !raw.is_empty() {
-                    let mut batch = Vec::with_capacity(raw.len());
-                    for r in raw {
-                        match normalizer.normalize(r, &now_rfc3339()) {
-                            Ok(e) => batch.push(e),
-                            Err(_) => { /* counted in the normalizer */ }
-                        }
-                    }
-                    if !batch.is_empty() {
-                        if let Err(e) = store.lock().expect("store").insert_batch(&batch) {
-                            eprintln!("symbiotd: store: {e}");
-                        }
-                        // normalization behaviour 7: publish after enrichment.
-                        let sets = live.lock().expect("live").clone();
-                        for s in sets {
-                            let mut g = s.lock().expect("subs");
-                            for e in &batch {
-                                g.offer(e);
-                            }
-                        }
-                        for _ in &batch {
-                            health.record_event();
-                        }
-                    }
+                // Drain, normalize, store, publish — one turn, in
+                // `pipeline::pump` so the ordering is testable. It used to be
+                // inline here, where nothing could reach it.
+                let st = symbiotd::pipeline::pump(
+                    &queue, &normalizer, &store, &live, Some(&health), &now_rfc3339(),
+                );
+                if let Some(e) = st.store_error {
+                    eprintln!("symbiotd: store: {e}");
                 }
 
                 health.set_queue_depth(queue.len() as u64);

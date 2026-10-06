@@ -1,0 +1,99 @@
+//! One turn of the event pipeline — `03-agent/03-event-pipeline/normalization`,
+//! behaviours 6 and 7.
+//!
+//! This used to live inline in `bin/symbiotd.rs`, which meant the single most
+//! important ordering in the Agent — normalize, store, THEN publish — had no
+//! test at all. The order matters in both directions:
+//!
+//!   * publishing before storing would let a subscriber see an event that a
+//!     later query cannot find, so the live view and the history disagree;
+//!   * publishing a raw event would hand subscribers something with no
+//!     sequence, no id and no envelope, which the App cannot place in order.
+
+use crate::health::Health;
+use crate::normalize::Normalizer;
+use crate::queue::EventQueue;
+use crate::store::EventStore;
+use crate::subs::SubscriptionSet;
+use serde_json::Value;
+use std::sync::{Arc, Mutex};
+
+/// Behaviour 6: at most 500 events per batch.
+pub const BATCH_MAX: usize = 500;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct PumpStats {
+    /// Taken off the queue this turn.
+    pub drained: usize,
+    /// Survived normalization.
+    pub normalized: usize,
+    /// Refused by the normalizer, so neither stored nor published.
+    pub rejected: usize,
+    /// Written to the store.
+    pub stored: usize,
+    /// Offered to subscriptions, summed over all of them.
+    pub published: usize,
+    /// Set when the store refused the batch. Nothing is published in that
+    /// case: a subscriber must never be told about an event the history does
+    /// not have.
+    pub store_error: Option<String>,
+}
+
+/// Drain, normalize, store, publish — in that order, once.
+pub fn pump(
+    queue: &EventQueue,
+    normalizer: &Normalizer,
+    store: &Mutex<EventStore>,
+    live: &Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>,
+    health: Option<&Health>,
+    now_rfc3339: &str,
+) -> PumpStats {
+    let mut st = PumpStats::default();
+    let raw = queue.drain(BATCH_MAX);
+    st.drained = raw.len();
+    if raw.is_empty() {
+        return st;
+    }
+
+    let mut batch: Vec<Value> = Vec::with_capacity(raw.len());
+    for r in raw {
+        match normalizer.normalize(r, now_rfc3339) {
+            Ok(e) => batch.push(e),
+            // The normalizer counts rejects per module itself; this only
+            // needs to know the event goes no further.
+            Err(_) => st.rejected += 1,
+        }
+    }
+    st.normalized = batch.len();
+    if batch.is_empty() {
+        return st;
+    }
+
+    // Store FIRST. If the write fails, publish nothing: a live subscriber
+    // seeing an event that `events.query` cannot return is worse than a gap,
+    // because it makes the history look like it lost something.
+    if let Err(e) = store.lock().expect("store").insert_batch(&batch) {
+        st.store_error = Some(e.to_string());
+        return st;
+    }
+    st.stored = batch.len();
+
+    // Behaviour 7: publish AFTER enrichment, so every subscriber gets the
+    // normalized event with its envelope rather than the raw one.
+    let sets = live.lock().expect("live").clone();
+    for s in sets {
+        let mut g = s.lock().expect("subs");
+        for e in &batch {
+            if g.offer(e) > 0 {
+                st.published += 1;
+            }
+        }
+    }
+
+    if let Some(h) = health {
+        for _ in &batch {
+            h.record_event();
+        }
+    }
+    st
+}

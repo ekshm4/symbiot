@@ -74,9 +74,16 @@ MAP = {
                    "ebpf-wired.sh confirms both through the tool API"),
     "ag-02-capture-core__ebpf-process__lineage_built": (
         "passing", "ebpf.sh: lineage runs oldest-ancestor-first and is capped at 16"),
-    # args_truncated_and_redacted and ringbuf_loss_reported are deliberately NOT
-    # marked: both checks report ok having seen no truncation and no loss, so
-    # neither demonstrates that the condition is reported when it occurs.
+    # These two used to be left unmarked: both checks reported ok having seen
+    # no truncation and no loss, which demonstrated nothing. The checks now
+    # induce the condition, so they assert something.
+    "ag-02-capture-core__ebpf-process__args_truncated_and_redacted": (
+        "passing", "ebpf.sh: an 8000-byte argv (40 args of 200) against 16 slots of 256 "
+                   "was spawned on purpose; the event carried the truncation flag and "
+                   "args_trunc read 1"),
+    "ag-02-capture-core__ebpf-process__ringbuf_loss_reported": (
+        "passing", "ebpf.sh: 800 execs with nothing draining raised ringbuf_full from 0 "
+                   "to 624, so loss is counted rather than silent"),
 
     "ag-02-capture-core__redaction__pattern_redaction": (
         "passing", "redaction_corpus.rs: every_labeled_secret_is_redacted"),
@@ -134,8 +141,16 @@ MAP = {
     "ag-12-tool-api__local-socket-server__hello_first": (
         "passing", "ebpf-wired.sh over the real socket: any method before system.hello is "
                    "refused NOT_AUTHENTICATED with 'system.hello must come first'"),
-    # framing_limits, dispatch_rules and client_limit: no test covers the 4 MB
-    # frame cap, the per-method dispatch table or the client ceiling.
+    "ag-12-tool-api__local-socket-server__framing_limits": (
+        "passing", "socket_server.rs: a frame over 4 MB is refused and the connection "
+                   "closes, a 1 MB frame is still served, and a line of garbage does not "
+                   "take the server down for the next connection"),
+    "ag-12-tool-api__local-socket-server__dispatch_rules": (
+        "passing", "socket_server.rs: a method before hello is NOT_AUTHENTICATED, a wrong "
+                   "protocol major is PROTOCOL_VERSION, an unknown method is NOT_FOUND"),
+    "ag-12-tool-api__local-socket-server__client_limit": (
+        "passing", "socket_server.rs: the 21st concurrent client is refused RATE_LIMITED "
+                   "naming the limit, and a slot frees when a client leaves"),
 
     "ag-12-tool-api__tool-registry__list_filtered": (
         "passing", "toolapi_parts.rs: the_list_is_filtered_by_actor_and_remote_and_sorted_by_name"),
@@ -217,7 +232,19 @@ MAP = {
     "fe-01-ui-shell__window-and-titlebar__resize_edges": (
         "skipped", "the tracker asks for e2e. A component test asserts all eight edges and "
                    "corners start native resizing against a mock; no Tauri shell exists yet"),
-    # design-system-components: no design-system test file exists.
+    "fe-01-ui-shell__design-system-components__tokens_only_lint": (
+        "passing", "components.test.tsx: no literal colour anywhere in src outside "
+                   "tokens.css, paired with a check that tokens.css really holds them"),
+    "fe-01-ui-shell__design-system-components__focus_visible": (
+        "passing", "components.test.tsx: every interactive component renders a real "
+                   "<button>, tokens.css carries a :focus-visible outline rule naming "
+                   "each interactive element, and nothing does outline:none"),
+    "fe-01-ui-shell__design-system-components__icon_labels_required": (
+        "passing", "components.test.tsx: an icon-only control exposes its label, its icon "
+                   "is aria-hidden, and a @ts-expect-error asserts the prop is required"),
+    "fe-01-ui-shell__design-system-components__reduced_motion": (
+        "passing", "components.test.tsx: the indicator animates only when asked, and "
+                   "tokens.css stops animation for BOTH the OS preference and ui.motion"),
 
     # ----------------------------------------- 01-frontend/03-user-layer
     "fe-03-user-layer__event-stream-view__paced_stream": (

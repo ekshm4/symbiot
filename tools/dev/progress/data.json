@@ -1,17 +1,11 @@
 {
- "generated": "2026-10-06 15:25",
- "commit": "e1f2d62 tools: add a build-progress page generated from measured results",
+ "generated": "2026-10-06 15:35",
+ "commit": "235fcc7 tools: add a project-progress page generated from the repos",
  "tests": [
   {
    "build": "symbiotd (default)",
    "file": "?",
    "name": "redact::prefix_agreement::every_listed_prefix_is_actually_matched",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
-   "name": "the_poller_is_never_reported_as_healthy",
    "status": "pass"
   },
   {
@@ -23,13 +17,19 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "a_build_without_the_feature_says_that_specifically",
+   "name": "the_poller_is_never_reported_as_healthy",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "?",
    "name": "start_always_yields_a_working_source",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "a_build_without_the_feature_says_that_specifically",
    "status": "pass"
   },
   {
@@ -65,25 +65,25 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "a_modules_table_is_accepted_without_a_warning",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
    "name": "an_unknown_category_or_type_pair_is_rejected_not_coerced",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "events_missing_required_fields_are_rejected_and_counted_per_module",
+   "name": "a_modules_table_is_accepted_without_a_warning",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "?",
    "name": "the_category_type_table_matches_the_event_schema",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "events_missing_required_fields_are_rejected_and_counted_per_module",
    "status": "pass"
   },
   {
@@ -101,13 +101,13 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "values_from_the_file_override_defaults",
+   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
+   "name": "values_from_the_file_override_defaults",
    "status": "pass"
   },
   {
@@ -131,13 +131,13 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "drain_returns_highest_priority_first",
+   "name": "no_report_before_the_interval_elapses",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "no_report_before_the_interval_elapses",
+   "name": "drain_returns_highest_priority_first",
    "status": "pass"
   },
   {
@@ -215,12 +215,6 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "agent_start_and_end_carry_version_kernel_and_uptime",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
    "name": "each_stage_records_a_duration_in_order",
    "status": "pass"
   },
@@ -233,7 +227,19 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
+   "name": "agent_start_and_end_carry_version_kernel_and_uptime",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
    "name": "shutdown_is_the_reverse_of_startup",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
    "status": "pass"
   },
   {
@@ -251,7 +257,7 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
+   "name": "the_lock_is_exclusive_and_released_when_the_holder_drops",
    "status": "pass"
   },
   {
@@ -263,19 +269,7 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "the_lock_is_exclusive_and_released_when_the_holder_drops",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
    "name": "a_key_readable_by_others_means_storage_refuses_to_open",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
-   "name": "two_keys_are_not_the_same_key",
    "status": "pass"
   },
   {
@@ -287,25 +281,7 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "stored_events_round_trip_and_query_newest_first",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
-   "name": "the_database_cannot_be_read_without_the_key",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
-   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
-   "name": "the_sequence_resumes_across_a_restart",
+   "name": "two_keys_are_not_the_same_key",
    "status": "pass"
   },
   {
@@ -317,7 +293,25 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "a_client_may_hold_at_most_16_subscriptions",
+   "name": "stored_events_round_trip_and_query_newest_first",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "the_sequence_resumes_across_a_restart",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "the_database_cannot_be_read_without_the_key",
    "status": "pass"
   },
   {
@@ -329,19 +323,13 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
+   "name": "a_client_may_hold_at_most_16_subscriptions",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
    "name": "a_reversible_write_must_name_an_undo_tool",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
-   "name": "an_invalid_descriptor_disables_only_that_tool",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
-   "name": "only_matching_events_are_buffered",
    "status": "pass"
   },
   {
@@ -353,7 +341,25 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
+   "name": "an_invalid_descriptor_disables_only_that_tool",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
    "name": "args_are_validated_and_the_first_error_names_its_json_pointer",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "only_matching_events_are_buffered",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "?",
+   "name": "status_carries_everything_behaviour_1_lists",
    "status": "pass"
   },
   {
@@ -365,7 +371,7 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "status_carries_everything_behaviour_1_lists",
+   "name": "the_over_budget_event_needs_the_whole_window_not_one_sample",
    "status": "pass"
   },
   {
@@ -395,12 +401,6 @@
   {
    "build": "symbiotd (default)",
    "file": "?",
-   "name": "the_over_budget_event_needs_the_whole_window_not_one_sample",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "?",
    "name": "overflow_drops_the_oldest_and_reports_the_count_once",
    "status": "pass"
   },
@@ -419,13 +419,19 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
+   "name": "start_always_yields_a_working_source",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
    "name": "unprivileged_falls_back_to_the_poller_and_says_why",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "start_always_yields_a_working_source",
+   "name": "a_build_with_the_feature_reports_the_kernels_refusal_not_a_missing_feature",
    "status": "pass"
   },
   {
@@ -443,25 +449,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "a_build_with_the_feature_reports_the_kernels_refusal_not_a_missing_feature",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
    "name": "a_missing_file_means_all_defaults_and_is_not_an_error",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
-   "name": "a_malformed_file_is_an_error_rather_than_a_silent_fallback",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
-   "name": "a_rejected_event_does_not_burn_a_sequence_number",
    "status": "pass"
   },
   {
@@ -473,13 +461,25 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "a_modules_table_is_accepted_without_a_warning",
+   "name": "an_unknown_category_or_type_pair_is_rejected_not_coerced",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "an_unknown_category_or_type_pair_is_rejected_not_coerced",
+   "name": "a_rejected_event_does_not_burn_a_sequence_number",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
+   "name": "a_malformed_file_is_an_error_rather_than_a_silent_fallback",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
+   "name": "a_modules_table_is_accepted_without_a_warning",
    "status": "pass"
   },
   {
@@ -491,13 +491,19 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
+   "name": "events_missing_required_fields_are_rejected_and_counted_per_module",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
    "name": "the_normalizer_assigns_the_envelope",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "events_missing_required_fields_are_rejected_and_counted_per_module",
+   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
    "status": "pass"
   },
   {
@@ -510,12 +516,6 @@
    "build": "symbiotd +ebpf",
    "file": "?",
    "name": "values_from_the_file_override_defaults",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
-   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
    "status": "pass"
   },
   {
@@ -539,12 +539,6 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "drain_returns_highest_priority_first",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
    "name": "priority_classes_match_the_spec_list",
    "status": "pass"
   },
@@ -552,6 +546,12 @@
    "build": "symbiotd +ebpf",
    "file": "?",
    "name": "no_report_before_the_interval_elapses",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
+   "name": "drain_returns_highest_priority_first",
    "status": "pass"
   },
   {
@@ -629,6 +629,12 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
+   "name": "kernel_versions_parse",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
    "name": "shutdown_is_the_reverse_of_startup",
    "status": "pass"
   },
@@ -641,19 +647,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "kernel_versions_parse",
+   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
    "name": "the_startup_order_is_the_one_the_spec_lists",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
-   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
    "status": "pass"
   },
   {
@@ -683,31 +683,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "two_keys_are_not_the_same_key",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
    "name": "the_key_is_256_bits_at_0600_in_a_0700_directory",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "stored_events_round_trip_and_query_newest_first",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
-   "name": "the_database_cannot_be_read_without_the_key",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
-   "name": "migrations_run_once_in_order_and_are_recorded",
+   "name": "two_keys_are_not_the_same_key",
    "status": "pass"
   },
   {
@@ -719,19 +701,25 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
+   "name": "migrations_run_once_in_order_and_are_recorded",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
+   "name": "stored_events_round_trip_and_query_newest_first",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
    "name": "the_database_opens_cleanly_after_an_abrupt_stop",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "a_client_may_hold_at_most_16_subscriptions",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "?",
-   "name": "a_reversible_write_must_name_an_undo_tool",
+   "name": "the_database_cannot_be_read_without_the_key",
    "status": "pass"
   },
   {
@@ -743,13 +731,25 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "an_invalid_descriptor_disables_only_that_tool",
+   "name": "a_reversible_write_must_name_an_undo_tool",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
+   "name": "a_client_may_hold_at_most_16_subscriptions",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
    "name": "an_unsupported_schema_keyword_is_refused_rather_than_ignored",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "?",
+   "name": "an_invalid_descriptor_disables_only_that_tool",
    "status": "pass"
   },
   {
@@ -767,13 +767,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "status_carries_everything_behaviour_1_lists",
+   "name": "pause_and_resume_flip_the_state_without_tearing_anything_down",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "?",
-   "name": "pause_and_resume_flip_the_state_without_tearing_anything_down",
+   "name": "status_carries_everything_behaviour_1_lists",
    "status": "pass"
   },
   {

@@ -1,4 +1,5 @@
 //! The Symbiot Agent (`symbiotd`) — increment 0 walking skeleton.
+pub mod compat;
 pub mod redact;
 pub mod queue;
 pub mod config;

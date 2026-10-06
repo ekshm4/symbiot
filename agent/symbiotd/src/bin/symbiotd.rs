@@ -204,7 +204,17 @@ fn main() {
     }
 
     let listener = log.run(Stage::ToolApi, || match bind(&cfg.api.socket) {
-        Ok(l) => l,
+        Ok((l, group_warning)) => {
+            if let Some(why) = group_warning {
+                // Loud, because the socket's mode alone looks correct while
+                // every non-root group member is still refused.
+                eprintln!(
+                    "symbiotd: WARNING the tool-API socket is not group-owned by \
+                     symbiot: {why}"
+                );
+            }
+            l
+        }
         Err(e) => {
             eprintln!("symbiotd: cannot bind {}: {e}", cfg.api.socket.display());
             std::process::exit(1);

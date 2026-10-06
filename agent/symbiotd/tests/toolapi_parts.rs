@@ -298,3 +298,54 @@ fn the_over_budget_event_needs_the_whole_window_not_one_sample() {
             "a single over-budget sample must not fire the event");
     assert!(CPU_BUDGET_PCT > 0.0);
 }
+
+// ---------------------------------------------------------------- the socket
+
+/// Behaviour 1 of local-socket-server: `0660 root:symbiot`.
+///
+/// The regression these guard: `bind` set the mode to 0660 and never called
+/// chown, while a comment claimed chown "needs root". The socket was therefore
+/// `root:root` on a real install and every non-root member of the `symbiot`
+/// group was refused — the precise failure D-071 exists to prevent. `ls -l`
+/// shows `srw-rw----`, which looks correct, so nothing caught it until the
+/// package could be installed on a guest at all.
+#[test]
+fn bind_sets_the_mode_and_reports_whether_it_set_the_group() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("symbiotd-sock-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let path = dir.join("agent.sock");
+
+    let (_l, warning) = symbiotd::toolapi::bind(&path).expect("bind");
+    let mode = std::fs::metadata(&path).expect("stat").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o660, "the socket must be 0660");
+
+    // These tests run unprivileged, so group ownership cannot be set — and the
+    // function must SAY so rather than return success. The message is what an
+    // operator reads, so it has to name the actual obstacle.
+    let why = warning.expect(
+        "unprivileged bind cannot chown, so it must report a reason; \
+         returning no reason is how the original bug hid",
+    );
+    assert!(!why.is_empty());
+    assert!(
+        why.contains("symbiot") || why.contains("not root"),
+        "the reason must name the group or the privilege: {why}"
+    );
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn bind_replaces_a_stale_socket_file() {
+    let dir = std::env::temp_dir().join(format!("symbiotd-stale-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    let path = dir.join("agent.sock");
+    // A previous unclean stop leaves the file behind; bind must not fail with
+    // EADDRINUSE, or a crash would require manual cleanup before restart.
+    std::fs::write(&path, b"stale").expect("write stale file");
+    let (_l, _w) = symbiotd::toolapi::bind(&path).expect("bind over a stale file");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+}

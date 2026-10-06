@@ -57,6 +57,8 @@ extern "C" {
         optval: *mut std::ffi::c_void, optlen: *mut u32,
     ) -> i32;
     fn getgrnam(name: *const i8) -> *const Group;
+    fn chown(path: *const i8, owner: u32, group: u32) -> i32;
+    fn geteuid() -> u32;
 }
 
 #[repr(C)]
@@ -142,7 +144,15 @@ fn ok(id: Value, result: Value) -> Value {
 
 /// Create the listener. Behaviour 1: `0660 root:symbiot`, and a stale socket
 /// file is replaced.
-pub fn bind(path: &Path) -> std::io::Result<UnixListener> {
+///
+/// Returns the listener and, when group ownership could NOT be set, the reason.
+/// A caller that ignores the reason ships a socket that looks right — mode
+/// `0660` — while being `root:root`, which denies every non-root member of the
+/// `symbiot` group. That is the exact failure D-071 exists to prevent, and an
+/// earlier version of this function had a comment saying chown "needs root"
+/// without ever calling it, so the socket was never group-owned on a real
+/// install and nothing noticed until the package could be installed at all.
+pub fn bind(path: &Path) -> std::io::Result<(UnixListener, Option<String>)> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -155,10 +165,92 @@ pub fn bind(path: &Path) -> std::io::Result<UnixListener> {
     let l = UnixListener::bind(path)?;
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
-    // Group ownership needs chown, which needs root; when it is not available
-    // the mode is still 0660 and the owner is the running user. The runtime
-    // reports this rather than pretending the socket is group-restricted.
-    Ok(l)
+    let mut warnings: Vec<String> = Vec::new();
+    if let Some(w) = set_socket_group(path, "symbiot") {
+        warnings.push(w);
+    }
+    if let Some(w) = open_socket_directory(path, "symbiot") {
+        warnings.push(w);
+    }
+    Ok((l, if warnings.is_empty() { None } else { Some(warnings.join("; ")) }))
+}
+
+/// Let the group traverse the socket's directory.
+///
+/// Connecting to a Unix socket requires EXECUTE permission on every directory
+/// in its path, so a perfectly group-owned `0660 root:symbiot` socket is still
+/// unreachable if its parent is not. `RuntimeDirectory=symbiot` with
+/// `RuntimeDirectoryMode=0750` and no `Group=` makes systemd create
+/// `/run/symbiot` as `root:root`, and a non-root group member then fails at
+/// `connect` with EACCES — before the Agent's own authorization is ever
+/// consulted, so no amount of correctness in `is_authorised` helps and the
+/// socket's own `ls -l` looks right.
+///
+/// Only a directory NAMED after the group is touched. The Agent must never
+/// chown a shared directory: a `--dev` socket in `/tmp` would otherwise hand
+/// `/tmp` to the group, which is far worse than the problem being fixed.
+fn open_socket_directory(path: &Path, group: &str) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = path.parent()?;
+    if dir.file_name().and_then(|n| n.to_str()) != Some(group) {
+        return Some(format!(
+            "the socket directory {} is not named after the group, so it was \
+             left alone; a non-root member of {group} can only connect if that \
+             directory already allows it",
+            dir.display()
+        ));
+    }
+    let Some(gid) = group_gid(group) else {
+        return Some(format!("group {group} does not exist, so {} was left alone",
+                            dir.display()));
+    };
+    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: the pointer is valid for the duration of the call. u32::MAX is
+    // -1, meaning "leave the owner alone".
+    if unsafe { chown(c.as_ptr() as *const i8, u32::MAX, gid) } != 0 {
+        let err = std::io::Error::last_os_error();
+        return Some(format!("chown of {} to group {group} failed: {err}", dir.display()));
+    }
+    // 0750, not 0755: the group may traverse, everyone else may not. Setting
+    // the mode as well as the group matters, because a directory created with
+    // a stricter mode would still exclude the group after the chown.
+    if let Err(e) = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)) {
+        return Some(format!("chmod 0750 of {} failed: {e}", dir.display()));
+    }
+    None
+}
+
+/// Give the socket away to a group, leaving the owner alone.
+///
+/// `-1` as the uid means "do not change the owner"; passing `0` would be a
+/// different operation that happens to look the same when already root.
+fn set_socket_group(path: &Path, group: &str) -> Option<String> {
+    let Some(gid) = group_gid(group) else {
+        return Some(format!(
+            "group {group} does not exist on this system, so the socket stays \
+             owned by the running user; only root can reach it"
+        ));
+    };
+    let c = match std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) {
+        Ok(c) => c,
+        Err(e) => return Some(format!("socket path is not a valid C string: {e}")),
+    };
+    // SAFETY: both pointers are valid for the duration of the call.
+    let rc = unsafe { chown(c.as_ptr() as *const i8, u32::MAX, gid) };
+    if rc == 0 {
+        return None;
+    }
+    let err = std::io::Error::last_os_error();
+    if unsafe { geteuid() } != 0 {
+        // Running unprivileged (a developer `--dev` run) is a legitimate case,
+        // so say which case it is rather than reporting a bare EPERM.
+        Some(format!(
+            "not root, so the socket is owned by the running user instead of \
+             root:{group} ({err})"
+        ))
+    } else {
+        Some(format!("chown to group {group} (gid {gid}) failed: {err}"))
+    }
 }
 
 pub struct Server {

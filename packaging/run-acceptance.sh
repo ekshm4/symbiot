@@ -130,7 +130,7 @@ REASON=""
 while :; do
   if ! kill -0 "$QPID" 2>/dev/null; then REASON="qemu exited on its own"; break; fi
   if [ $(( $(date +%s) - START )) -gt 20 ] &&
-     grep -q 'GUEST_HARNESS_COMPLETE\|ACCEPT_DONE' "$LOG" 2>/dev/null; then
+     grep -q 'GUEST_HARNESS_COMPLETE\|ACCEPT_DONE\|EBPF_DONE' "$LOG" 2>/dev/null; then
     REASON="sentinel seen"; sleep 3; break
   fi
   if [ "$(date +%s)" -gt "$DEADLINE" ]; then REASON="TIMEOUT after ${GUEST_DEADLINE:-2400} s"; break; fi
@@ -145,7 +145,7 @@ echo
 
 # The serial log prefixes every line with "[   73.6] cloud-init[505]: " and ends
 # lines with CR, so an anchored ^S4_ never matches. Strip both, then extract.
-if ! sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | grep -oE 'ACCEPT_(CHECK|SUMMARY|LOG|DONE).*'; then
+if ! sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | grep -oE '(ACCEPT|EBPF)_(CHECK|SUMMARY|LOG|DONE).*'; then
   echo "[harness] no ACCEPT_ lines in the log. Last 25 lines:"
   sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | tail -25
   exit 1

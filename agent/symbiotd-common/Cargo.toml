@@ -5,5 +5,3 @@ edition = "2021"
 description = "Types shared by the symbiotd eBPF probes and their loader"
 publish = false
 
-[features]
-user = []

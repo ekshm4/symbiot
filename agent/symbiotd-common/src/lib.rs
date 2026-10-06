@@ -96,32 +96,8 @@ pub struct ProcEvent {
     pub args: [[u8; ARG_SLOT]; ARG_SLOTS],
 }
 
-#[cfg(feature = "user")]
-mod user {
-    use super::*;
-
-    /// SAFETY: every field is a plain integer or a fixed-size byte array, so
-    /// any bit pattern is a valid value and reading the kernel's bytes as this
-    /// struct cannot produce an invalid Rust value.
-    unsafe impl aya::Pod for ProcEvent {}
-    unsafe impl aya::Pod for ProcInfo {}
-
-    /// Read a NUL-terminated byte array as a string, stopping at the first NUL.
-    pub fn cstr(b: &[u8]) -> String {
-        let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
-        String::from_utf8_lossy(&b[..end]).into_owned()
-    }
-
-    /// Read the filled argument slots the kernel captured.
-    pub fn argv(slots: &[[u8; ARG_SLOT]; ARG_SLOTS], len: u32) -> Vec<String> {
-        let n = (len as usize).min(ARG_SLOTS);
-        slots[..n]
-            .iter()
-            .map(|s| cstr(s))
-            .filter(|s| !s.is_empty())
-            .collect()
-    }
-}
-
-#[cfg(feature = "user")]
-pub use user::{argv, cstr};
+// The user-side helpers (`cstr`, `argv`, and aya's `Pod` impls) live in
+// `agent/ebpf-probe`, not here. This crate is compiled into the BPF object, so
+// it must stay `no_std` and must not depend on aya — putting std-and-aya code
+// behind a feature flag in a no_std crate means every build has to remember
+// which half it is compiling.

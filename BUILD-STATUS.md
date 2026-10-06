@@ -28,12 +28,15 @@ startup stages logged, a `0660` socket, a `0600` key, an encrypted store, and
 events flowing capture → redactor → queue → normalizer → store → subscribers.
 `symbiot status` renders in 10 lines; `symbiot events tail` streams live events.
 
+`ebpf-process` **was** in the table below and no longer is: it is implemented,
+live in `symbiotd`, and verified on three kernels. See "eBPF: what the kernel
+matrix actually showed" and "Behaviour 3 without CO-RE" further down.
+
 ## Not verified, and why
 
 | | |
 |---|---|
 | **The acceptance test's main clause** | "install the `.deb` on a clean VM and see live process starts" has **not** run. The binaries need **glibc 2.38**; Debian 12 has 2.36 and Ubuntu 22.04 has 2.35. What *is* verified is that the package **refuses** such a system (`Depends: libc6 (>= 2.38)`) instead of installing something that cannot run. The floor was 2.39 until a `std::process::Command` call was removed from `symbiot doctor` — that one subprocess, asking a question the kernel had already answered, pulled in `pidfd_spawnp` and raised the floor past a platform D-015 lists as supported. The remaining 2.38 is `__isoc23_strtol` from SQLCipher's C and resists compiler flags; the fix is a build container on the oldest supported distribution, as a release pipeline would do. |
-| **`ebpf-process`** | **Implemented and live in `symbiotd`.** Four tracepoint programs in `agent/symbiotd-ebpf`, loaded by `agent/ebpf-probe`, converted to contract events by `agent/symbiotd/src/ebpf_capture.rs`. `capture::Source` prefers them and falls back to the `/proc` poller only when they cannot load, reporting a different module id (`capture.ebpf_process` vs `capture.process_poll`), marking the fallback degraded, and stating the poller's limitation in the note. Proven as root on Fedora 44: **10 pass / 0 fail**, including 20 of 20 `/bin/true` execs reaching the tool API — which `capture.rs`'s own test asserts the poller sees **zero** of. Behaviour 3's `exit_code` and `signal` are **closed** — see below. |
 | **The Tauri shell** | Needs `libwebkit2gtk-4.1-dev` (119 packages, and a mesa upgrade on a live session). `tools/dev/bridge.mjs` stands in so the screens can be seen against the real Agent in a browser. |
 | **redaction behaviour 7** | 20 µs p99 budget: measured 19–29 µs across identical runs on an idle machine. The spread straddles the budget, so the test reports the distribution and asserts a regression bound rather than claiming a pass. Contrast `event-queue` behaviour 1: 0.18 µs against 5 µs, a 28× margin. |
 | **arm64** | Nothing has run on it. No `qemu-system-aarch64` here. This is the gap D-078 turns on. |

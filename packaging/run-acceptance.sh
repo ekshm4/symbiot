@@ -143,7 +143,7 @@ echo
 
 # The serial log prefixes every line with "[   73.6] cloud-init[505]: " and ends
 # lines with CR, so an anchored ^S4_ never matches. Strip both, then extract.
-if ! sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | grep -oE 'S7_(CHECK|SUMMARY|LOG|PROXY|DONE).*'; then
+if ! sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | grep -oE 'ACCEPT_(CHECK|SUMMARY|LOG|DONE).*'; then
   echo "[harness] no ACCEPT_ lines in the log. Last 25 lines:"
   sed 's/\r$//; s/\x1b\[[0-9;]*m//g' "$LOG" | tail -25
   exit 1

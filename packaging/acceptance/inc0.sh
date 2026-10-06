@@ -24,6 +24,46 @@ say "kernel $(uname -r), $(. /etc/os-release; echo "$PRETTY_NAME")"
 
 # ---------------------------------------------------------------- 1. install
 export DEBIAN_FRONTEND=noninteractive
+GUEST_GLIBC=$(ldd --version | head -1 | grep -oE '[0-9]+\.[0-9]+$')
+NEED_GLIBC=$(dpkg-deb -f /root/symbiot.deb Depends \
+             | grep -oE 'libc6 \(>= [0-9.]+\)' | grep -oE '[0-9]+\.[0-9]+')
+say "guest glibc $GUEST_GLIBC, package needs >= ${NEED_GLIBC:-unstated}"
+
+# Decide BEFORE installing whether this image can run the binaries at all,
+# rather than pattern-matching apt's prose afterwards. apt -qq hides the
+# dependency explanation, and a test that greps an installer's wording reports
+# a mystery when the wording changes.
+runnable=yes
+if [ -n "$NEED_GLIBC" ]; then
+  if [ "$(printf '%s\n%s\n' "$NEED_GLIBC" "$GUEST_GLIBC" | sort -V | head -1)" \
+       != "$NEED_GLIBC" ]; then
+    runnable=no
+  fi
+else
+  mark no "the package states a libc6 version" \
+       "Depends has no version, so apt would install onto a system it cannot run on"
+fi
+
+if [ "$runnable" = "no" ]; then
+  # Refusing is CORRECT here. Installing anyway and leaving every binary dying
+  # on a missing symbol is the bug, and it is what happened before Depends
+  # carried a version.
+  if apt-get install -y /root/symbiot.deb >/tmp/install.log 2>&1; then
+    mark no "the package refuses a system with glibc too old" \
+         "it INSTALLED on glibc $GUEST_GLIBC while needing $NEED_GLIBC"
+  else
+    mark ok "the package refuses a system with glibc too old" \
+         "glibc $GUEST_GLIBC < $NEED_GLIBC — correct, the binaries could not run"
+    say "unmet: $(grep -iE 'libc6|Depends' /tmp/install.log | head -2 | tr '\n' '|' | cut -c1-200)"
+  fi
+  say "SKIPPING the rest: this image cannot run these binaries."
+  say "the spec's acceptance VM is Ubuntu 24.04. To install on Debian 12 or"
+  say "Ubuntu 22.04, build against the oldest supported glibc, or musl-static."
+  echo "ACCEPT_SUMMARY {\"kernel\":\"$(uname -r)\",\"pass\":$PASS,\"fail\":$FAIL,\"noted\":$NOTED,\"skipped\":\"guest glibc $GUEST_GLIBC < required $NEED_GLIBC\"}"
+  echo "ACCEPT_DONE"
+  exit 0
+fi
+
 if apt-get install -y -qq /root/symbiot.deb >/tmp/install.log 2>&1; then
   mark ok "the package installs with apt" "no prompts, exit 0"
 else
@@ -78,10 +118,15 @@ if echo "$out" | grep -q "being watched"; then
 else
   mark no "symbiot status is green" "$(echo "$out" | tr '\n' ' ' | cut -c1-200)"
 fi
+# Require output as well as a budget: `-le 15` passed vacuously at 0 lines when
+# the binary could not even start, which is a check that reports ok for a
+# command that did not run.
 lines=$(symbiot status 2>/dev/null | wc -l)
-[ "$lines" -le 15 ] \
-  && mark ok "status fits the 15-line budget" "$lines lines" \
-  || mark no "status fits the 15-line budget" "$lines lines"
+if [ "$lines" -ge 1 ] && [ "$lines" -le 15 ]; then
+  mark ok "status fits the 15-line budget" "$lines lines"
+else
+  mark no "status fits the 15-line budget" "$lines lines (0 means it did not run)"
+fi
 
 symbiot status --json 2>/dev/null | grep -q '"capture":"capturing"' \
   && mark ok "status --json is the contract shape" "capture=capturing" \

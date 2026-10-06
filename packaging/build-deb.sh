@@ -43,8 +43,30 @@ for s in preinst postinst prerm postrm; do
     install -m 0755 "packaging/debian/$s" "$ROOT/DEBIAN/$s"
 done
 
+# The glibc version the binaries actually need, computed rather than guessed.
+#
+# `Depends: libc6` alone is WRONG and the acceptance test proved it: the package
+# installed cleanly on Debian 12 (glibc 2.36) and then every binary failed with
+# "weak version GLIBC_2.39 not found". apt said yes and nothing worked, which is
+# worse than a refusal. This is the job dpkg-shlibdeps does in a real Debian
+# build; this computes the same thing from the symbol table so it stays correct
+# as the toolchain moves.
+GLIBC_REQ="$(
+    for b in symbiotd symbiot; do
+        objdump -T "agent/symbiotd/target/release/$b" 2>/dev/null \
+            | grep -oE 'GLIBC_2\.[0-9]+'
+    done | sed 's/GLIBC_//' | sort -V | tail -1
+)"
+[ -n "$GLIBC_REQ" ] || { echo "cannot read the glibc requirement from the binaries" >&2; exit 1; }
+echo "binaries need glibc >= $GLIBC_REQ"
+
 size_kb="$(du -sk "$ROOT" | cut -f1)"
+# Comment lines are stripped: control.in carries the reasoning for fields like
+# Recommends next to them, and a Debian control file has no comment syntax —
+# dpkg-deb rejects it with "field name '#' must be followed by colon".
 sed -e "s/@VERSION@/$VERSION/" -e "s/@ARCH@/$ARCH/" -e "s/@SIZE@/$size_kb/" \
+    -e "s/@GLIBC@/$GLIBC_REQ/" \
+    -e '/^#/d' \
     packaging/debian/control.in > "$ROOT/DEBIAN/control"
 
 # conffiles: anything under /etc the admin may edit. There is none yet —

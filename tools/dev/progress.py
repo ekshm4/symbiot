@@ -31,6 +31,7 @@ CACHE = os.path.join(OUT_DIR, "data.json")
 SUITES = [
     ("agent/symbiotd", []),
     ("agent/symbiotd", ["ebpf"]),
+    ("agent/ebpf-probe", []),
 ]
 
 TEST_LINE = re.compile(r"^test (?P<name>[\w:@<>\- ]+?) \.\.\. (?P<status>ok|FAILED|ignored)")
@@ -38,6 +39,8 @@ SUITE_LINE = re.compile(r"^\s*Running (?:unittests )?(?P<path>\S+)")
 CHECK_LINE = re.compile(
     r"^(?P<prefix>[A-Z][A-Z_]*)_CHECK\s+(?P<status>ok|no|note)\s+(?P<what>.+?)(?: — (?P<detail>.*))?$"
 )
+SUMMARY_LINE = re.compile(r"^[A-Z][A-Z_]*_SUMMARY\s+(?P<json>\{.*\})\s*$")
+DONE_LINE = re.compile(r"^[A-Z][A-Z_]*_DONE\s*$")
 
 
 def run_tests():
@@ -86,7 +89,7 @@ def read_acceptance():
         if not fn.startswith("guest-") or not fn.endswith(".log"):
             continue
         path = os.path.join(logs, fn)
-        checks, kernel = [], ""
+        checks, kernel, summary, done = [], "", None, False
         with open(path, errors="replace") as f:
             for raw in f:
                 # Serial lines carry a cloud-init prefix and a trailing CR.
@@ -102,16 +105,52 @@ def read_acceptance():
                         "what": m.group("what").strip(),
                         "detail": (m.group("detail") or "").strip(),
                     })
+                elif SUMMARY_LINE.match(line):
+                    try:
+                        summary = json.loads(SUMMARY_LINE.match(line).group("json"))
+                    except Exception:
+                        summary = None
+                elif DONE_LINE.match(line):
+                    done = True
                 elif not kernel and re.match(r"^[A-Z][A-Z_]*_LOG \d+\.\d+", line):
                     kernel = line.split(" ", 1)[1]
         if not checks:
             continue
         stem = fn[len("guest-"):-len(".log")]
+        # Is this log a COMPLETE run? A log is truncated at the start of every
+        # run, so one read mid-run looks exactly like a short clean pass. The
+        # script's own summary is the witness: if it is absent, or disagrees
+        # with the checks actually in the log, the run is partial and the page
+        # must say so rather than report a tidy green total.
+        counted = {"pass": 0, "fail": 0, "note": 0}
+        for c in checks:
+            counted[c["status"]] += 1
+        claimed = None
+        if summary:
+            claimed = {
+                "pass": summary.get("pass", 0),
+                "fail": summary.get("fail", 0),
+                "note": summary.get("noted", summary.get("note", 0)),
+            }
+        # A script may finish correctly having deliberately skipped most of its
+        # work (inc0 does this when the guest's glibc is too old for the
+        # package). That run is complete, but "1 pass, 0 fail" on its own reads
+        # as a full green run, so the reason travels with it.
+        skipped = (summary or {}).get("skipped") or ""
+        if not done or claimed is None:
+            partial = "the run did not finish (no summary line in the log)"
+        elif claimed != counted:
+            partial = (f"the script reported {claimed} but the log holds {counted} "
+                       f"— the log is truncated or the tally drifted")
+        else:
+            partial = ""
         runs.append({
             "run": stem,
             "kernel": kernel,
             "mtime": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path))),
             "checks": checks,
+            "partial": partial,
+            "skipped": skipped if isinstance(skipped, str) else json.dumps(skipped),
         })
     return runs
 

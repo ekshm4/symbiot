@@ -33,7 +33,7 @@ events flowing capture → redactor → queue → normalizer → store → subsc
 | | |
 |---|---|
 | **The acceptance test's main clause** | "install the `.deb` on a clean VM and see live process starts" has **not** run. The binaries need **glibc 2.38**; Debian 12 has 2.36 and Ubuntu 22.04 has 2.35. What *is* verified is that the package **refuses** such a system (`Depends: libc6 (>= 2.38)`) instead of installing something that cannot run. The floor was 2.39 until a `std::process::Command` call was removed from `symbiot doctor` — that one subprocess, asking a question the kernel had already answered, pulled in `pidfd_spawnp` and raised the floor past a platform D-015 lists as supported. The remaining 2.38 is `__isoc23_strtol` from SQLCipher's C and resists compiler flags; the fix is a build container on the oldest supported distribution, as a release pipeline would do. |
-| **`ebpf-process`** | **Implemented and live in `symbiotd`.** Four tracepoint programs in `agent/symbiotd-ebpf`, loaded by `agent/ebpf-probe`, converted to contract events by `agent/symbiotd/src/ebpf_capture.rs`. `capture::Source` prefers them and falls back to the `/proc` poller only when they cannot load, reporting a different module id (`capture.ebpf_process` vs `capture.process_poll`), marking the fallback degraded, and stating the poller's limitation in the note. Proven as root on Fedora 44: **10 pass / 0 fail**, including 20 of 20 `/bin/true` execs reaching the tool API — which `capture.rs`'s own test asserts the poller sees **zero** of. Open: behaviour 3's `exit_code`/`signal` (needs CO-RE; ships 0). |
+| **`ebpf-process`** | **Implemented and live in `symbiotd`.** Four tracepoint programs in `agent/symbiotd-ebpf`, loaded by `agent/ebpf-probe`, converted to contract events by `agent/symbiotd/src/ebpf_capture.rs`. `capture::Source` prefers them and falls back to the `/proc` poller only when they cannot load, reporting a different module id (`capture.ebpf_process` vs `capture.process_poll`), marking the fallback degraded, and stating the poller's limitation in the note. Proven as root on Fedora 44: **10 pass / 0 fail**, including 20 of 20 `/bin/true` execs reaching the tool API — which `capture.rs`'s own test asserts the poller sees **zero** of. Behaviour 3's `exit_code` and `signal` are **closed** — see below. |
 | **The Tauri shell** | Needs `libwebkit2gtk-4.1-dev` (119 packages, and a mesa upgrade on a live session). `tools/dev/bridge.mjs` stands in so the screens can be seen against the real Agent in a browser. |
 | **redaction behaviour 7** | 20 µs p99 budget: measured 19–29 µs across identical runs on an idle machine. The spread straddles the budget, so the test reports the distribution and asserts a regression bound rather than claiming a pass. Contrast `event-queue` behaviour 1: 0.18 µs against 5 µs, a 28× margin. |
 | **arm64** | Nothing has run on it. No `qemu-system-aarch64` here. This is the gap D-078 turns on. |
@@ -152,4 +152,43 @@ The route that will work is building in a container with an older glibc, which
 also removes the need to chase this. **The musl-static route is closed**: the
 pure-Rust crates cross-compile fine (`probe-test` does), but SQLCipher is C and
 needs `x86_64-linux-musl-gcc`, which is not installed and needs root to install.
+
+## Behaviour 3 without CO-RE
+
+The exit code and the killing signal shipped as 0 for a while, on the reasoning
+that `task_struct->exit_code` is not exposed by the exit tracepoint and the task
+is gone before userspace could read it. Both are true, and both were the wrong
+conclusion: two other tracepoints publish the same facts in their format files.
+
+* `syscalls/sys_enter_exit_group` — `error_code` is the status, and every normal
+  exit goes through `exit_group`, a `return` from `main` included.
+* `signal/signal_generate` — `sig` and the target `pid`, for a process that dies
+  by signal and so never reaches `exit_group`.
+
+A per-pid record carries whichever arrived, and `exit_group_seen` decides between
+them: a process that reached `exit_group` chose to end, so a SIGCHLD or a handled
+SIGTERM it was sent earlier must not be reported as having killed it.
+
+Both programs are **optional**. A kernel that does not publish their fields loses
+one field rather than losing process capture, the loader reports which programs
+attached, and an optional program whose offsets did not resolve is **not
+attached** — it would otherwise read offset 0 and ship whatever sits at the start
+of the tracepoint record, which looks exactly like data.
+
+### The bug this uncovered
+
+`field_offset` matched a field name as a **suffix**, so `pid` resolved to
+`common_pid` at offset 4. Every format file begins with `common_pid`, so the
+lookup never failed; it returned the wrong field, and the wrong field was a real
+pid. Signals were recorded against the process that **sent** them. `exit.pid` was
+wrong the same way — 4 instead of 24 — and nothing noticed, because the exit
+program takes its pid from `bpf_get_current_pid_tgid` and never reads that slot.
+
+The suffix rule was there to handle `char comm[16]`, whose last token is `16`. The
+fix drops numeric tokens instead of accepting any suffix. The matcher is now
+`parse_offset`, split out of the file-reading code so it can be tested, with 8
+tests built from real format text from the matrix kernels.
+
+The lesson that generalises: a lookup that cannot fail is not therefore correct.
+Both wrong answers here were plausible small integers.
 

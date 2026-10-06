@@ -93,6 +93,8 @@ ul.rows li:last-child { border-bottom: 0; }
 .what { min-width: 0; overflow-wrap: anywhere; }
 .what .name { font-family: var(--font-mono); font-size: 0.84rem; }
 .what .detail { color: var(--muted); font-size: 0.82rem; }
+.partial { background: color-mix(in srgb, var(--note) 12%, transparent); border-top: 1px solid var(--line); color: var(--fg); font-size: 0.85rem; padding: 9px 14px; }
+.partial b { color: var(--note); }
 footer { color: var(--muted); font-size: 0.83rem; border-top: 1px solid var(--line); padding-top: 14px; }
 footer code { font-family: var(--font-mono); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -192,7 +194,12 @@ document.getElementById("sub").textContent =
 
 // ---- summary
 const tt = tally(DATA.tests);
-const allChecks = DATA.acceptance.flatMap(r => r.checks);
+// Headline totals count COMPLETE runs only. Including a partial run's checks
+// would inflate the pass count with a run that did not finish.
+const complete = DATA.acceptance.filter(r => !r.partial && !r.skipped);
+const allChecks = complete.flatMap(r => r.checks);
+const nPartial = DATA.acceptance.filter(r => r.partial).length;
+const nSkipped = DATA.acceptance.filter(r => !r.partial && r.skipped).length;
 const ct = tally(allChecks);
 const sum = document.getElementById("summary");
 sum.append(
@@ -201,8 +208,10 @@ sum.append(
   tile(allChecks.length, "acceptance checks"),
   tile(ct.fail, "checks failing", ct.fail ? "fail" : "pass"),
   tile(ct.note, "checks noted", ct.note ? "note" : ""),
-  tile(DATA.acceptance.length, "guest runs"),
+  tile(complete.length, "complete guest runs"),
 );
+if (nPartial) sum.append(tile(nPartial, "partial runs", "note"));
+if (nSkipped) sum.append(tile(nSkipped, "runs mostly skipped", "note"));
 
 // ---- tests, grouped by build then file
 const builds = [...new Set(DATA.tests.map(t => t.build))];
@@ -229,8 +238,21 @@ const aHost = document.getElementById("accept");
 for (const r of [...DATA.acceptance].reverse()) {
   const t = tally(r.checks);
   const meta = [metaOf(t), r.kernel, r.mtime].filter(Boolean).join(" · ");
-  aHost.append(group(r.run, meta,
-    rows(r.checks, i => i.what, i => i.detail), t.fail > 0));
+  const body = el("div");
+  if (r.partial) {
+    const w = el("div", "partial");
+    w.append(el("b", null, "Partial run. "), document.createTextNode(r.partial));
+    body.append(w);
+  }
+  if (r.skipped) {
+    const w = el("div", "partial");
+    w.append(el("b", null, "Most checks skipped. "), document.createTextNode(r.skipped));
+    body.append(w);
+  }
+  body.append(rows(r.checks, i => i.what, i => i.detail));
+  const tag = r.partial ? "  (partial)" : r.skipped ? "  (mostly skipped)" : "";
+  aHost.append(group(r.run + tag, meta, body,
+                     t.fail > 0 || !!r.partial || !!r.skipped));
 }
 
 document.getElementById("foot").textContent =

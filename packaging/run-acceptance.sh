@@ -61,7 +61,13 @@ trap cleanup EXIT
 echo "[harness] overlay on $(basename "$BASE"), $MEM MB, script $(basename "$SCRIPT")"
 FMT=$(qemu-img info --output=json "$BASE" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["format"])')
-qemu-img create -q -f qcow2 -F "$FMT" -b "$BASE" "$WORK/disk.qcow2"
+# Give the overlay room. A cloud image's root filesystem is sized for the
+# image, not for the work: installing the package plus the handful of apt
+# packages the guest script needs filled Ubuntu 22.04's disk and dpkg failed
+# with "No space left on device", which reads exactly like a packaging bug.
+# The overlay is sparse, so the space costs nothing until used, and cloud-init's
+# growpart expands the root filesystem to the new size on boot.
+qemu-img create -q -f qcow2 -F "$FMT" -b "$BASE" "$WORK/disk.qcow2" "${GUEST_DISK:-8G}"
 
 # cloud-init: write the script, run it, print a sentinel, power off. Output goes
 # to the serial console, which is the only channel we need — no SSH, no keys.

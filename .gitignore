@@ -3,3 +3,6 @@ node_modules/
 *.o
 /spikes/*/out/
 dist/
+
+# Subagent worktrees: real git worktrees, not content of this repo.
+.claude/worktrees/

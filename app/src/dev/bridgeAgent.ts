@@ -36,7 +36,11 @@ export class BridgeAgentClient implements AgentClient {
   private current: AgentStatus = OFFLINE;
   private statusCbs = new Set<(s: AgentStatus) => void>();
   private poll: ReturnType<typeof setInterval> | null = null;
-  private source: AbortController | null = null;
+  // Every open stream, not just the newest. A single slot meant a second
+  // `subscribe` overwrote the first controller, so `dispose` aborted only one
+  // and the other stream stayed open — holding a connection and a live
+  // subscription on the Agent for the rest of the process's life.
+  private sources = new Set<AbortController>();
 
   constructor(base: string) {
     this.base = base.replace(/\/$/, "");
@@ -84,7 +88,12 @@ export class BridgeAgentClient implements AgentClient {
     const r = await fetch(`${this.base}/query?limit=${limit}`);
     if (!r.ok) throw new Error(`query failed: ${r.status}`);
     const page = (await r.json()) as { items: SymbiotEvent[]; cursor: string | null };
-    return { items: page.items, cursor: page.cursor ?? null, total: page.items.length };
+    // `total` is deliberately absent. `events.query` answers with items and a
+    // cursor and never says how many events exist, so reporting the page size
+    // as the total would have a screen render "5 of 5" for a store holding
+    // thousands — a number that looks measured and is not. `Page.total` is
+    // optional precisely so an unknown total can be unknown.
+    return { items: page.items, cursor: page.cursor ?? null };
   }
 
   subscribe(
@@ -102,7 +111,7 @@ export class BridgeAgentClient implements AgentClient {
     // works in a browser AND in Node — so this path can actually be tested
     // outside a browser, which EventSource-only code could not be.
     const ctl = new AbortController();
-    this.source = ctl;
+    this.sources.add(ctl);
     void (async () => {
       try {
         const r = await fetch(`${this.base}/events`, {
@@ -142,7 +151,10 @@ export class BridgeAgentClient implements AgentClient {
         // Aborted, or the bridge went away. The status poll reports OFFLINE.
       }
     })();
-    return () => ctl.abort();
+    return () => {
+      ctl.abort();
+      this.sources.delete(ctl);
+    };
   }
 
   async tools(_actor?: ActorType): Promise<ToolDescriptor[]> {
@@ -174,7 +186,8 @@ export class BridgeAgentClient implements AgentClient {
 
   dispose(): void {
     if (this.poll) clearInterval(this.poll);
-    this.source?.abort();
+    for (const ctl of this.sources) ctl.abort();
+    this.sources.clear();
     this.statusCbs.clear();
   }
 }

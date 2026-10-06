@@ -19,9 +19,20 @@
 | `app/src/testkit` | **12** | the fakes and the fixture loader |
 | `agent/symbiotd/tests/end-to-end.py` | **28** | the live Agent: hello, status, tools, query, subscribe, SIGTERM |
 | `packaging` | **30** | the unit, the maintainer scripts, D-057 |
-| `app/src/dev/bridge-check.ts` | **11** | the App's screens against the real Agent |
+| `app/src/dev/bridge-check.ts` | **30** | the App's screens against the real Agent (11), and `agent-client` behaviours 1, 2, 4 and 5 straight onto the live socket (19) |
 
 `tsc --noEmit` clean. `cargo test` green in debug and release.
+
+**`bridge-check.ts` had never actually been run.** It was in the table above on
+the strength of having been written: nothing invoked it, and its 11 checks were
+unevidenced. It is now `npm run check:bridge` in `app/package.json`, it refuses
+to run at all when no Agent is listening (printing how to start one) rather than
+reporting an empty suite as clean, and it has been run against a live
+`symbiotd --dev`: **30 passed, 0 failed**. The 19 new checks are the four
+`agent-client` behaviours increment 0 pulls, observed on the real socket rather
+than through the bridge — the bridge does the handshake itself and re-shapes
+every method into HTTP, so behaviours 1, 2, 4 and 5 are invisible from the far
+side of it.
 
 **It runs.** `symbiotd --dev` reaches `SYMBIOTD_READY` in ~800 ms with all nine
 startup stages logged, a `0660` socket, a `0600` key, an encrypted store, and

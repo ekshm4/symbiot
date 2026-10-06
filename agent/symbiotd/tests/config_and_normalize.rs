@@ -219,3 +219,42 @@ fn an_event_already_under_the_limit_is_untouched() {
     assert!(out["symbiot"].get("tags").is_none()
             || !out["symbiot"]["tags"].as_array().unwrap().iter().any(|t| t == "truncated"));
 }
+
+#[test]
+fn event_id_is_a_real_ulid_whose_timestamp_decodes_to_now() {
+    // normalization behaviour 2 says event.id is a ULID. Checking only that it
+    // is 26 Crockford characters passes for any 26 characters -- an earlier
+    // version derived the timestamp half from the sequence number, so it
+    // decoded to 1970 and two Agents' ids would not interleave in time order.
+    const A32: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    fn decode_ms(id: &str) -> u64 {
+        id.chars().take(10).fold(0u64, |acc, c| {
+            acc * 32 + A32.find(c).expect("crockford base32") as u64
+        })
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+
+    let n = norm();
+    let out = n.normalize(producer_event(), "t").expect("ok");
+    let id = out["event"]["id"].as_str().expect("an id");
+    assert_eq!(id.len(), 26);
+    let ms = decode_ms(id);
+    let skew = ms.abs_diff(now_ms);
+    assert!(skew < 5_000, "the ULID timestamp decodes to {ms}, {skew} ms from now");
+
+    // Ids must sort in the same order as time, which is the property a ULID is
+    // chosen for.
+    let mut ids: Vec<String> = Vec::new();
+    for _ in 0..50 {
+        let e = n.normalize(producer_event(), "t").expect("ok");
+        ids.push(e["event"]["id"].as_str().unwrap().to_string());
+    }
+    let mut sorted = ids.clone();
+    sorted.sort();
+    assert_eq!(ids, sorted, "ULIDs must be lexicographically time-ordered");
+
+    // And they must be unique, because event.id is the store's primary key.
+    let unique: std::collections::BTreeSet<&String> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "duplicate event.id within one millisecond");
+}

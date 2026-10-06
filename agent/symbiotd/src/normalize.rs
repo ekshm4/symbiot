@@ -81,6 +81,8 @@ pub struct Normalizer {
     /// seeded from the store rather than starting at 1.
     sequence: AtomicU64,
     rejects: std::sync::Mutex<RejectCounts>,
+    /// `(millisecond, last random half)` for MONOTONIC ULIDs.
+    ulid: std::sync::Mutex<(u64, u128)>,
 }
 
 fn get_path<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
@@ -103,6 +105,26 @@ fn b32(mut v: u128, n: usize) -> String {
     String::from_utf8(out).expect("base32 is ascii")
 }
 
+/// Milliseconds since the Unix epoch, for the ULID timestamp half.
+fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+const ULID_RAND_MAX: u128 = (1u128 << 80) - 1;
+
+/// 80 bits for the ULID's random half, seeded once per millisecond.
+fn seed80(seq: u64, ms: u64) -> u128 {
+    let mut h = (seq as u128) << 64 | ms as u128;
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD_FF51_AFD7_ED55_8CCD);
+    h ^= h >> 29;
+    // Leave headroom so a burst inside one millisecond cannot wrap.
+    (h & ULID_RAND_MAX) >> 24
+}
+
 impl Normalizer {
     pub fn new(
         agent_id: impl Into<String>,
@@ -116,7 +138,31 @@ impl Normalizer {
             hostname: hostname.into(),
             sequence: AtomicU64::new(start_sequence),
             rejects: std::sync::Mutex::new(RejectCounts::default()),
+            ulid: std::sync::Mutex::new((0, 0)),
         }
+    }
+
+    /// The MONOTONIC ULID variant: inside the same millisecond the random half
+    /// is incremented rather than redrawn.
+    ///
+    /// A plain ULID is only ordered to millisecond granularity, and this Agent
+    /// can emit hundreds of events in one millisecond under load — so plain
+    /// ULIDs would sort arbitrarily within a burst. Since `event.id` is the
+    /// store's primary key and the thing a reader sorts by, "ordered by id" has
+    /// to mean "ordered by when it happened" at every rate, not just at low
+    /// ones.
+    fn next_ulid_parts(&self, seq: u64) -> (u64, u128) {
+        let now = unix_millis();
+        let mut g = self.ulid.lock().expect("ulid");
+        if now > g.0 {
+            *g = (now, seed80(seq, now));
+        } else {
+            // Same millisecond (or a clock that went backwards — in which case
+            // keeping the previous millisecond preserves ordering rather than
+            // emitting ids that travel back in time).
+            g.1 = g.1.wrapping_add(1) & ULID_RAND_MAX;
+        }
+        (g.0, g.1)
     }
 
     pub fn rejects(&self) -> (u64, BTreeMap<String, u64>) {
@@ -160,8 +206,15 @@ impl Normalizer {
 
         // Behaviour 2: assign the envelope.
         let seq = self.sequence.fetch_add(1, Ordering::Relaxed) + 1;
-        let ms = now_rfc3339.len() as u128 + seq as u128; // deterministic filler
-        let id = format!("{}{}", b32(seq as u128 + ms, 10), b32((seq as u128) << 17, 16));
+        // A ULID is a 48-bit millisecond timestamp (10 chars) then 80 bits of
+        // randomness (16 chars). The timestamp half must be the REAL time, or
+        // the id is 26 Crockford characters that merely look like a ULID:
+        // nothing can decode when it happened, and two Agents' ids do not
+        // interleave in time order. An earlier version derived it from the
+        // sequence number, which sorted correctly by accident and decoded to
+        // 1970.
+        let (ms, rand) = self.next_ulid_parts(seq);
+        let id = format!("{}{}", b32(ms as u128, 10), b32(rand, 16));
 
         let obj = raw.as_object_mut().expect("event is an object");
         let ev = obj

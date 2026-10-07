@@ -1,0 +1,48 @@
+// This section's views, exported rather than registered.
+//
+// `shell/views.ts` owns the registry and is owned by 01-ui-shell; a feature
+// that registers itself cannot be mounted twice in one process and cannot be
+// tested without the shell. So the section exports a list and integration
+// (`01-frontend/99`) registers it — which is also what
+// `app-feature-interface.md` §2 means by a `FeatureModule`'s `views`.
+
+import type { ReactNode } from "react";
+import type { ViewDef } from "../../shell/views";
+import type { SliceDef } from "../../state/store";
+import { alertsSlice } from "./alerts/slice";
+
+export const USER_LAYER_FEATURE_ID = "user-layer";
+
+/**
+ * What the shell needs to render this section's main view. It is passed in
+ * rather than imported because the shell owns the services
+ * (`AppContext` in app-feature-interface.md §2) and this section must not
+ * reach for any of them itself.
+ */
+export interface UserLayerViewFactory {
+  (): ReactNode;
+}
+
+/**
+ * The section's views. `order: 2` puts ALERTS after the shell's own STREAM tab
+ * from increment 0; the shell sorts by this (navigation-and-tabs behaviour 1).
+ */
+export function userLayerViews(render: UserLayerViewFactory): ViewDef[] {
+  return [
+    {
+      id: "alerts",
+      title: "ALERTS",
+      area: "main",
+      order: 2,
+      // `requires: ["agent"]` is deliberately NOT set: the inbox's empty state
+      // and the "no Agent" case are different sentences, and hiding the tab
+      // when no Agent is connected would tell a worried user nothing at all.
+      render,
+    },
+  ];
+}
+
+/** The slices this section contributes (`ui-state-architecture`). */
+export const userLayerSlices: SliceDef<unknown>[] = [
+  alertsSlice as unknown as SliceDef<unknown>,
+];

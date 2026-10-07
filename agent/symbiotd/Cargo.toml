@@ -24,6 +24,12 @@ symbiotd-common = { path = "../symbiotd-common", optional = true }
 aya = { version = "0.13", optional = true }
 serde_json = "1"
 toml = "0.8"
+# `redaction` behaviour 5 — user-supplied patterns. The spec names this crate
+# and RE2 syntax, and that is the point: a hand-rolled matcher over an
+# untrusted pattern is where a capture agent acquires a denial of service, and
+# this crate has no backtracking, so a hostile pattern cannot blow up the hot
+# path. Built-in patterns stay hand-scanned for behaviour 7's budget.
+regex = "1"
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
 
 [profile.release]

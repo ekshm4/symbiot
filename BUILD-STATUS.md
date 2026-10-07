@@ -253,3 +253,26 @@ is to destroy events the earlier checks need.
 The generalisable part: **a check that cannot fail is not a check.** Both of
 these reported success for runs in which the thing they describe never happened.
 
+## Unmerged work in progress
+
+**02-backend/02-ai-engine source exists but has NEVER EXECUTED.** About 850
+lines on branch `worktree-agent-a9935fcd59e8a2e4a`, commit `073fde4`:
+`app/src/services/ai/{ports,permissions,injection,guard}.ts` plus
+`patterns/injection.v1.json`. **Zero of that spec's 40 tests are written.** It
+is deliberately not merged: nothing imports it, so on the main branch it would
+read as finished while no behaviour has been demonstrated. Its own comments
+state intent, not evidence — do not cite them.
+
+Two things recorded with it, for whoever picks it up:
+
+* The engine belongs OUTSIDE `app/src/features/ai/`. `assistant.test.tsx`'s P3
+  block source-scans every non-test file under `features/ai/**` and fails on the
+  literal strings `AgentClient`, `ActionUI`, `proposeTool`, `.confirm(` and
+  `agent.call` — so an engine placed there could not name those types even in an
+  import. `SECTION.md` says `app/src/services/ai/`; `ai-runtime/tech.md` and
+  `explain-this/tech.md` name paths under `features/ai/`. That contradiction
+  needs settling in the docs.
+* `guard.ts` claims in a comment that its redaction prefix table matches
+  `agent/symbiotd/src/redact.rs`. Nothing checks that. It is an unverified
+  claim, and the kind that silently drifts.
+

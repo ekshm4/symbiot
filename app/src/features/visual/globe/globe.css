@@ -1,0 +1,148 @@
+/* Globe marks — globe behaviours 3, 4, 7 and 9.
+ *
+ * Two jobs, and both of them are here rather than in the component on purpose.
+ *
+ * 1. VERDICT COLOUR (behaviour 3). The classes below are the only place a
+ *    verdict becomes a colour, and every value is a token from ui/tokens.css.
+ *    An inline `style` would work too, but a class is what makes the binding
+ *    readable from the stylesheet, which is where the tokens-only lint and the
+ *    arcs_colored_by_verdict test can both check it.
+ *
+ * 2. MOTION (behaviours 4 and 9). Every animation is a CSS `animation`, never
+ *    a JavaScript loop and never a `transition` away from a non-final value.
+ *    That matters because ui/tokens.css already switches animation off under
+ *    BOTH `:root[data-motion="off"]` (the App's ui.motion setting) and
+ *    `@media (prefers-reduced-motion: reduce)` (the OS). This file adds no
+ *    third mechanism — if it checked the preference itself the two would drift
+ *    and a user who asked for calm would still get a flowing arc.
+ *
+ *    The consequence of that choice is a rule this file must keep: the STATIC
+ *    value of every animated property is its FINAL value, and the starting
+ *    value appears only inside `@keyframes`. With animation off, a mark is
+ *    therefore drawn exactly as it would look once the animation finished —
+ *    behaviour 9's "marks appear at their final opacity". If any rule outside
+ *    a keyframes block set `opacity: 0`, reduced motion would hide the data
+ *    instead of calming it; the reduced_motion test asserts no rule does.
+ */
+
+/* ---------------------------------------------------------------- verdicts */
+.gl-v-ok {
+  stroke: var(--ok);
+  color: var(--ok);
+}
+.gl-v-watch {
+  stroke: var(--warn);
+  color: var(--warn);
+}
+.gl-v-flagged {
+  stroke: var(--hot);
+  color: var(--hot);
+}
+
+/* ---------------------------------------------------------------- the globe */
+.gl-sphere {
+  fill: var(--srf);
+  stroke: var(--ln);
+}
+.gl-graticule {
+  fill: none;
+  stroke: var(--ln-soft);
+  stroke-width: 1;
+}
+
+/* Home is a RING, not a dot (behaviour 1): no fill, and it pulses with
+ * tokens.css's own `ckPulse`, so the motion setting already governs it. */
+.gl-home {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  animation: ckPulse 1.6s infinite;
+}
+
+/* ---------------------------------------------------------------- dots */
+.gl-dot {
+  /* Final opacity. The fade-in only ever animates UP to this value. */
+  opacity: 1;
+  fill: currentColor;
+  stroke: none;
+}
+/* behaviour 4: a connection new today fades its dot in. */
+.gl-dot-in {
+  animation: glDotIn 520ms var(--ease) forwards;
+}
+@keyframes glDotIn {
+  from {
+    opacity: 0;
+    r: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- arcs */
+.gl-arc {
+  /* behaviour 4's "faint line while the connection is open" — and the value
+   * the flow animation settles back to. */
+  opacity: 0.38;
+  fill: none;
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+/* behaviour 4: a new connection's arc is DRAWN, then settles. `forwards`
+ * matters: without it the arc would snap back to the start of the keyframes
+ * and flicker once per render. */
+.gl-arc-flow {
+  animation: glArcFlow 900ms var(--ease) forwards;
+}
+@keyframes glArcFlow {
+  from {
+    stroke-dasharray: 0 2000;
+    opacity: 1;
+  }
+  to {
+    stroke-dasharray: 2000 0;
+    opacity: 0.38;
+  }
+}
+/* behaviour 4: fades a few seconds after the connection closes. The arc is
+ * unmounted by `arcs.ts` once it is older than ARC_LINGER_MS, so this only has
+ * to carry it down; with motion off it simply stays faint and then vanishes. */
+.gl-arc-out {
+  animation: glArcOut 3600ms linear forwards;
+}
+@keyframes glArcOut {
+  from {
+    opacity: 0.38;
+  }
+  to {
+    opacity: 0.04;
+  }
+}
+
+/* ---------------------------------------------------------------- flood */
+/* behaviour 7: the density ring around home that replaces single arcs. */
+.gl-density {
+  fill: none;
+  stroke: var(--info);
+  stroke-width: 3;
+  opacity: 0.55;
+}
+.gl-bundle {
+  opacity: 0.5;
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+/* ---------------------------------------------------------------- hit area */
+/* The arcs are thin, so each one carries an invisible fat twin for pointer and
+ * keyboard targeting (behaviour 6). It is transparent by design, not animated,
+ * and `stroke: none` would stop it receiving pointer events. */
+.gl-hit {
+  fill: none;
+  stroke: var(--srf-2);
+  stroke-opacity: 0;
+  stroke-width: 12;
+  cursor: pointer;
+}

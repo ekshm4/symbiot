@@ -71,7 +71,11 @@ export function mkAlert(
       confidence: "medium",
     },
     detector: over.detector ?? { type: "ml", id: "isolation_forest", version: "v3" },
-    ml: over.ml ?? { score: -0.62, threshold: -0.5 },
+    // `"ml" in over` rather than `??`: a test that asks for a RULE detector
+    // passes `ml: undefined` deliberately, and `??` would hand it the ML
+    // fixture's score anyway — the test would then pass while proving the
+    // opposite of what it says.
+    ml: "ml" in over ? over.ml : { score: -0.62, threshold: -0.5 },
     summary: {
       what:
         over.what ??

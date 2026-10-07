@@ -49,6 +49,36 @@ pub struct Config {
     pub warnings: Vec<String>,
     /// Which file this came from, or None when every value is a default.
     pub source: Option<PathBuf>,
+    /// Behaviour 2: one entry per `[modules.<id>]` table, valid or not.
+    pub modules: Vec<ModuleSection>,
+}
+
+/// One `[modules.<id>]` table.
+///
+/// An invalid table disables ONLY its own module (behaviour 2). Rejecting the
+/// whole file would let one mistyped module option stop the Agent from
+/// starting, which on a remote machine means losing the thing that tells you
+/// why.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModuleSection {
+    pub id: String,
+    pub values: serde_json::Value,
+    /// `Some(message)` when the table failed its module's `config_schema`.
+    /// The message is the validator's, so it names the offending field.
+    pub error: Option<String>,
+}
+
+/// Behaviour 6: what a change recorded.
+///
+/// `before` and `after` are REDACTED. An audit log that stores the secret it
+/// is recording the change of is a worse leak than the change, because it is
+/// kept deliberately and for longer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuditRecord {
+    pub actor: String,
+    pub section: String,
+    pub before: serde_json::Value,
+    pub after: serde_json::Value,
 }
 
 impl Default for Config {
@@ -72,6 +102,7 @@ impl Default for Config {
             },
             warnings: Vec::new(),
             source: None,
+            modules: Vec::new(),
         }
     }
 }
@@ -208,12 +239,181 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                     }
                 }
             }
-            // `modules` is validated per module against its own config_schema,
-            // which is behaviour 2 and not in increment 0. Accepted and left
-            // alone rather than warned about.
+            "modules" => {
+                // Behaviour 2. Each table is kept whether or not it validates;
+                // `schema_for` is supplied later by the module registry, so
+                // parsing cannot decide validity on its own and must not
+                // silently drop what it cannot check.
+                if let Some(t) = value.as_table() {
+                    for (id, v) in t {
+                        cfg.modules.push(ModuleSection {
+                            id: id.clone(),
+                            values: toml_to_json(v),
+                            error: None,
+                        });
+                    }
+                }
+            }
             _ => {}
         }
     }
 
     Ok(cfg)
+}
+
+/// TOML to JSON, so module tables can be validated by the same JSON-schema
+/// validator the tool registry uses. One validator, one set of behaviours —
+/// a second schema checker here would drift from it.
+fn toml_to_json(v: &toml::Value) -> serde_json::Value {
+    use serde_json::Value as J;
+    match v {
+        toml::Value::String(s) => J::String(s.clone()),
+        toml::Value::Integer(i) => J::Number((*i).into()),
+        toml::Value::Float(f) => serde_json::Number::from_f64(*f)
+            .map(J::Number)
+            .unwrap_or(J::Null),
+        toml::Value::Boolean(b) => J::Bool(*b),
+        toml::Value::Datetime(d) => J::String(d.to_string()),
+        toml::Value::Array(a) => J::Array(a.iter().map(toml_to_json).collect()),
+        toml::Value::Table(t) => {
+            J::Object(t.iter().map(|(k, v)| (k.clone(), toml_to_json(v))).collect())
+        }
+    }
+}
+
+impl Config {
+    /// Behaviour 2: validate each `[modules.<id>]` against its module's
+    /// `config_schema`, failing only that module.
+    ///
+    /// A module with NO schema is left alone rather than rejected: a module
+    /// that declares no configuration is not the same as one whose
+    /// configuration is wrong.
+    pub fn validate_modules<F>(&mut self, schema_for: F)
+    where
+        F: Fn(&str) -> Option<serde_json::Value>,
+    {
+        for m in self.modules.iter_mut() {
+            m.error = match schema_for(&m.id) {
+                None => None,
+                Some(schema) => {
+                    crate::registry::validate_args(&schema, &m.values, "/config").err()
+                }
+            };
+        }
+    }
+
+    /// The module sections that failed, so startup can say which ones are off
+    /// and why. Behaviour 2's "fails only that module" is only useful if
+    /// somebody is told.
+    pub fn disabled_modules(&self) -> Vec<(&str, &str)> {
+        self.modules
+            .iter()
+            .filter_map(|m| m.error.as_deref().map(|e| (m.id.as_str(), e)))
+            .collect()
+    }
+}
+
+/// Behaviour 7: `config.get` shows a secret-typed field as `"<set>"`.
+///
+/// The VALUE never leaves the Agent. Returning it so a screen can grey it out
+/// would mean the secret crossing the socket, being held in the App's memory
+/// and reaching any log that records a response — for no gain, since nothing
+/// displays it.
+pub fn mask_secrets(values: &serde_json::Value, schema: &serde_json::Value) -> serde_json::Value {
+    let mut out = values.clone();
+    let Some(props) = schema.get("properties").and_then(|p| p.as_object()) else {
+        return out;
+    };
+    let Some(obj) = out.as_object_mut() else { return out };
+    for (field, spec) in props {
+        let secret = spec.get("format").and_then(|f| f.as_str()) == Some("secret")
+            || spec.get("x-secret").and_then(|b| b.as_bool()) == Some(true);
+        if !secret {
+            continue;
+        }
+        // Present and non-null becomes "<set>"; ABSENT stays absent. "<set>"
+        // for a field nobody configured would tell an operator a secret
+        // exists when none does.
+        if obj.get(field).is_some_and(|v| !v.is_null()) {
+            obj.insert(field.clone(), serde_json::Value::String("<set>".into()));
+        }
+    }
+    out
+}
+
+/// Behaviour 4: write a config atomically.
+///
+/// Temp file in the SAME directory, fsync, rename. The directory matters:
+/// rename is only atomic within a filesystem, and a temp file in /tmp can be
+/// on another one. The fsync is what makes the rename meaningful — without it
+/// the rename can land before the contents and a crash leaves an empty file
+/// where the config used to be.
+pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(
+        ".{}.tmp{}",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("symbiotd.toml"),
+        std::process::id()
+    ));
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    // The directory entry itself needs syncing, or the rename can be lost
+    // even though the file's contents are safe.
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    Ok(())
+}
+
+/// What `config.set` did, so the caller knows whether a restart happened.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SetOutcome {
+    /// `reconfigure` accepted the change.
+    Reconfigured,
+    /// `reconfigure` refused it. Behaviour 5: the change is KEPT on disk and
+    /// the module is restarted — the operator asked for this value, and
+    /// silently reverting it would leave the file and the running state
+    /// disagreeing with no way to tell.
+    Restarted { reason: String },
+}
+
+/// Behaviour 5 and 6: apply a section change, notify, and audit it.
+///
+/// `reconfigure` returns `Err(reason)` to mean "I cannot take this live".
+pub fn apply_section<R, N>(
+    path: &Path,
+    section: &str,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    schema: &serde_json::Value,
+    file_text: &str,
+    actor: &str,
+    reconfigure: R,
+    notify_watchers: N,
+) -> std::io::Result<(SetOutcome, AuditRecord)>
+where
+    R: FnOnce(&serde_json::Value) -> Result<(), String>,
+    N: FnOnce(&str, &serde_json::Value),
+{
+    // Disk first. A watcher told about a value that was never written would
+    // describe a config the next restart does not have.
+    write_atomic(path, file_text)?;
+    notify_watchers(section, after);
+    let outcome = match reconfigure(after) {
+        Ok(()) => SetOutcome::Reconfigured,
+        Err(reason) => SetOutcome::Restarted { reason },
+    };
+    let audit = AuditRecord {
+        actor: actor.to_string(),
+        section: section.to_string(),
+        before: mask_secrets(before, schema),
+        after: mask_secrets(after, schema),
+    };
+    Ok((outcome, audit))
 }

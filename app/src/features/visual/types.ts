@@ -15,7 +15,19 @@
 // plain strings that the views render as text — never as markup, never
 // evaluated. Nothing in this file is a template or a URL.
 
-import type { Tone } from "../../ui/components";
+/**
+ * The design system's `Tone`, restated.
+ *
+ * It is NOT imported from `ui/components` because that is a `.tsx` file and
+ * `tsconfig.json` type-checks `src/**\/*.ts` with no `jsx` option set: a `.ts`
+ * file that imports a `.tsx` one fails `tsc --noEmit` with TS6142 (which is
+ * also why `App.tsx` is outside that graph). Restating five string literals
+ * keeps this file inside the type-checked set, which is worth more than the
+ * import. The verdict-to-token mapping below is checked against the real
+ * tokens in `globe/Globe.test.tsx`, so a tone that stopped existing would
+ * fail a test rather than silently render an unstyled mark.
+ */
+type Tone = "ok" | "hot" | "warn" | "info" | "neutral";
 
 /** Symbiot's verdict for a destination (`destinations.list`). */
 export type Verdict = "ok" | "watch" | "flagged";

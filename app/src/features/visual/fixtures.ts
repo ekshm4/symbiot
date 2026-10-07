@@ -43,11 +43,19 @@ export function dest(
   return { ...BASE, id, ip, ...over };
 }
 
-/** A routine, repeat destination: Chrome talking to a CDN it uses all day. */
+/**
+ * A routine, repeat destination: Chrome talking to a CDN it uses all day.
+ *
+ * All three located fixtures sit on the hemisphere that faces a Berlin home
+ * point. That is deliberate: an orthographic globe genuinely does not draw an
+ * endpoint behind the limb (drawing one would be a lie about where it is), so
+ * a fixture on the far side of the Earth would make a test fail for a reason
+ * that has nothing to do with the behaviour it names.
+ */
 export const SEEN_BEFORE = dest("d-cdn", "151.101.1.69", {
   domain: "cdn.example.net",
   verdict: "ok",
-  geo: { lat: 37.7749, lon: -122.4194, city: "San Francisco", country: "US" },
+  geo: { lat: 51.5074, lon: -0.1278, city: "London", country: "GB" },
   asn: 54113,
   asOwner: "Fastly",
   program: "chrome",
@@ -80,7 +88,7 @@ export const FLAGGED_NEW = dest("d-exfil", "91.207.4.18", {
 export const WATCHED = dest("d-watch", "203.0.113.7", {
   domain: "metrics.example.org",
   verdict: "watch",
-  geo: { lat: 1.3521, lon: 103.8198, city: "Singapore", country: "SG" },
+  geo: { lat: 19.076, lon: 72.8777, city: "Mumbai", country: "IN" },
   asn: 64496,
   asOwner: "Example Metrics",
   program: "node",

@@ -6,6 +6,11 @@
 // `registry.register` for each entry here at merge time, which is also where
 // the live Agent channels get wired in.
 //
+// It is a `.tsx` file although it contains no JSX: `tsconfig.json`
+// type-checks `src/**\/*.ts` with no `jsx` option, so a `.ts` file that
+// imports a React component (`.tsx`) fails `tsc --noEmit` with TS6142. The
+// shell's own `App.tsx` sits outside that graph for the same reason.
+//
 // `createVisualViews` takes its data, so the merge can pass the real
 // `destinations.list` / `geo.status` / `system_map.get_process_tree` results
 // straight through. `visualViews` is the same list with nothing connected yet:

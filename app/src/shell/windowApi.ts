@@ -6,6 +6,8 @@
 // getting it wrong either strands the App invisibly or kills it when the user
 // wanted it hidden.
 
+import { SETTING, settingOr, type SettingsStore } from "./settings";
+
 export interface WindowSize { width: number; height: number }
 export interface WindowPosition { x: number; y: number }
 
@@ -57,6 +59,31 @@ export function restoreWindowState(saved: SavedWindowState | null): {
     ? clampSize(saved.size)
     : { width: WINDOW_DEFAULTS.width, height: WINDOW_DEFAULTS.height };
   return { size, position: saved?.position ?? null };
+}
+
+/**
+ * Behaviour 5: "Closing the window hides the App to the system tray if
+ * `ui.close_to_tray` is true, else quits; the Agent is unaffected either way."
+ *
+ * The default is TRUE (`window-and-titlebar`'s Settings table), and a missing
+ * key resolves to it rather than to false: a fresh install that quits on close
+ * also stops showing alerts, and a user who never opened settings never asked
+ * for that.
+ */
+export function closeToTrayFromSettings(settings: SettingsStore): boolean {
+  return settingOr<boolean>(settings, SETTING.closeToTray);
+}
+
+/**
+ * The whole close path, in one place. It touches the WINDOW only — there is no
+ * Agent handle here to reach for, which is how "the Agent is unaffected either
+ * way" is kept true rather than remembered. `symbiotd` is a service with its
+ * own lifetime; closing a window must never stop capture.
+ */
+export async function closeWindow(
+  api: WindowApi, settings: SettingsStore,
+): Promise<void> {
+  await api.close({ closeToTray: closeToTrayFromSettings(settings) });
 }
 
 /** A no-op implementation that records calls, for tests and browser dev. */

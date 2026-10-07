@@ -1,14 +1,29 @@
-// `01-frontend/01-ui-shell/status-bar`, behaviours 1, 2 and 7.
+// `01-frontend/01-ui-shell/status-bar`, behaviours 1, 2, 3, 6 and 7.
 //
 // 1: the pill shows CAPTURING (pulsing) or PAUSED (amber) from system.status;
 //    clicking offers pause/resume, PROPOSED through ActionUI rather than called
 //    directly — the App never performs a write itself.
 // 2: latency reads "net <x> ms · proc <y> ms", updated AT MOST once a second.
+// 3: the local-only badge, which must reflect reality — see `outbound` below.
+// 6: the theme toggle cycles dark → light → system; the Pro toggle switches
+//    `ui.view_mode`. Both go through ThemeService, never through CSS directly.
 // 7: a disconnected Agent shows OFFLINE with reconnect status.
 
 import { useEffect, useRef, useState } from "react";
 import { Pill } from "../../ui/components";
+import { LocalBadge } from "../../ui/primitives";
+import { Toggle } from "../../ui/primitives";
+import type { ThemeService } from "../../shell/ThemeService";
 import type { AgentStatus, CaptureState } from "../../contracts/types";
+
+/**
+ * The facts behaviour 3's badge is allowed to speak from: which cloud models
+ * are enabled and which remote Agents are connected, right now.
+ */
+export interface OutboundFacts {
+  cloudModels: readonly string[];
+  remoteAgents: readonly string[];
+}
 
 export interface StatusBarProps {
   /** null when no Agent is connected (behaviour 7). */
@@ -22,14 +37,38 @@ export interface StatusBarProps {
   onProposeCapture?: (next: "pause" | "resume") => void;
   /** Injectable for tests; defaults to 1000 ms per behaviour 2. */
   latencyIntervalMs?: number;
+  /**
+   * Behaviour 3. ABSENT means the host has not wired these facts yet, and then
+   * NO badge is drawn — not a "nothing leaves this machine" one. Defaulting to
+   * "local" would make the badge lie whenever a caller forgot to pass it, and
+   * this is the one claim a user cannot check for themselves.
+   */
+  outbound?: OutboundFacts;
+  /** Behaviour 6. Absent means the toggles are not shown. */
+  theme?: ThemeService;
 }
+
+/** What the theme button says next, so the label names the action, not the state. */
+const NEXT_THEME_LABEL = {
+  dark: "Switch theme to light",
+  light: "Switch theme to follow the system",
+  system: "Switch theme to dark",
+} as const;
 
 type Shown = { net: number; proc: number };
 
 export function StatusBar({
-  status, reconnect, onProposeCapture, latencyIntervalMs = 1000,
+  status, reconnect, onProposeCapture, latencyIntervalMs = 1000, outbound, theme,
 }: StatusBarProps) {
   const capture: CaptureState = status ? status.capture : "offline";
+
+  // Re-render when the theme or view mode changes, so the toggles show what is
+  // actually set rather than what was set when the bar first mounted.
+  const [themeTick, setThemeTick] = useState(0);
+  useEffect(() => {
+    if (!theme) return;
+    return theme.onChange(() => setThemeTick((n) => n + 1));
+  }, [theme]);
 
   // Behaviour 2: "updated at most once per second". The status itself can
   // arrive far more often than that (system.push), so the DISPLAYED value is
@@ -111,6 +150,42 @@ export function StatusBar({
           net {shown?.net ?? 0} ms · proc {shown?.proc ?? 0} ms
         </span>
       )}
+
+      {/* Behaviour 3. Rendered only from supplied facts; see `outbound`. */}
+      {outbound ? (
+        <LocalBadge cloudModels={outbound.cloudModels}
+                    remoteAgents={outbound.remoteAgents} />
+      ) : null}
+
+      {theme ? (
+        // Behaviour 6. `themeTick` is read so the subscription above is not
+        // dead code that lints away: it is what makes these two reflect a
+        // change made from anywhere else, such as the settings screen.
+        <div data-testid="toggles" data-tick={themeTick}
+             style={{ marginLeft: "auto", display: "flex", gap: "var(--sp-2)",
+                      alignItems: "center" }}>
+          <button
+            type="button"
+            className="t-label"
+            data-testid="theme-toggle"
+            data-theme-pref={theme.theme()}
+            aria-label={NEXT_THEME_LABEL[theme.theme()]}
+            title={NEXT_THEME_LABEL[theme.theme()]}
+            onClick={() => theme.cycleTheme()}
+            style={{ minHeight: "var(--hit-min)", padding: "0 var(--sp-2)",
+                     borderRadius: "var(--r-md)", border: "1px solid var(--ln)",
+                     background: "transparent", color: "var(--mut)",
+                     cursor: "pointer" }}
+          >
+            {theme.theme().toUpperCase()}
+          </button>
+          <Toggle
+            label="Pro view"
+            checked={theme.viewMode() === "pro"}
+            onChange={() => theme.toggleViewMode()}
+          />
+        </div>
+      ) : null}
     </footer>
   );
 }

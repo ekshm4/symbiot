@@ -21,7 +21,15 @@
 | `packaging` | **30** | the unit, the maintainer scripts, D-057 |
 | `app/src/dev/bridge-check.ts` | **30** | the App's screens against the real Agent (11), and `agent-client` behaviours 1, 2, 4 and 5 straight onto the live socket (19) |
 
-`tsc --noEmit` clean. `cargo test` green in debug and release.
+`tsc --noEmit` clean — **and since 2026-10-07 that finally means something.**
+`app/tsconfig.json` had `include: ["src/**/*.ts"]` with no `jsx` option, so the
+typecheck covered **no `.tsx` file at all** and no `.ts` file imported one. Every
+"tsc clean" claim before this date, in this file and in commit messages, was true
+as run and covered zero components. With `jsx: react-jsx`, `src/**/*.tsx`,
+`vite/client` and `DOM.Iterable` added it surfaced four real errors (an unsound
+`as` cast, an unused import against the repo's own `noUnusedLocals`, and two
+`NodeListOf` iterations), all now fixed. Verified by putting a deliberate type
+error in `App.tsx` and confirming it is caught. `cargo test` green in debug and release.
 
 **`bridge-check.ts` had never actually been run.** It was in the table above on
 the strength of having been written: nothing invoked it, and its 11 checks were

@@ -52,11 +52,26 @@ glibc section below.
 live in `symbiotd`, and verified on three kernels. See "eBPF: what the kernel
 matrix actually showed" and "Behaviour 3 without CO-RE" further down.
 
+**The Tauri shell exists and runs.** `npm run app:dev` (or
+`tools/dev/app.sh`) builds `app/src-tauri` and opens a real, frameless,
+hot-reloading window. It was recorded here as blocked on
+`sudo apt install libwebkit2gtk-4.1-dev`; that was wrong — only the -dev
+packages were missing, the runtime library was already installed, and
+`apt-get download` needs no root. `tools/dev/tauri-sdk.sh` builds the SDK into
+a throwaway sysroot.
+
+What is still NOT proven about it: nothing drives the window automatically. The
+two titlebar tests the tracker marks `e2e` — `titlebar_drag_and_dblclick` and
+`resize_edges` — still have only component tests against a mocked window API.
+A shell existing is not an e2e harness, so those stay skipped.
+
+`npm run dev` remains `vite`: a browser tab, with `createFakeWindowApi` and no
+window. That is correct and is how the jsdom tests and the dev bridge work.
+
 ## Not verified, and why
 
 | | |
 |---|---|
-| **The Tauri shell** | Needs `libwebkit2gtk-4.1-dev` (119 packages, and a mesa upgrade on a live session). `tools/dev/bridge.mjs` stands in so the screens can be seen against the real Agent in a browser. |
 | **redaction behaviour 7** | 20 µs p99 budget: measured 19–29 µs across identical runs on an idle machine. The spread straddles the budget, so the test reports the distribution and asserts a regression bound rather than claiming a pass. Contrast `event-queue` behaviour 1: 0.18 µs against 5 µs, a 28× margin. |
 | **arm64** | Nothing has run on it. No `qemu-system-aarch64` here. This is the gap D-078 turns on. |
 

@@ -14,6 +14,17 @@ pub struct CaptureConfig {
     pub queue_capacity: usize,
     pub rate_limit_eps: u64,
     pub burst: u64,
+    /// redaction behaviour 5: the operator's own patterns.
+    ///
+    /// Carried as the UNCOMPILED rules, with the compile failures beside them.
+    /// `Rules::compile` is the validator and it refuses a bad pattern by name;
+    /// dropping those names here would leave a user staring at a pattern that
+    /// silently never fires.
+    pub custom_redaction: Vec<crate::redact::CustomRule>,
+    /// Patterns that did NOT compile, as `(name, why)`. Reported at startup
+    /// rather than discarded: a redaction rule that failed to load is a
+    /// privacy hole the operator believes is closed.
+    pub custom_redaction_errors: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +58,8 @@ impl Default for Config {
                 queue_capacity: 50_000,
                 rate_limit_eps: 20_000,
                 burst: 50_000,
+                            custom_redaction: Vec::new(),
+                custom_redaction_errors: Vec::new(),
             },
             storage: StorageConfig {
                 path: PathBuf::from("/var/lib/symbiot/events.db"),
@@ -136,6 +149,39 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                     }
                     if let Some(v) = t.get("burst").and_then(|v| v.as_integer()) {
                         cfg.capture.burst = v.max(1) as u64;
+                    }
+                    // redaction behaviour 5. Nothing parsed this before, so
+                    // `Rules::compile` was a validator nobody called and a
+                    // user's custom patterns were never loaded at all — the
+                    // config accepted them and the redactor never saw them.
+                    if let Some(list) = t
+                        .get("redaction")
+                        .and_then(|r| r.as_table())
+                        .and_then(|r| r.get("custom_patterns"))
+                        .and_then(|v| v.as_array())
+                    {
+                        for item in list {
+                            let Some(it) = item.as_table() else { continue };
+                            let get = |k: &str| {
+                                it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string()
+                            };
+                            let rule = crate::redact::CustomRule {
+                                name: get("name"),
+                                regex: get("regex"),
+                                reason: get("reason"),
+                            };
+                            // Compiled ONE AT A TIME, so one bad pattern does
+                            // not take the whole set down with it. The spec's
+                            // isolation rule for a bad module section applies
+                            // just as much here.
+                            match crate::redact::Rules::compile(std::slice::from_ref(&rule)) {
+                                Ok(_) => cfg.capture.custom_redaction.push(rule),
+                                Err(e) => cfg
+                                    .capture
+                                    .custom_redaction_errors
+                                    .push((rule.name.clone(), e.to_string())),
+                            }
+                        }
                     }
                 }
             }

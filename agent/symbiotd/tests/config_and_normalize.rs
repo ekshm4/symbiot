@@ -258,3 +258,69 @@ fn event_id_is_a_real_ulid_whose_timestamp_decodes_to_now() {
     let unique: std::collections::BTreeSet<&String> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len(), "duplicate event.id within one millisecond");
 }
+
+// ------------------------------------------- redaction behaviour 5, via config
+
+/// The gap this closes: `Rules::compile` was a validator nobody called.
+/// `capture.redaction.custom_patterns` was accepted by the config parser and
+/// never reached the redactor, so an operator's own patterns silently never
+/// fired — a privacy hole they believed was closed.
+#[test]
+fn custom_redaction_patterns_are_loaded_from_config_and_bad_ones_are_named() {
+    let dir = std::env::temp_dir().join(format!("symbiotd-cfg-cr-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let path = dir.join("symbiotd.toml");
+    std::fs::write(
+        &path,
+        r#"
+[capture]
+rate_limit_eps = 1000
+
+[[capture.redaction.custom_patterns]]
+name = "staff-id"
+regex = "EMP-[0-9]{6}"
+reason = "an internal staff identifier"
+
+[[capture.redaction.custom_patterns]]
+name = "broken"
+regex = "EMP-([0-9]{6}"
+reason = "unbalanced parenthesis"
+"#,
+    )
+    .expect("write");
+
+    let cfg = symbiotd::config::load(Some(&path)).expect("load");
+
+    // The good one is loaded...
+    assert_eq!(cfg.capture.custom_redaction.len(), 1, "{:?}", cfg.capture.custom_redaction);
+    assert_eq!(cfg.capture.custom_redaction[0].name, "staff-id");
+    assert_eq!(cfg.capture.custom_redaction[0].regex, "EMP-[0-9]{6}");
+
+    // ...and the broken one is REPORTED BY NAME rather than dropped. A rule
+    // that failed to load and said nothing is the whole problem.
+    assert_eq!(cfg.capture.custom_redaction_errors.len(), 1);
+    assert_eq!(cfg.capture.custom_redaction_errors[0].0, "broken");
+    assert!(
+        !cfg.capture.custom_redaction_errors[0].1.is_empty(),
+        "the reason must say why it was refused"
+    );
+
+    // One bad pattern must not take the good one down with it.
+    assert!(cfg.capture.custom_redaction.iter().any(|r| r.name == "staff-id"));
+
+    // And the loaded rule really does compile and match, so "loaded" means
+    // usable rather than merely stored.
+    let rules = symbiotd::redact::Rules::compile(&cfg.capture.custom_redaction).expect("compile");
+    let (clean, found) = rules.redact_str("field", "ticket for EMP-123456 please");
+    assert!(!clean.contains("EMP-123456"), "{clean}");
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    // A config with no custom patterns yields none — the parser must not
+    // invent a default rule set.
+    std::fs::write(&path, "[capture]\nburst = 10\n").expect("write");
+    let bare = symbiotd::config::load(Some(&path)).expect("load");
+    assert!(bare.capture.custom_redaction.is_empty());
+    assert!(bare.capture.custom_redaction_errors.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

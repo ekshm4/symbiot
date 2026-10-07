@@ -276,3 +276,54 @@ Two things recorded with it, for whoever picks it up:
   `agent/symbiotd/src/redact.rs`. Nothing checks that. It is an unverified
   claim, and the kind that silently drifts.
 
+## ebpf-network and ebpf-dns: the specs' approach does not work here
+
+Research from the capture-core agent, kept because it is the bulk of the value
+and it contradicts the tech specs:
+
+**`aya-ebpf` 0.1 has no CO-RE field relocation** — no `bpf_core_read!`
+equivalent. So the tech specs' `tcp_connect` / `inet_csk_accept` /
+`udp_sendmsg` kprobes **cannot read `struct sock` fields at all**, and any
+design needing a kernel struct offset is dead on arrival. This is the same
+constraint that made behaviour 3's exit code use two tracepoints instead.
+
+The CO-RE-free route, which fits the existing `parse_offset` + CFG-array
+pattern exactly:
+
+* **TCP** — the `sock/inet_sock_set_state` tracepoint publishes `family`,
+  `protocol`, `sport`, `dport`, `saddr`, `daddr`, `saddr_v6`, `daddr_v6`,
+  `oldstate`, `newstate`, `skaddr` in its format file. One program gives all
+  four events from the state transitions: CLOSE→SYN_SENT is an outbound
+  connect, SYN_RECV→ESTABLISHED an inbound accept, CLOSE→LISTEN a
+  `network/start`, →CLOSE a `network/end`.
+* **The accept trap** — SYN_RECV→ESTABLISHED fires in *softirq* context, so
+  `bpf_get_current_pid_tgid` returns whatever was interrupted, NOT the
+  accepting process. Attribute through a listener table keyed on local port,
+  filled at the LISTEN transition, which does fire in the `listen()` caller's
+  context.
+* **Byte totals** have no tracepoint. Optional kprobes on `tcp_sendmsg`
+  (arg0 = sk, arg2 = size) and `tcp_cleanup_rbuf` (arg0 = sk, arg1 = copied)
+  work without CO-RE because the sock pointer is only an opaque key matching
+  `skaddr`. Optional, so a kernel without them loses one field rather than
+  all capture.
+* **UDP and DNS** have no usable tracepoint either. Use syscall tracepoints
+  with user-memory reads — `sys_enter_socket`/`sys_exit_socket` for
+  fd→(family, type), `sys_enter_connect` for fd→peer, then `sys_enter_sendto`
+  and `sys_enter_recvfrom`/`sys_exit_recvfrom`. That is syscall ABI, not
+  internal structs.
+* **`stub_attribution` then falls out for free**: capture happens in the asking
+  process's own syscall context, so a query to 127.0.0.53 is attributed to the
+  asker rather than to systemd-resolved.
+* `probe-test` should generate its own traffic (a loopback listener and a raw
+  UDP socket to 127.0.0.53:53) rather than depend on the guest's resolver.
+  Note behaviour 5 means the kernel emits loopback and **userspace** filters
+  it, so raw-event checks still see it.
+* A minimal DNS wire parser is the clean-room option over `hickory-proto`, and
+  `parser_fuzz_safe` is the test that makes it safe.
+
+Still undecided for the rules engine: `rule-format` v1 needs a YAML parser
+with line numbers and an RE2-style matcher for `op: regex`. Only `regex`
+resolves offline here. A hand-written YAML subset and a regex subset that
+REFUSES unsupported syntax at compile time is the suggested route — decide
+before starting, not halfway through.
+

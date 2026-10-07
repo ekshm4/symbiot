@@ -285,6 +285,262 @@ pub fn redact_args(field: &str, args: &[String]) -> (Vec<String>, Vec<Redaction>
     (out, all)
 }
 
+// ---------------------------------------------------------------------------
+// Behaviour 1: HTTP header names whose value is a credential.
+// ---------------------------------------------------------------------------
+
+/// Header names whose value is redacted whatever it looks like.
+///
+/// Name-based, not shape-based, and that is the whole point: a `Cookie` value
+/// is arbitrary opaque text with no pattern to match, and an `Authorization:
+/// Basic ...` value is ordinary base64 that the built-in patterns deliberately
+/// do NOT match — the clean corpus in `redaction_corpus.rs` is full of base64
+/// that is not a secret, and matching it would blow behaviour 6's false
+/// positive bar. So the only thing that makes these values secret is the name
+/// they arrived under, and a shape-matching redactor misses every one of them.
+///
+/// Compared ASCII-case-insensitively, because HTTP header names are
+/// case-insensitive on the wire: a capture that only masked the exact casing
+/// written here would leak on the first client that sent `authorization:`.
+pub const SECRET_HEADERS: [&str; 6] = [
+    "Authorization",
+    "Proxy-Authorization",
+    "Cookie",
+    "Set-Cookie",
+    "X-Api-Key",
+    "X-Auth-Token",
+];
+
+/// Is this header name one whose value must never be stored?
+pub fn header_is_secret(name: &str) -> bool {
+    let n = name.trim();
+    SECRET_HEADERS.iter().any(|h| h.eq_ignore_ascii_case(n))
+}
+
+/// Behaviour 1: redact one header's value, by name.
+///
+/// The caller gets `MASK` rather than an empty string, because a missing
+/// header and a withheld one mean different things to anyone reading the event
+/// — "this request carried no Authorization" is a security finding and
+/// "Symbiot removed it" is not.
+///
+/// `field` is the path the record names and the header's own name is appended
+/// to it: behaviour 4's record has to say WHICH header was redacted, or a
+/// request with six headers produces six indistinguishable entries.
+///
+/// A header that is NOT on the list still has its value scanned by the
+/// ordinary matcher — a `Location:` can carry a signed URL — so nothing passes
+/// through untouched merely for having an innocent name.
+pub fn redact_header(field: &str, name: &str, value: &str) -> (String, Vec<Redaction>) {
+    if header_is_secret(name) {
+        return (
+            MASK.to_string(),
+            vec![Redaction {
+                field: format!("{field}[{}]", name.trim()),
+                reason: "secret_header".to_string(),
+            }],
+        );
+    }
+    redact_str(&format!("{field}[{}]", name.trim()), value)
+}
+
+/// Behaviour 1 over a whole header set, preserving order.
+///
+/// Order is preserved because `Set-Cookie` legitimately repeats and a consumer
+/// that re-pairs names with values positionally would otherwise mis-attribute
+/// them.
+pub fn redact_headers(
+    field: &str,
+    headers: &[(String, String)],
+) -> (Vec<(String, String)>, Vec<Redaction>) {
+    let mut out = Vec::with_capacity(headers.len());
+    let mut found = Vec::new();
+    for (n, v) in headers {
+        let (clean, mut r) = redact_header(field, n, v);
+        found.append(&mut r);
+        out.push((n.clone(), clean));
+    }
+    (out, found)
+}
+
+// ---------------------------------------------------------------------------
+// Behaviour 5: user-supplied patterns.
+// ---------------------------------------------------------------------------
+
+/// One rule from `capture.redaction.custom_patterns`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomRule {
+    pub name: String,
+    pub regex: String,
+    pub reason: String,
+}
+
+/// Behaviour 5's config limit: "max 100".
+pub const CUSTOM_RULES_MAX: usize = 100;
+
+/// Why a rule set was refused. A value rather than a formatted string, so the
+/// config layer can name the offending rule in its own warning format.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleError {
+    /// Behaviour 5: "invalid regex is rejected at config validation".
+    BadRegex { name: String, message: String },
+    /// A rule with no name cannot be reported in `symbiot.redactions`, so it
+    /// is refused rather than recorded as an anonymous match — a user who
+    /// cannot tell which rule fired cannot tune it.
+    MissingName { index: usize },
+    TooMany { count: usize },
+}
+
+impl std::fmt::Display for RuleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RuleError::BadRegex { name, message } => write!(
+                f,
+                "capture.redaction.custom_patterns: rule \"{name}\" is not a valid \
+                 regular expression: {message}"
+            ),
+            RuleError::MissingName { index } => write!(
+                f,
+                "capture.redaction.custom_patterns[{index}]: every rule needs a name, \
+                 because the name is what `symbiot.redactions` reports"
+            ),
+            RuleError::TooMany { count } => write!(
+                f,
+                "capture.redaction.custom_patterns: {count} rules, over the limit of \
+                 {CUSTOM_RULES_MAX}"
+            ),
+        }
+    }
+}
+
+/// The built-in patterns plus the user's, compiled once.
+///
+/// Compiled at config load and never per event: compiling a pattern costs
+/// orders of magnitude more than running one, and behaviour 7's whole budget
+/// for a 4 KB line is 20 us.
+#[derive(Debug)]
+pub struct Rules {
+    /// A single `RegexSet` is the prefilter: one pass says WHICH rules can
+    /// match at all, so a config with 100 rules does not cost 100 passes over
+    /// every command line. Without it behaviour 5 would quietly spend
+    /// behaviour 7's entire budget, and the budget is already only just met.
+    set: regex::RegexSet,
+    compiled: Vec<(regex::Regex, String, String)>,
+}
+
+impl Rules {
+    /// Behaviour 5's validation. Rejects the whole set rather than skipping a
+    /// bad rule: a user who mistyped a pattern must be told, not silently run
+    /// with one fewer protection than they configured.
+    pub fn compile(rules: &[CustomRule]) -> Result<Rules, RuleError> {
+        if rules.len() > CUSTOM_RULES_MAX {
+            return Err(RuleError::TooMany { count: rules.len() });
+        }
+        let mut compiled = Vec::with_capacity(rules.len());
+        let mut sources = Vec::with_capacity(rules.len());
+        for (i, r) in rules.iter().enumerate() {
+            if r.name.trim().is_empty() {
+                return Err(RuleError::MissingName { index: i });
+            }
+            let re = regex::Regex::new(&r.regex).map_err(|e| RuleError::BadRegex {
+                name: r.name.clone(),
+                // Collapsed to one line: a regex syntax error is several lines
+                // with an ASCII caret diagram, and the config warning it ends
+                // up in is read as a single line in a terminal.
+                message: e
+                    .to_string()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            })?;
+            sources.push(r.regex.clone());
+            // An unnamed reason would make `symbiot.redactions` say nothing
+            // useful, so the rule's own name becomes the reason.
+            let reason = if r.reason.trim().is_empty() {
+                format!("custom:{}", r.name)
+            } else {
+                r.reason.clone()
+            };
+            compiled.push((re, r.name.clone(), reason));
+        }
+        // Every source compiled individually above, so this cannot fail for a
+        // syntax reason; it can still fail on the combined program-size limit,
+        // which is a real refusal and is reported as one rather than silently
+        // dropping the prefilter and running all 100 patterns per event.
+        let set = regex::RegexSet::new(&sources).map_err(|e| RuleError::BadRegex {
+            name: "<combined set>".to_string(),
+            message: e.to_string().split_whitespace().collect::<Vec<_>>().join(" "),
+        })?;
+        Ok(Rules { set, compiled })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.compiled.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.compiled.len()
+    }
+
+    /// The names of the rules, in config order — for a status or health view
+    /// that has to show what is actually loaded.
+    pub fn names(&self) -> Vec<&str> {
+        self.compiled.iter().map(|(_, n, _)| n.as_str()).collect()
+    }
+
+    /// Redact with the built-in patterns AND the user's.
+    ///
+    /// Built-ins run FIRST, and the custom rules then run over the already
+    /// masked text. The order is deliberate: running a custom rule first could
+    /// rewrite a span in a way that leaves a built-in secret unrecognisable to
+    /// the built-in matcher but still readable to a human. Built-ins first
+    /// means every byte is either masked by the first thing that recognises it
+    /// or survives both passes.
+    pub fn redact_str(&self, field: &str, input: &str) -> (String, Vec<Redaction>) {
+        let (mut text, mut found) = redact_str(field, input);
+        if self.compiled.is_empty() {
+            return (text, found);
+        }
+        let hits = self.set.matches(&text);
+        if !hits.matched_any() {
+            return (text, found);
+        }
+        for idx in hits.iter() {
+            let (re, _name, reason) = &self.compiled[idx];
+            // `replace_all` borrows when nothing matched, so a rule the
+            // prefilter flagged but that no longer matches — because an
+            // earlier rule already masked its span — costs no allocation and,
+            // more importantly, records no redaction it did not make.
+            if let std::borrow::Cow::Owned(s) = re.replace_all(&text, MASK) {
+                text = s;
+                found.push(Redaction {
+                    field: field.to_string(),
+                    reason: reason.clone(),
+                });
+            }
+        }
+        (text, found)
+    }
+
+    /// argv form, matching `redact_args`.
+    pub fn redact_args(&self, field: &str, args: &[String]) -> (Vec<String>, Vec<Redaction>) {
+        let mut out = Vec::with_capacity(args.len());
+        let mut all = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            let (clean, mut f) = self.redact_str(&format!("{field}[{i}]"), a);
+            out.push(clean);
+            all.append(&mut f);
+        }
+        (out, all)
+    }
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Rules::compile(&[]).expect("an empty rule set always compiles")
+    }
+}
+
 #[cfg(test)]
 mod prefix_agreement {
     use super::{redact_str, PREFIXES};

@@ -27,7 +27,7 @@ function ev(seq: number, over: Partial<SymbiotEvent> = {}): SymbiotEvent {
 
 /** A client whose subscription this test drives by hand. */
 function controllable(): AgentClient & { push: (b: SymbiotEvent[], dropped?: number) => void } {
-  const c = new FakeAgentClient("a", {}) as AgentClient & {
+  const c = new FakeAgentClient("a", {}) as unknown as AgentClient & {
     push: (b: SymbiotEvent[], dropped?: number) => void;
   };
   let sink: ((items: unknown[], dropped: number) => void) | null = null;

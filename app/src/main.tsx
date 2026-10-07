@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { createTauriWindowApi, isTauri } from "./tauri/windowApi";
 import { FakeAgentClient } from "./testkit/fakeAgent";
 import { BridgeAgentClient } from "./dev/bridgeAgent";
 import "./ui/tokens.css";
@@ -45,6 +46,13 @@ if (bridge) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App agent={client} />
+    <App
+      agent={client}
+      // The real window only exists inside the Tauri webview. In a browser
+      // this stays undefined and App falls back to createFakeWindowApi, so
+      // the title bar renders and its buttons visibly do nothing — which is
+      // the honest outcome for a browser tab, rather than throwing on click.
+      windowApi={isTauri() ? createTauriWindowApi() : undefined}
+    />
   </StrictMode>,
 );

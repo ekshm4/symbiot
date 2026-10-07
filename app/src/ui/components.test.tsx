@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { Button, Chip, EmptyState, IconButton, Pill } from "./components";
+import { Button, Chip, IconButton, Pill } from "./components";
 
 const SRC = join(__dirname, "..");
 const TOKENS = join(SRC, "ui", "tokens.css");

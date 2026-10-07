@@ -1,0 +1,99 @@
+//! The Symbiot App's desktop shell — `01-frontend/01-ui-shell/window-and-titlebar`.
+//!
+//! The window is FRAMELESS (`decorations: false`), because the App draws its
+//! own title bar. On Linux that removes the system's resize edges and its
+//! minimise/maximise/close buttons, so the title bar has to drive all of them.
+//!
+//! Almost nothing is implemented here on purpose. Tauri already exposes
+//! minimise, maximise, is-maximised, drag, resize-drag, set-size and
+//! set-position as core commands, so `app/src/tauri/windowApi.ts` calls those
+//! directly and `capabilities/default.json` is what grants them. Re-wrapping
+//! each one in a custom command would be a second implementation to keep
+//! correct, with the permission surface duplicated beside it.
+//!
+//! What IS here is the part Tauri cannot decide: closing means two different
+//! things (behaviour 5), and hiding needs somewhere to come back from.
+
+use tauri::{
+    image::Image,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Manager, Runtime,
+};
+
+/// Behaviour 5: hide to the tray, or quit.
+///
+/// The App owns the branch, because the App reads `ui.close_to_tray`; it passes
+/// the answer in. Reading the setting here as well would put it in two places
+/// and let them disagree.
+#[tauri::command]
+fn window_close<R: Runtime>(app: AppHandle<R>, close_to_tray: bool) -> Result<(), String> {
+    if !close_to_tray {
+        app.exit(0);
+        return Ok(());
+    }
+    app.get_webview_window("main")
+        .ok_or_else(|| "no window named \"main\"".to_string())?
+        .hide()
+        .map_err(|e| e.to_string())
+}
+
+/// The tray, which exists so that hiding is recoverable.
+///
+/// `windowApi.ts` names the failure this prevents: getting behaviour 5 wrong
+/// "either strands the App invisibly or kills it when the user wanted it
+/// hidden". Hiding the only window with no tray to restore from is the first
+/// of those, so the tray is not optional decoration — it is the other half of
+/// the feature.
+fn install_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show Symbiot", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+
+    let icon = Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+    TrayIconBuilder::with_id("symbiot-tray")
+        .icon(icon)
+        .tooltip("Symbiot")
+        .menu(&menu)
+        // Left-click shows the window; the menu is the right-click. A tray
+        // icon whose only affordance is a menu is easy to miss.
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                reveal(tray.app_handle());
+            }
+        })
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => reveal(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// Show AND focus. A window that is visible but behind everything else reads
+/// as "nothing happened".
+fn reveal<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            install_tray(app.handle())?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![window_close])
+        .run(tauri::generate_context!())
+        .expect("the Symbiot window could not start");
+}

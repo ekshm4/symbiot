@@ -68,6 +68,29 @@ cd "$SDK/debs"
 xargs -a "$SDK/need.txt" apt-get download >&2
 for d in *.deb; do dpkg-deb -x "$d" "$ROOT/"; done
 
+# Repair the dangling development symlinks.
+#
+# A -dev package ships `libfoo.so -> libfoo.so.0`, a RELATIVE link, while
+# `libfoo.so.0` comes from the runtime package — which is installed on the
+# system, not here. So inside the sysroot those links dangle, and the linker
+# reports "unable to find library -lfoo" even though pkg-config found it and
+# every compile succeeded. 98 of them failed this way on the first build.
+#
+# Pointing each missing target at the system copy is correct rather than a
+# bodge: it is the same shared object the program will load at run time.
+linked=0
+for so in "$ROOT/usr/lib/$TRIPLE"/*.so; do
+    [ -L "$so" ] || continue
+    [ -e "$so" ] && continue
+    target="$(readlink "$so")"
+    case "$target" in /*) continue ;; esac          # already absolute
+    if [ -e "/usr/lib/$TRIPLE/$target" ]; then
+        ln -sf "/usr/lib/$TRIPLE/$target" "$ROOT/usr/lib/$TRIPLE/$target"
+        linked=$((linked + 1))
+    fi
+done
+echo "# repaired $linked dangling .so links against the system runtime" >&2
+
 [ -f "$ROOT/usr/lib/$TRIPLE/pkgconfig/webkit2gtk-4.1.pc" ] || {
     echo "webkit2gtk-4.1.pc is still missing after extraction" >&2
     exit 1

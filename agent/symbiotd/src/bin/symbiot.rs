@@ -177,12 +177,17 @@ fn cmd_status(socket: &PathBuf, json_mode: bool) -> i32 {
         return 0;
     }
 
-    let capturing = s["capture"].as_str() == Some("capturing");
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(format!(
-        "This machine is {}",
-        if capturing { "being watched." } else { "NOT being watched right now." }
-    ));
+    // cli-output-design behaviour 1. This replaces increment 0's "This machine
+    // is being watched." with the wording the spec mandates; the acceptance
+    // script's check moved with it.
+    let mut lines: Vec<String> = vec![symbiotd::cliout::status_first_line(&s)];
+    // Behaviour 2: integrity inside the first three lines, because a tampered
+    // Agent reporting OK is worse than one saying nothing.
+    let open: Vec<serde_json::Value> = s["alerts_open_list"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    lines.push(symbiotd::cliout::integrity_line(&open));
     lines.push(String::new());
     lines.push(format!("  Capture        {}", s["capture"].as_str().unwrap_or("?")));
     lines.push(format!(
@@ -231,9 +236,13 @@ fn cmd_status(socket: &PathBuf, json_mode: bool) -> i32 {
     // Behaviour 1's budget is a promise about readability, so it is enforced
     // here rather than hoped for: an unhealthy-module list could otherwise
     // push a long status past it.
-    debug_assert!(lines.len() <= 15, "status is {} lines, over the 15 the spec allows",
-                  lines.len());
-    for l in lines.iter().take(15) {
+    debug_assert!(
+        lines.len() <= symbiotd::cliout::MAX_STATUS_LINES,
+        "status is {} lines, over the {} the spec allows",
+        lines.len(),
+        symbiotd::cliout::MAX_STATUS_LINES
+    );
+    for l in lines.iter().take(symbiotd::cliout::MAX_STATUS_LINES) {
         println!("{l}");
     }
     0
@@ -324,7 +333,12 @@ fn fail(json_mode: bool, code: &str, message: &str) -> i32 {
     if json_mode {
         println!("{}", json!({"ok": false, "error": {"code": code, "message": message}}));
     } else {
-        eprintln!("{code}: {message}");
+        // cli-output-design behaviour 6: a sentence, the code, and a fix.
+        // "NOT_AUTHENTICATED: ..." tells a non-coder nothing; the command
+        // that fixes it tells them everything.
+        for line in symbiotd::cliout::error_block(code, message) {
+            eprintln!("{line}");
+        }
     }
     1
 }

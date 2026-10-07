@@ -113,7 +113,7 @@ fi
 
 # ---------------------------------------------------------- 3. symbiot status
 out=$(symbiot status 2>&1)
-if echo "$out" | grep -q "being watched"; then
+if echo "$out" | grep -q "is protecting this machine"; then
   mark ok "symbiot status is green" "$(echo "$out" | head -1)"
 else
   mark no "symbiot status is green" "$(echo "$out" | tr '\n' ' ' | cut -c1-200)"
@@ -139,7 +139,7 @@ symbiot status --json 2>/dev/null | grep -q '"capture":"capturing"' \
 useradd -m -s /bin/bash alice 2>/dev/null
 usermod -aG symbiot alice 2>/dev/null
 out=$(su - alice -c 'symbiot status' 2>&1)
-if echo "$out" | grep -q "being watched"; then
+if echo "$out" | grep -q "is protecting this machine"; then
   mark ok "a non-root user in group symbiot sees the real status (D-071)" "via the socket, not the files"
 else
   mark no "a non-root user in group symbiot sees the real status (D-071)" "$(echo "$out" | tr '\n' ' ' | cut -c1-200)"

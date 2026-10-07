@@ -94,6 +94,13 @@
   50% { opacity: 0.25; }
 }
 
+/* §6 `--anim-flow`: a dashed edge that flows while traffic is active. Declared
+ * here rather than inline so the two reduce-motion switches below reach it. */
+@keyframes ckFlow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
 /* design-system-components behaviour 3: 2 px --hot focus ring, Tab-reachable. */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--hot);

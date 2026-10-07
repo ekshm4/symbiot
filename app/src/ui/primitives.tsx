@@ -198,7 +198,10 @@ const RISK_TONE: Record<RiskLevel, Tone> = {
 
 export function RiskBadge({ level }: RiskBadgeProps) {
   return (
-    <span className="t-label" data-testid="risk-badge" style={badgeStyle(RISK_TONE[level])}>
+    // `data-level` so a test can assert the level without matching the text,
+    // which is how 03-user-layer's OverallStatus test reads it.
+    <span className="t-label" data-testid="risk-badge" data-level={level}
+          style={badgeStyle(RISK_TONE[level])}>
       {level}
     </span>
   );

@@ -9,6 +9,9 @@ import { useEffect, useMemo, useState } from "react";
 import { TitleBar, ResizeBorders } from "./shell/TitleBar";
 import { createFakeWindowApi, type WindowApi } from "./shell/windowApi";
 import { createViewRegistry } from "./shell/views";
+import { UserLayerView, userLayerViews } from "./features/user-layer";
+import { createVisualViews, EMPTY_VISUAL_DATA } from "./features/visual/views";
+import type { AiChunk, AiExplainer } from "./features/user-layer/types";
 import { Tabs, ViewHost } from "./shell/Tabs";
 import { StatusBar } from "./features/status-bar/StatusBar";
 import { EventStreamView } from "./features/event-stream/EventStreamView";
@@ -36,6 +39,22 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
     return agent.onStatus(setStatus);
   }, [agent]);
 
+  // No model is configured in the shell yet, so this reports unavailable and
+  // yields nothing. `available()` returning false is the case the spec names
+  // ("callers must not throw"), and it is what the Explain button reads to
+  // offer the AI-settings route instead of a dead control. A stub that
+  // answered would be worse than no AI: it would be invented prose in the one
+  // place the App promises it does not invent.
+  const noModel = useMemo<AiExplainer>(
+    () => ({
+      available: () => false,
+      explain: async function* (): AsyncIterable<AiChunk> {
+        /* nothing: no model */
+      },
+    }),
+    [],
+  );
+
   const registry = useMemo(() => {
     const r = createViewRegistry();
     r.register({
@@ -51,8 +70,24 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
           </EmptyState>
         ),
     });
+
+    // 03-user-layer. ALERTS is order 2, after STREAM.
+    r.registerAll(
+      userLayerViews(() => (
+        <UserLayerView agent={agent} nowMs={Date.now()} ai={noModel} />
+      )),
+    );
+
+    // 09-visual-views. EMPTY_VISUAL_DATA on purpose: the channels these read
+    // (`destinations.list`, `geo.status`, `network.process_rollup`,
+    // `system_map.get_process_tree`) do not exist in the Agent yet, so each
+    // view shows its own empty state. Feeding them a fake would teach the
+    // screens to depend on a shape nobody has agreed, and would show a user
+    // traffic that is not happening.
+    r.registerAll(createVisualViews(EMPTY_VISUAL_DATA));
+
     return r;
-  }, [agent]);
+  }, [agent, noModel]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 

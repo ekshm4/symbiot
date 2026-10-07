@@ -54,3 +54,25 @@ describe("the increment 0 shell", () => {
     expect(api.calls).toEqual(["hide-to-tray"]);
   });
 });
+
+describe("the registered sections", () => {
+  // The wiring itself, which nothing else covers: each section exports its own
+  // view list and App is the single place they are registered. A section whose
+  // views were never registered still passes all of its own tests — its
+  // screens are simply unreachable, which is the one failure its tests cannot
+  // see.
+  it("puts every section's main views in the tab bar, in spec order", () => {
+    render(<App agent={null} />);
+    const names = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(names).toEqual(["STREAM", "ALERTS", "GLOBE", "SERVICES"]);
+  });
+
+  it("renders a section's view when its tab is chosen, rather than a blank panel", async () => {
+    render(<App agent={null} />);
+    await userEvent.click(screen.getByRole("tab", { name: "GLOBE" }));
+    // With no Agent the Globe has no traffic, so its own empty state is the
+    // correct content. Asserting *something* rendered is what distinguishes a
+    // wired view from a registered id with nothing behind it.
+    expect(screen.getByTestId("globe-local-note")).toBeTruthy();
+  });
+});

@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { LiveOverallStatus, OverallStatus, countsOf } from "./OverallStatus";
-import { RiskBadge } from "./RiskBadge";
+import { RiskBadge } from "../../../ui/primitives";
 import { RISK_LEVELS, ZERO_COUNTS } from "./risk";
 import { mkAlert } from "../fixtures";
 import { controllableAgent } from "../testAgent";

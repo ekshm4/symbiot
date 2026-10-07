@@ -7,7 +7,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Button, EmptyState } from "../../../ui/components";
-import { RiskBadge } from "../risk/RiskBadge";
+import { RiskBadge } from "../../../ui/primitives";
 import { riskLevel } from "../risk/risk";
 import { relativeTime, exactTime } from "../plain/format";
 import type { Alert, AiExplainer, SuggestedAction, ViewMode } from "../types";

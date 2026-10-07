@@ -33,7 +33,6 @@ export type { AgentPresence } from "./onboarding/Onboarding";
 export { alertsSlice, selectCountsByRisk, selectOpenAlerts } from "./alerts/slice";
 export { DetailsPanel } from "./details/DetailsPanel";
 export { OverallStatus } from "./risk/OverallStatus";
-export { RiskBadge } from "./risk/RiskBadge";
 export { riskLevel, countsByRisk, openAlerts, overallLine } from "./risk/risk";
 
 export type {

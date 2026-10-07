@@ -4,7 +4,7 @@ import type { AgentClient } from "../../../contracts/types";
 import type { Alert, DesktopNotifier } from "../types";
 import { useAlertFeed } from "../alerts/feed";
 import { selectCountsByRisk } from "../alerts/slice";
-import { RiskBadge } from "./RiskBadge";
+import { RiskBadge } from "../../../ui/primitives";
 import { RISK_LEVELS, countsByRisk, openAlerts, overallLine, type RiskCounts } from "./risk";
 
 export interface OverallStatusProps {

@@ -1,12 +1,12 @@
-// `01-frontend/03-user-layer/event-stream-view`, behaviours 1, 2, 4 and 5.
-// (3 filter chips and 6 the details panel are later in the increment order.)
+// `01-frontend/03-user-layer/event-stream-view`, behaviours 1-6.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Pill } from "../../ui/components";
+import { Button, Chip, Pill } from "../../ui/components";
 import type { AgentClient, SymbiotEvent } from "../../contracts/types";
 import {
   createBuffer, newCount, pause, receive, resume, type StreamBufferState,
 } from "./buffer";
+import { FILTER_CHIPS, toConditions } from "./filters";
 
 export interface EventStreamViewProps {
   agent: AgentClient;
@@ -14,6 +14,13 @@ export interface EventStreamViewProps {
   eventRateSec?: number;
   /** "<n> EVENTS TODAY" for the header (behaviour 2). */
   eventsToday?: number;
+  /**
+   * Behaviour 6: "clicking a row opens the details panel". The view emits the
+   * intent; the panel is shared and opened by whoever owns it (the details-view
+   * tech spec's `open-details` command). Absent means the rows are plain text
+   * rather than dead buttons.
+   */
+  onOpenDetails?: (event: SymbiotEvent) => void;
 }
 
 function summarize(e: SymbiotEvent): string {
@@ -32,19 +39,33 @@ function summarize(e: SymbiotEvent): string {
 }
 
 export function EventStreamView({
-  agent, eventRateSec = 1, eventsToday,
+  agent, eventRateSec = 1, eventsToday, onOpenDetails,
 }: EventStreamViewProps) {
   const [buf, setBuf] = useState<StreamBufferState>(() => createBuffer());
   const [showTable, setShowTable] = useState(false);
   const [tick, setTick] = useState(0);
   const firstAt = useRef<number>(Date.now());
 
+  // Behaviour 3: the chips and the search box ARE the subscription's filter.
+  // Filtering the buffer client-side instead would make "<n> EVENTS TODAY" and
+  // the dropped count describe a different stream from the one on screen.
+  const [selectedChips, setSelectedChips] = useState<readonly string[]>([]);
+  const [search, setSearch] = useState("");
+  const where = useMemo(() => toConditions(selectedChips, search), [selectedChips, search]);
+  const whereKey = JSON.stringify(where);
+
   useEffect(() => {
-    const stop = agent.subscribe("events", null, (items, dropped) => {
+    // Changing the filter re-subscribes, and the rows already on screen no
+    // longer match it — so the buffer is cleared rather than left showing
+    // events the new filter excludes.
+    setBuf((s) => createBuffer(s.visibleMax));
+    const stop = agent.subscribe("events", where, (items, dropped) => {
       setBuf((s) => receive(s, items as SymbiotEvent[], dropped));
     });
     return stop;
-  }, [agent]);
+    // `where` is rebuilt on every render; its CONTENT is what must trigger a
+    // re-subscribe, or every render would tear the subscription down.
+  }, [agent, whereKey]);
 
   // Behaviour 1's pacing clock. Only the paced list uses it; the table shows
   // everything, so it must not be gated on this.
@@ -85,6 +106,43 @@ export function EventStreamView({
         </Button>
       </header>
 
+      {/* Behaviour 3: the chips and the search box. */}
+      <div
+        data-testid="filters"
+        style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}
+      >
+        {FILTER_CHIPS.map((chip) => (
+          <Chip
+            key={chip.id}
+            selected={selectedChips.includes(chip.id)}
+            onToggle={() =>
+              setSelectedChips((s) =>
+                s.includes(chip.id) ? s.filter((id) => id !== chip.id) : [...s, chip.id],
+              )
+            }
+          >
+            {chip.label}
+          </Chip>
+        ))}
+        <input
+          type="search"
+          data-testid="stream-search"
+          aria-label="Search events"
+          placeholder="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="t-code"
+          style={{
+            minHeight: "var(--hit-min)",
+            padding: "0 var(--sp-3)",
+            borderRadius: "var(--r-sm)",
+            border: "1px solid var(--ln)",
+            background: "transparent",
+            color: "var(--ink)",
+          }}
+        />
+      </div>
+
       {/* Behaviour 4: the "<n> new" button while paused. */}
       {buf.paused ? (
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
@@ -112,34 +170,57 @@ export function EventStreamView({
         aria-label="Event stream"
         style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 1 }}
       >
-        {paced.map((e) => (
-          <li
-            key={e.event.id}
-            data-testid="row"
-            style={{
-              display: "grid",
-              gridTemplateColumns: "92px 110px 140px 1fr",
-              gap: "var(--sp-3)",
-              padding: "var(--sp-2) var(--sp-3)",
-              background: "var(--srf)",
-              borderRadius: "var(--r-sm)",
-            }}
-          >
-            {/* Behaviour 1: time, type, process, summary. */}
-            <span className="t-meta" style={{ color: "var(--dim)" }}>
-              {e["@timestamp"].slice(11, 19)}
-            </span>
-            <span className="t-label" style={{ color: "var(--mut)" }}>
-              {e.event.category}
-            </span>
-            <span className="t-code" style={{ color: "var(--ink)" }}>
-              {e.process?.name ?? e.event.module}
-            </span>
-            <span className="t-body" style={{ color: "var(--mut)" }}>
-              {summarize(e)}
-            </span>
-          </li>
-        ))}
+        {paced.map((e) => {
+          // Behaviour 6. A clickable row must be a real <button> so it is
+          // Tab-reachable and gets the focus ring; a div with onClick would
+          // make the details view unreachable without a mouse.
+          const Cells = (
+            <>
+              {/* Behaviour 1: time, type, process, summary. */}
+              <span className="t-meta" style={{ color: "var(--dim)" }}>
+                {e["@timestamp"].slice(11, 19)}
+              </span>
+              <span className="t-label" style={{ color: "var(--mut)" }}>
+                {e.event.category}
+              </span>
+              <span className="t-code" style={{ color: "var(--ink)" }}>
+                {e.process?.name ?? e.event.module}
+              </span>
+              <span className="t-body" style={{ color: "var(--mut)" }}>
+                {summarize(e)}
+              </span>
+            </>
+          );
+          const layout = {
+            display: "grid",
+            gridTemplateColumns: "92px 110px 140px 1fr",
+            gap: "var(--sp-3)",
+            padding: "var(--sp-2) var(--sp-3)",
+            background: "var(--srf)",
+            borderRadius: "var(--r-sm)",
+            textAlign: "left" as const,
+            width: "100%",
+          };
+          return (
+            <li key={e.event.id}>
+              {onOpenDetails !== undefined ? (
+                <button
+                  type="button"
+                  data-testid="row"
+                  data-event-id={e.event.id}
+                  onClick={() => onOpenDetails(e)}
+                  style={{ ...layout, border: "1px solid transparent", cursor: "pointer" }}
+                >
+                  {Cells}
+                </button>
+              ) : (
+                <div data-testid="row" data-event-id={e.event.id} style={layout}>
+                  {Cells}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

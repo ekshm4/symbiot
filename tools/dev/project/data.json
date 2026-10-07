@@ -1,6 +1,6 @@
 {
- "generated": "2026-10-06 20:22",
- "commit": "015c9f7 packaging: cover the shipped preflight, and show the packaging suite on the progress page",
+ "generated": "2026-10-07 12:48",
+ "commit": "a9ad8c5 app: register every section's views, so the new screens are reachable",
  "branch": "build/inc-0-step-0",
  "spikes": [
   {
@@ -199,10 +199,6 @@
  "build": {
   "unverified": [
    {
-    "what": "The Tauri shell",
-    "why": "Needs libwebkit2gtk-4.1-dev (119 packages, and a mesa upgrade on a live session). tools/dev/bridge.mjs stands in so the screens can be seen against the real Agent in a browser."
-   },
-   {
     "what": "redaction behaviour 7",
     "why": "20 \u00b5s p99 budget: measured 19\u201329 \u00b5s across identical runs on an idle machine. The spread straddles the budget, so the test reports the distribution and asserts a regression bound rather than claiming a pass. Contrast event-queue behaviour 1: 0.18 \u00b5s against 5 \u00b5s, a 28\u00d7 margin."
    },
@@ -249,16 +245,16 @@
    },
    {
     "suite": "app/src/dev/bridge-check.ts",
-    "n": 11,
-    "what": "the App's screens against the real Agent"
+    "n": 30,
+    "what": "the App's screens against the real Agent (11), and agent-client behaviours 1, 2, 4 and 5 straight onto the live socket (19)"
    }
   ]
  },
  "measured": {
-  "generated": "2026-10-06 20:19",
-  "tests": 217,
+  "generated": "2026-10-07 12:48",
+  "tests": 647,
   "tests_failing": 0,
-  "builds": 4,
+  "builds": 5,
   "checks": 106,
   "checks_failing": 0,
   "runs": 6,

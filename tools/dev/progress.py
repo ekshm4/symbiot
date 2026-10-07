@@ -42,7 +42,22 @@ SCRIPT_SUITES = [
     (
         "packaging (test-packaging.py)",
         ["python3", "packaging/test-packaging.py"],
+        ".",
         re.compile(r"^\s{2}(?P<status>ok|FAIL)\s+(?P<name>.+?)(?: — .*)?$"),
+    ),
+    (
+        # The App's suite. It was missing entirely, so the page reported the
+        # Agent's tests as if they were the whole project — 424 of them were
+        # invisible.
+        "app (vitest)",
+        # Run it the way a developer runs it, FROM app/. An earlier version
+        # invoked it from the repo root with --prefix and --root, and reported
+        # one failure that does not reproduce: the suite is green run normally,
+        # three times in isolation and three times in full. Reaching for odd
+        # flags to avoid a `cd` produced a result about the flags.
+        ["npx", "vitest", "run", "--reporter=verbose"],
+        "app",
+        re.compile(r"^\s*(?P<status>✓|×)\s+(?P<name>\S+ > .+?)(?:\s+\d+ms)?$"),
     ),
 ]
 
@@ -94,9 +109,9 @@ def run_tests():
             out.append({"build": label, "file": "(build)", "status": "fail",
                         "name": "the suite compiles and runs"})
 
-    for label, argv, pattern in SCRIPT_SUITES:
-        print(f"  {label}: {' '.join(argv)}", file=sys.stderr)
-        p = subprocess.run(argv, cwd=ROOT, stdout=subprocess.PIPE,
+    for label, argv, cwd, pattern in SCRIPT_SUITES:
+        print(f"  {label}: {' '.join(argv)} (in {cwd})", file=sys.stderr)
+        p = subprocess.run(argv, cwd=os.path.join(ROOT, cwd), stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, timeout=1800)
         found = 0
         for line in p.stdout.splitlines():
@@ -108,7 +123,7 @@ def run_tests():
                 "build": label,
                 "file": argv[-1].split("/")[-1],
                 "name": m.group("name").strip(),
-                "status": "pass" if m.group("status") == "ok" else "fail",
+                "status": "pass" if m.group("status") in ("ok", "✓") else "fail",
             })
         if found == 0:
             # A suite that printed nothing matchable has not been verified, and

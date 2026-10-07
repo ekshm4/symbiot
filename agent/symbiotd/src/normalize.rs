@@ -1,6 +1,6 @@
 //! Normalization — `03-agent/03-event-pipeline/normalization`, behaviours 1, 2,
-//! 3 and 5 (6 and 7 are the store and the subscription fan-out, which own the
-//! batching and publishing).
+//! 3, 4 and 5 (6 and 7 are the store and the subscription fan-out, which own
+//! the batching and publishing).
 
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -73,6 +73,23 @@ pub struct RejectCounts {
     pub total: u64,
 }
 
+/// Behaviour 4: the paths the safety-net redaction pass must not touch.
+///
+/// These are the envelope and the redaction ledger itself. Scanning them would
+/// be pointless (an id, a hostname and an RFC 3339 timestamp cannot hold a
+/// secret shape) and actively harmful for `symbiot.redactions`: that array
+/// holds the *reasons* previous redactions fired, and masking a reason would
+/// destroy the record of what was removed, which is the one thing behaviour 4
+/// exists to keep.
+fn is_envelope_path(path: &str) -> bool {
+    path == "@timestamp"
+        || path.starts_with("event.")
+        || path.starts_with("agent.")
+        || path.starts_with("host.")
+        || path.starts_with("schema.")
+        || path.starts_with("symbiot.redactions")
+}
+
 pub struct Normalizer {
     agent_id: String,
     agent_version: String,
@@ -81,6 +98,11 @@ pub struct Normalizer {
     /// seeded from the store rather than starting at 1.
     sequence: AtomicU64,
     rejects: std::sync::Mutex<RejectCounts>,
+    /// Behaviour 4: how many redactions the safety net caught that the
+    /// producer had already missed, per producing module. This is a bug
+    /// report about that module, not a statistic: a module whose count is
+    /// non-zero is shipping secrets into the pipeline and relying on the net.
+    late: std::sync::Mutex<RejectCounts>,
     /// `(millisecond, last random half)` for MONOTONIC ULIDs.
     ulid: std::sync::Mutex<(u64, u128)>,
 }
@@ -138,6 +160,7 @@ impl Normalizer {
             hostname: hostname.into(),
             sequence: AtomicU64::new(start_sequence),
             rejects: std::sync::Mutex::new(RejectCounts::default()),
+            late: std::sync::Mutex::new(RejectCounts::default()),
             ulid: std::sync::Mutex::new((0, 0)),
         }
     }
@@ -167,6 +190,13 @@ impl Normalizer {
 
     pub fn rejects(&self) -> (u64, BTreeMap<String, u64>) {
         let g = self.rejects.lock().expect("rejects");
+        (g.total, g.by_module.clone())
+    }
+
+    /// Behaviour 4's counter: `(total, per producing module)` of redactions the
+    /// safety net had to make because the producer did not.
+    pub fn late_redactions(&self) -> (u64, BTreeMap<String, u64>) {
+        let g = self.late.lock().expect("late_redactions");
         (g.total, g.by_module.clone())
     }
 
@@ -244,9 +274,75 @@ impl Normalizer {
                 .insert("redactions".into(), json!([]));
         }
 
+        // Behaviour 4: the Redactor runs again, on every event, before
+        // storage. It runs BEFORE the size cap below and not after, because
+        // truncating first can cut a secret in half and leave the first half
+        // in the store — the scanner would then find nothing to redact and the
+        // event would be filed as clean.
+        let module = get_path(&raw, "event.module")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown")
+            .to_string();
+        self.safety_net_redaction(&mut raw, &module);
+
         // Behaviour 5: truncate over 64 KB, longest text field first, and tag.
         truncate_to_fit(&mut raw);
         Ok(raw)
+    }
+
+    /// Behaviour 4: re-scan every non-envelope string and record anything the
+    /// producer left in.
+    ///
+    /// Anything this pass finds is by definition *new*: a value the producer
+    /// had already redacted carries `redact::MASK` in place of the secret, and
+    /// the mask contains no secret shape, so re-scanning a correctly redacted
+    /// event finds nothing and counts nothing. That is what makes the count
+    /// meaningful rather than a tally of the same redaction twice.
+    fn safety_net_redaction(&self, event: &mut Value, module: &str) {
+        let mut paths = Vec::new();
+        string_paths(event, "", &mut paths);
+
+        let mut new_records: Vec<Value> = Vec::new();
+        for (path, _len) in &paths {
+            if is_envelope_path(path) {
+                continue;
+            }
+            let Some(Value::String(original)) = get_path(event, path).cloned() else {
+                continue;
+            };
+            let (clean, found) = crate::redact::redact_str(path, &original);
+            if found.is_empty() {
+                continue;
+            }
+            set_string(event, path, clean);
+            for r in found {
+                new_records.push(json!({
+                    "field": r.field,
+                    "reason": r.reason,
+                    // The tag behaviour 4 names. It is on the record rather
+                    // than on the event because one event can carry both a
+                    // redaction the producer made and one the net made, and a
+                    // single event-level flag could not tell them apart.
+                    "stage": "late_redaction",
+                }));
+            }
+        }
+        if new_records.is_empty() {
+            return;
+        }
+
+        let n = new_records.len() as u64;
+        if let Some(Value::Array(ledger)) = event
+            .get_mut("symbiot")
+            .and_then(|s| s.as_object_mut())
+            .map(|m| m.entry("redactions").or_insert_with(|| json!([])))
+        {
+            ledger.extend(new_records);
+        }
+
+        let mut g = self.late.lock().expect("late_redactions");
+        *g.by_module.entry(module.to_string()).or_insert(0) += n;
+        g.total += n;
     }
 
     fn count_reject(&self, raw: &Value) {

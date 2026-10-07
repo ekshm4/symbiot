@@ -50,6 +50,8 @@
   --titlebar-h: 38px;
   --statusbar-h: 26px;
   --hit-min: 32px;
+  /* assistant-panel's `ui.assistant.width_px` default; limits 360-720. */
+  --assistant-w: 420px;
 
   /* §6 motion */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);

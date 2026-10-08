@@ -90,6 +90,13 @@ struct Inner {
 
 pub struct Health {
     paused: AtomicBool,
+    /// Bumped on every capture-state change, so a connection can tell it has
+    /// not yet told its client (health-and-metrics behaviour 3).
+    ///
+    /// A counter rather than a flag: a flag that one connection clears is a
+    /// notification the others never get, and two state changes inside one
+    /// push interval would collapse into one with a flag.
+    state_epoch: AtomicU64,
     kill_switch: AtomicBool,
     version: String,
     inner: Mutex<Inner>,
@@ -100,6 +107,7 @@ impl Health {
     pub fn new(version: impl Into<String>) -> Self {
         Self {
             paused: AtomicBool::new(false),
+            state_epoch: AtomicU64::new(0),
             kill_switch: AtomicBool::new(false),
             version: version.into(),
             queue_depth: AtomicU64::new(0),
@@ -123,7 +131,20 @@ impl Health {
     /// attached; only emission stops — which is why this is a flag here and not
     /// a teardown anywhere.
     pub fn set_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
+        let was = self.paused.swap(paused, Ordering::Relaxed);
+        // Only a real change bumps the epoch. Re-pausing an already-paused
+        // Agent would otherwise push a notification saying nothing changed,
+        // and a client that reconnects and re-asserts its view would make
+        // every other client redraw.
+        if was != paused {
+            self.state_epoch.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The current state epoch. A connection compares this with the one it
+    /// last sent and pushes when they differ.
+    pub fn state_epoch(&self) -> u64 {
+        self.state_epoch.load(Ordering::Relaxed)
     }
 
     pub fn state(&self) -> CaptureState {

@@ -350,8 +350,34 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
     // Behaviour 1 of event-subscriptions: push every 100 ms or 200 items.
     {
         let (w, subs) = (w.clone(), subs.clone());
+        let health = svc.health.clone();
+        // health-and-metrics behaviour 3: a live subscriber learns about a
+        // pause within 1 s. This loop already wakes every BATCH_MS (100 ms),
+        // so the push rides on it rather than adding a second timer that
+        // could drift away from it.
+        //
+        // Seeded with the CURRENT epoch, not 0: a client that connects while
+        // the Agent is already paused reads the state from `system.hello` and
+        // `system.status`, so pushing it immediately would be an event for
+        // something that did not just happen.
+        let mut pushed_epoch = health.state_epoch();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(BATCH_MS));
+            let epoch = health.state_epoch();
+            if epoch != pushed_epoch {
+                let note = json!({"jsonrpc":"2.0","method":"system.push",
+                    "params":{"paused": health.state() == crate::health::CaptureState::Paused,
+                              "capture": health.state().as_str()}});
+                if send(&w, &note).is_err() {
+                    return;
+                }
+                // After the write only for readability; the ordering makes no
+                // difference, because a failed write returns and there is no
+                // later iteration to read this. An earlier comment here
+                // claimed it prevented a lost notification, which was wrong —
+                // a mutation that moved it changed no observable behaviour.
+                pushed_epoch = epoch;
+            }
             let batches = { subs.lock().expect("subs").batches() };
             if batches.is_empty() {
                 // Nothing to send, but the connection may be gone; a zero-byte

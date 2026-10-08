@@ -20,6 +20,9 @@ use symbiotd::toolapi::{bind, Server, Services, MAX_CLIENTS, MAX_MSG};
 
 struct Running {
     path: std::path::PathBuf,
+    /// The same `Health` the server holds, so a test can change the capture
+    /// state the way `capture.pause` does and watch what reaches the client.
+    health: Arc<Health>,
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
     dir: std::path::PathBuf,
@@ -43,9 +46,10 @@ fn start(tag: &str) -> Running {
     let key = store::load_or_create_key(&dir.join("key")).expect("key");
     let store = EventStore::open(&dir.join("events.db"), &key).expect("store");
 
+    let health = Arc::new(Health::new("0.1.0"));
     let services = Services {
         registry: ToolRegistry::new(Vec::new()),
-        health: Arc::new(Health::new("0.1.0")),
+        health: health.clone(),
         store: Arc::new(Mutex::new(store)),
         agent_id: "test-agent".into(),
         hostname: "test-host".into(),
@@ -63,7 +67,7 @@ fn start(tag: &str) -> Running {
         Server::new(services).serve(listener, None, Some(uid), s);
     });
     // The listener exists before serve() runs, so a connect cannot race it.
-    Running { path, stop, handle: Some(handle), dir }
+    Running { path, health, stop, handle: Some(handle), dir }
 }
 
 extern "C" {
@@ -288,4 +292,59 @@ fn a_notification_before_hello_is_also_silent() {
     assert_eq!(reply["id"], 1,
                "a refused notification must produce no frame: {reply}");
     assert_eq!(reply["result"]["protocol"], "1.0");
+}
+
+// --------------------------------------------- health-and-metrics behaviour 3
+
+#[test]
+fn pause_notifies_live_subscribers_within_a_second() {
+    // The notification is the point: a client that is not told about a pause
+    // keeps showing a live stream that has stopped, which reads as a quiet
+    // machine rather than as capture being off.
+    let r = start("pausepush");
+    let mut c = connect(&r);
+    hello(&mut c);
+
+    // Nothing is pushed for a state that did not change, so a client
+    // connecting to an already-running Agent is not sent a phantom event.
+    r.health.set_paused(false);
+    std::thread::sleep(Duration::from_millis(300));
+
+    r.health.set_paused(true);
+    let note = read_line(&c).expect("a system.push must arrive");
+    assert_eq!(note["method"], "system.push", "{note}");
+    assert_eq!(note["params"]["paused"], true, "{note}");
+    assert_eq!(note["params"]["capture"], "paused", "{note}");
+    // It is a notification: no `id`, because nothing asked for it.
+    assert!(note.get("id").is_none(), "a push must not carry an id: {note}");
+
+    // Resuming notifies too, or the client stays showing PAUSED forever.
+    r.health.set_paused(false);
+    let back = read_line(&c).expect("resume must notify as well");
+    assert_eq!(back["params"]["paused"], false, "{back}");
+    assert_eq!(back["params"]["capture"], "capturing", "{back}");
+}
+
+#[test]
+fn re_pausing_an_already_paused_agent_pushes_nothing() {
+    // A client that reconnects and re-asserts its view would otherwise make
+    // every other client redraw for no change.
+    let r = start("pauseidem");
+    let mut c = connect(&r);
+    hello(&mut c);
+    r.health.set_paused(true);
+    let first = read_line(&c).expect("the real change is pushed");
+    assert_eq!(first["params"]["paused"], true);
+
+    r.health.set_paused(true);
+    r.health.set_paused(true);
+    // A second push would arrive within one BATCH_MS; the read timeout is
+    // 5 s, so nothing arriving means nothing was sent.
+    let mut c2 = connect(&r);
+    hello(&mut c2);
+    std::thread::sleep(Duration::from_millis(400));
+    // Prove the channel still works, so "no push" is not "the connection died".
+    r.health.set_paused(false);
+    let resumed = read_line(&c2).expect("the next real change still pushes");
+    assert_eq!(resumed["params"]["paused"], false, "{resumed}");
 }

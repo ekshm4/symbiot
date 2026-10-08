@@ -10,7 +10,7 @@
 //! on later without a full rewrite.
 
 use rusqlite::{params, Connection};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
@@ -27,6 +27,10 @@ pub enum StoreError {
     Db(String),
     /// Behaviour 4: a migration failed; startup aborts naming the number.
     Migration { number: u32, message: String },
+    /// Behaviour 5: a module asked for a namespace that is not its own.
+    NamespaceForbidden { asked: String, own: String },
+    /// Behaviour 7: the disk-space gate is closed.
+    WritesStopped,
 }
 
 impl std::fmt::Display for StoreError {
@@ -42,6 +46,14 @@ impl std::fmt::Display for StoreError {
             StoreError::Migration { number, message } => {
                 write!(f, "migration {number} failed: {message}")
             }
+            StoreError::NamespaceForbidden { asked, own } => write!(
+                f,
+                "NAMESPACE_FORBIDDEN: module \"{own}\" may not reach namespace \"{asked}\""
+            ),
+            StoreError::WritesStopped => write!(
+                f,
+                "event writes are stopped: free space on the data volume is below {DISK_STOP_PCT}%"
+            ),
         }
     }
 }
@@ -87,7 +99,28 @@ pub const MIGRATIONS: &[Migration] = &[
               CREATE INDEX IF NOT EXISTS i_fpath ON events(fpath);
               CREATE INDEX IF NOT EXISTS i_lab ON events(labtrain)",
     },
+    Migration {
+        number: 3,
+        name: "module store (behaviour 5) and audit (behaviour 6's floor)",
+        sql: "CREATE TABLE IF NOT EXISTS module_kv(
+                 ns TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL,
+                 PRIMARY KEY(ns, k));
+              CREATE TABLE IF NOT EXISTS audit(
+                 id TEXT PRIMARY KEY, ts TEXT NOT NULL, doc TEXT NOT NULL);
+              CREATE INDEX IF NOT EXISTS i_audit_ts ON audit(ts)",
+    },
 ];
+
+/// Behaviour 7's thresholds. Writes stop under 2% free and resume over 5%:
+/// one threshold would flap, stopping and starting on every event near the
+/// line.
+pub const DISK_STOP_PCT: f64 = 2.0;
+pub const DISK_RESUME_PCT: f64 = 5.0;
+
+/// Behaviour 6: audit records are never deleted before 90 days, whatever the
+/// config says. The floor is here rather than in config validation because a
+/// config that cannot express it is a weaker guarantee than code that refuses.
+pub const AUDIT_MIN_DAYS: u32 = 90;
 
 /// Create or read the storage key.
 ///
@@ -152,6 +185,81 @@ pub fn load_or_create_key(key_path: &Path) -> Result<String, StoreError> {
 
 pub struct EventStore {
     conn: Connection,
+    /// Behaviour 7's gate. `None` means never checked, which is not the same
+    /// as "fine": `check_space` sets it.
+    writes_stopped: std::cell::Cell<bool>,
+}
+
+/// Behaviour 5: a handle confined to ONE module's namespace. The namespace is
+/// fixed at construction and never read from the caller's arguments, so there
+/// is no key a module can pass that reaches another module's data.
+pub struct ModuleStore<'a> {
+    store: &'a EventStore,
+    ns: String,
+}
+
+impl<'a> ModuleStore<'a> {
+    pub fn namespace(&self) -> &str {
+        &self.ns
+    }
+
+    pub fn put(&self, key: &str, value: &Value) -> Result<(), StoreError> {
+        self.store.conn.execute(
+            "INSERT OR REPLACE INTO module_kv(ns, k, v) VALUES(?1, ?2, ?3)",
+            params![self.ns, key, serde_json::to_string(value).unwrap_or_default()],
+        )?;
+        Ok(())
+    }
+
+    pub fn get(&self, key: &str) -> Result<Option<Value>, StoreError> {
+        let mut st = self
+            .store
+            .conn
+            .prepare_cached("SELECT v FROM module_kv WHERE ns = ?1 AND k = ?2")?;
+        let mut rows = st.query(params![self.ns, key])?;
+        match rows.next()? {
+            Some(r) => Ok(serde_json::from_str(&r.get::<_, String>(0)?).ok()),
+            None => Ok(None),
+        }
+    }
+
+    pub fn delete(&self, key: &str) -> Result<bool, StoreError> {
+        let n = self.store.conn.execute(
+            "DELETE FROM module_kv WHERE ns = ?1 AND k = ?2",
+            params![self.ns, key],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn keys(&self) -> Result<Vec<String>, StoreError> {
+        let mut st = self
+            .store
+            .conn
+            .prepare("SELECT k FROM module_kv WHERE ns = ?1 ORDER BY k")?;
+        let rows = st.query_map(params![self.ns], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    /// Behaviour 5's refusal. A module asking for another namespace by name is
+    /// told NAMESPACE_FORBIDDEN rather than silently given its own data, which
+    /// would hide the bug and make the two namespaces look identical.
+    pub fn open_other(&self, ns: &str) -> Result<ModuleStore<'a>, StoreError> {
+        if ns != self.ns {
+            return Err(StoreError::NamespaceForbidden {
+                asked: ns.to_string(),
+                own: self.ns.clone(),
+            });
+        }
+        Ok(ModuleStore { store: self.store, ns: self.ns.clone() })
+    }
+}
+
+/// How many events and audit records a retention pass removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Pruned {
+    pub events_by_age: u64,
+    pub events_by_size: u64,
+    pub audit: u64,
 }
 
 impl EventStore {
@@ -175,7 +283,7 @@ impl EventStore {
         }
         conn.pragma_update(None, "journal_mode", "WAL")?;   // behaviour 8
         conn.pragma_update(None, "synchronous", "NORMAL")?; // S6 §4.3
-        let me = Self { conn };
+        let me = Self { conn, writes_stopped: std::cell::Cell::new(false) };
         me.migrate()?;
         Ok(me)
     }
@@ -231,8 +339,118 @@ impl EventStore {
         Ok(v.unwrap_or(0) as u64)
     }
 
+    /// Behaviour 5: a handle for one module. There is no way to widen it.
+    pub fn module(&self, ns: &str) -> ModuleStore<'_> {
+        ModuleStore { store: self, ns: ns.to_string() }
+    }
+
+    /// Behaviour 7: stop event writes under 2% free, resume over 5%. Returns
+    /// `Some(event)` when the gate CHANGED, so the caller emits one
+    /// `agent/error` rather than one per check.
+    ///
+    /// `free_pct` is passed in: statvfs is a syscall, and a gate that cannot
+    /// be tested without filling a real disk would never be tested.
+    pub fn check_space(&self, free_pct: f64) -> Option<Value> {
+        let was = self.writes_stopped.get();
+        let now = if was {
+            free_pct < DISK_RESUME_PCT
+        } else {
+            free_pct < DISK_STOP_PCT
+        };
+        self.writes_stopped.set(now);
+        if now == was {
+            return None;
+        }
+        Some(json!({
+            "event": {"kind": "event", "category": "agent", "type": "error",
+                      "action": if now { "writes_stopped" } else { "writes_resumed" },
+                      "outcome": "success", "module": "runtime.storage"},
+            "symbiot": {"tags": [if now { "disk_full" } else { "disk_recovered" }]},
+            "error": {"free_pct": free_pct,
+                      "stop_pct": DISK_STOP_PCT, "resume_pct": DISK_RESUME_PCT},
+        }))
+    }
+
+    pub fn writes_stopped(&self) -> bool {
+        self.writes_stopped.get()
+    }
+
+    /// Behaviour 6: delete events past `events_max_days`, then oldest-first
+    /// while over `events_max_gb`. Audit records are deleted only past
+    /// `audit_max_days`, floored at 90 — the floor is applied here, so a
+    /// config of 7 days cannot shorten it.
+    ///
+    /// `now_rfc3339` and `size_bytes` are arguments for the same reason
+    /// `check_space` takes a percentage: a retention test must not need a
+    /// machine clock set forward or a 5 GB database.
+    pub fn prune(
+        &self,
+        now_rfc3339: &str,
+        events_max_days: u32,
+        events_max_bytes: u64,
+        audit_max_days: u32,
+        size_bytes: u64,
+    ) -> Result<Pruned, StoreError> {
+        let mut out = Pruned::default();
+
+        let cutoff = |days: u32| -> String {
+            format!("datetime('{now_rfc3339}', '-{days} days')")
+        };
+
+        out.events_by_age = self.conn.execute(
+            &format!("DELETE FROM events WHERE ts < {}", cutoff(events_max_days)),
+            [],
+        )? as u64;
+
+        // Behaviour 6's size half. One pass: SQLite cannot tell us the bytes
+        // freed per row, so the share to drop is estimated from the row count.
+        // ponytail: proportional estimate, not per-row byte accounting. Replace
+        // it if a measured pass shows the database settling far from the cap.
+        if size_bytes > events_max_bytes && events_max_bytes > 0 {
+            let total: i64 =
+                self.conn.query_row("SELECT count(*) FROM events", [], |r| r.get(0))?;
+            if total > 0 {
+                let over = (size_bytes - events_max_bytes) as f64 / size_bytes as f64;
+                let drop = ((total as f64) * over).ceil() as i64;
+                out.events_by_size = self.conn.execute(
+                    "DELETE FROM events WHERE seq IN
+                       (SELECT seq FROM events ORDER BY seq ASC LIMIT ?1)",
+                    params![drop],
+                )? as u64;
+            }
+        }
+
+        let audit_days = audit_max_days.max(AUDIT_MIN_DAYS);
+        out.audit = self.conn.execute(
+            &format!("DELETE FROM audit WHERE ts < {}", cutoff(audit_days)),
+            [],
+        )? as u64;
+
+        Ok(out)
+    }
+
+    /// For the retention tests and the audit viewer.
+    pub fn insert_audit(&self, id: &str, ts: &str, doc: &Value) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO audit(id, ts, doc) VALUES(?1, ?2, ?3)",
+            params![id, ts, serde_json::to_string(doc).unwrap_or_default()],
+        )?;
+        Ok(())
+    }
+
+    pub fn audit_count(&self) -> Result<u64, StoreError> {
+        let n: i64 = self.conn.query_row("SELECT count(*) FROM audit", [], |r| r.get(0))?;
+        Ok(n as u64)
+    }
+
     /// Store a batch in one transaction (normalization behaviour 6's batching).
+    ///
+    /// Behaviour 7: refused outright while the disk gate is closed. Returning
+    /// Ok(0) would look like an empty batch to every caller.
     pub fn insert_batch(&self, events: &[Value]) -> Result<usize, StoreError> {
+        if self.writes_stopped.get() {
+            return Err(StoreError::WritesStopped);
+        }
         let tx = self.conn.unchecked_transaction()?;
         {
             let mut st = tx.prepare_cached(

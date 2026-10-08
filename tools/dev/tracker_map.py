@@ -287,6 +287,20 @@ MAP = {
     "ag-01-runtime__config-system__config_get_masks_secrets": (
         "passing", "config_inc1.rs: config_get_masks_secrets"),
 
+    "ag-01-runtime__encrypted-storage__namespace_isolation": (
+        "passing", "storage_inc1.rs: namespace_isolation — the same key in two "
+                   "namespaces holds two values, a delete in one leaves the other, and "
+                   "open_other by name returns NAMESPACE_FORBIDDEN while its own "
+                   "namespace is allowed, so the refusal is about the name"),
+    "ag-01-runtime__encrypted-storage__retention_limits": (
+        "passing", "storage_inc1.rs: retention_limits — age then oldest-first by size, "
+                   "idempotent on a second pass, and the 90-day audit floor holds "
+                   "against a 7-day config without clamping a 3650-day one down to it"),
+    "ag-01-runtime__encrypted-storage__disk_full_pause_resume": (
+        "passing", "storage_inc1.rs: disk_full_pause_resume — stops below 2%, 3% does "
+                   "NOT reopen it, resumes above 5%, one event per change not per "
+                   "check, and a refused write is an Err rather than Ok(0)"),
+
     "ag-01-runtime__health-and-metrics__pause_resume": (
         "skipped", "toolapi_parts.rs: pause_and_resume_flip_the_state_without_tearing_"
                    "anything_down covers the Health flag, but behaviour 2 says emission "

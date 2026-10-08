@@ -33,6 +33,16 @@ export interface UserLayerViewProps {
   eventRateSec?: number;
   eventsToday?: number;
   machineNames?: Readonly<Record<string, string>>;
+  /**
+   * Render the live event stream below the inbox.
+   *
+   * Defaults to FALSE: this is the alerts screen, and the shell already has
+   * its own STREAM tab. With it on by default the ALERTS tab showed the event
+   * stream — the inbox sat above a full-height stream and read as the wrong
+   * page entirely. It stays available because `row_details` needs a stream
+   * and a details panel in one view to wire a row click to the panel.
+   */
+  showStream?: boolean;
   aggregated?: boolean;
   onProposeAction?: (alert: Alert, action: SuggestedAction) => void;
   onNotAProblem?: (alert: Alert) => void;
@@ -44,7 +54,7 @@ export interface UserLayerViewProps {
 export function UserLayerView({
   agent, nowMs, ai, notifier, initialAlerts, view = "simple",
   eventRateSec, eventsToday, machineNames, aggregated,
-  onProposeAction, onNotAProblem, onOpenAiSettings, onCopy,
+  onProposeAction, onNotAProblem, onOpenAiSettings, onCopy, showStream = false,
 }: UserLayerViewProps) {
   const [open, setOpen] = useState<Alert | null>(null);
 
@@ -94,7 +104,7 @@ export function UserLayerView({
           onOpenDetails={openAlert}
         />
         )}
-        {agent !== null ? (
+        {showStream && agent !== null ? (
           <EventStreamView
             agent={agent}
             eventRateSec={eventRateSec}

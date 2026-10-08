@@ -67,6 +67,29 @@ describe("the registered sections", () => {
     expect(names).toEqual(["STREAM", "ALERTS", "GLOBE", "SERVICES"]);
   });
 
+  it("the ALERTS tab shows alerts, not the event stream", async () => {
+    // The bug: UserLayerView renders a stream below the inbox, and it was on
+    // by default. With no Agent serving alerts the notice is one line and the
+    // stream filled the rest, so the tab read as the wrong page — and the
+    // shell already has its own STREAM tab, so it was there twice.
+    // A real fake, not `null`: with no Agent the STREAM tab shows "No Agent
+    // connected" and the control below would assert against an empty state
+    // rather than against a stream.
+    render(<App agent={new FakeAgentClient("a", {})} />);
+    await userEvent.click(screen.getByRole("tab", { name: "ALERTS" }));
+    expect(screen.getByTestId("user-layer")).toBeTruthy();
+    // "stream" is the id EventStreamView actually uses. I first wrote
+    // "event-stream", which no element carries, so the assertion passed
+    // whatever the tab rendered.
+    expect(screen.queryByTestId("stream")).toBeNull();
+
+    // The control: the STREAM tab DOES have one, or this test would pass for
+    // an App that had lost the stream altogether.
+    await userEvent.click(screen.getByRole("tab", { name: "STREAM" }));
+    expect(screen.getByTestId("stream")).toBeTruthy();
+    expect(screen.queryByTestId("user-layer")).toBeNull();
+  });
+
   it("renders a section's view when its tab is chosen, rather than a blank panel", async () => {
     render(<App agent={null} />);
     await userEvent.click(screen.getByRole("tab", { name: "GLOBE" }));

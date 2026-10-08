@@ -67,7 +67,7 @@ function streamAgent() {
 describe("filters_to_conditions", () => {
   it("hands the chip's condition to events.subscribe", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
 
     // The first subscription is unfiltered.
     expect(s.wheres).toEqual([null]);
@@ -80,7 +80,7 @@ describe("filters_to_conditions", () => {
 
   it("re-subscribes with the search text ANDed to the chip", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
     await userEvent.click(screen.getByRole("button", { name: "COMMANDS" }));
     await userEvent.type(screen.getByTestId("stream-search"), "git");
 
@@ -92,7 +92,7 @@ describe("filters_to_conditions", () => {
 
   it("clears rows that the new filter would not have delivered", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
     s.push([mkEvent("e1")]);
     expect(screen.getAllByTestId("row")).toHaveLength(1);
 
@@ -104,7 +104,7 @@ describe("filters_to_conditions", () => {
 
   it("goes back to an unfiltered subscription when the chip is deselected", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
     const chip = screen.getByRole("button", { name: "NETWORK" });
     await userEvent.click(chip);
     await userEvent.click(chip);
@@ -116,7 +116,7 @@ describe("filters_to_conditions", () => {
 describe("row_details", () => {
   it("opens the details panel on the row that was clicked", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
 
     const event = mkEvent("01J2Z7Q9M3K8X4R2T6V0B5N1CH");
     s.push([event]);
@@ -136,7 +136,7 @@ describe("row_details", () => {
 
   it("opens the row the user clicked, not the first one", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
     s.push([
       mkEvent("ev-first", { "@timestamp": "2026-10-05T11:00:00.000000Z" }),
       mkEvent("ev-second", {
@@ -155,7 +155,7 @@ describe("row_details", () => {
 
   it("makes the row a real button, so the panel is reachable without a mouse", () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
     s.push([mkEvent("e1")]);
     // A div with onClick would leave the details view unreachable by keyboard.
     expect(screen.getByTestId("row").tagName).toBe("BUTTON");
@@ -163,7 +163,7 @@ describe("row_details", () => {
 
   it("shows the event's own fields, and claims no detection for it", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} view="pro" />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} view="pro" showStream />);
     s.push([mkEvent("e1")]);
     await userEvent.click(screen.getByTestId("row"));
 
@@ -181,7 +181,7 @@ describe("row_details", () => {
 
   it("closes again", async () => {
     const s = streamAgent();
-    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} />);
+    render(<UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} showStream />);
     s.push([mkEvent("e1")]);
     await userEvent.click(screen.getByTestId("row"));
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -192,7 +192,7 @@ describe("row_details", () => {
     const onCopy = vi.fn();
     const s = streamAgent();
     render(
-      <UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} onCopy={onCopy} />,
+      <UserLayerView agent={s.agent} nowMs={NOW} ai={NO_AI} eventRateSec={0} onCopy={onCopy} showStream />,
     );
     s.push([mkEvent("e1")]);
     await userEvent.click(screen.getByTestId("row"));

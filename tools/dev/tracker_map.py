@@ -271,6 +271,22 @@ MAP = {
     # not wired to an npm script, and has never been run.
 
     # ------------------------------- 03-agent/03-event-pipeline (increment 1)
+    "ag-03-event-pipeline__event-queue__drop_report": (
+        "passing", "queue_behaviours.rs: shedding_is_reported_every_interval_when_there_"
+                   "are_drops and no_report_before_the_interval_elapses"),
+    "ag-03-event-pipeline__event-queue__paused_not_counted": (
+        "passing", "queue_behaviours.rs: a_paused_agent_discards_without_counting_drops"),
+
+    "ag-03-event-pipeline__normalization__safety_net_redaction": (
+        "passing", "normalization_inc1.rs: behaviour 4 had NEVER been implemented, so P6 "
+                   "rested entirely on the capture-side pass. Runs BEFORE the 64 KB cap, "
+                   "because truncating first can cut a secret in half and store the prefix "
+                   "as clean data; skips symbiot.redactions itself, because masking a "
+                   "recorded reason destroys the record of what was removed"),
+    "ag-03-event-pipeline__normalization__size_cap": (
+        "passing", "normalization_inc1.rs: exercises the only-just-over case that caused "
+                   "the old off-by-3-bytes bug, and the tag-before-shrink ordering holds"),
+
     "ag-03-event-pipeline__rules-engine__invalid_rule_disabled_visible": (
         "passing", "rules_engine.rs: invalid_rule_disabled_visible"),
     "ag-03-event-pipeline__rules-engine__category_index": (

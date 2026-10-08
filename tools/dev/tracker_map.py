@@ -303,9 +303,11 @@ MAP = {
     "ag-03-event-pipeline__known-destinations-cache__eviction_protects_flagged": (
         "passing", "destinations_cache.rs: eviction_protects_flagged"),
     "ag-03-event-pipeline__known-destinations-cache__list_and_get_tools": (
-        "skipped", "destinations_cache.rs: list_and_get_tools tests the data and sort "
-                   "order, but destinations.list/get are NOT registered in the tool "
-                   "registry yet, so neither is reachable over the socket"),
+        "passing", "destinations_cache.rs: list_and_get_tools for the data and sort "
+                   "order, plus socket_server.rs: the_shipped_read_tools_answer_over_"
+                   "the_socket — destinations.list and destinations.get now answer over "
+                   "the real socket, verdicts included, and a private address resolves "
+                   "to its aggregate"),
     "ag-03-event-pipeline__known-destinations-cache__live_updates_throttled": (
         "passing", "destinations_cache.rs: live_updates_throttled"),
     "ag-03-event-pipeline__known-destinations-cache__verdict_change_event": (
@@ -337,8 +339,9 @@ MAP = {
                    "debug build"),
     "ag-03-event-pipeline__enrichment__lookup_update_atomic": (
         "skipped", "enrichment.rs: lookup_update_atomic covers atomic replace/append and "
-                   "the audit record, but lookups.update is NOT registered in the tool "
-                   "registry yet"),
+                   "the audit record, but lookups.update is a WRITE tool and the plan "
+                   "lifecycle it needs is increment 2, so it is deliberately not "
+                   "registered yet"),
 
     "ag-03-event-pipeline__process-network-rollup__counts_per_process_and_exe": (
         "passing", "process_rollup.rs: counts_per_process_and_exe — includes a reused "
@@ -348,10 +351,10 @@ MAP = {
     "ag-03-event-pipeline__process-network-rollup__verdict_line": (
         "passing", "process_rollup.rs: verdict_line_test"),
     "ag-03-event-pipeline__process-network-rollup__rollup_tools": (
-        "skipped", "process_rollup.rs: rollup_tools covers the descriptors, the sort "
-                   "order and the destination verdicts, but network.process_rollup and "
-                   "network.process_destinations are NOT registered in the tool registry "
-                   "yet"),
+        "passing", "process_rollup.rs: rollup_tools for the sort order and verdicts, "
+                   "plus socket_server.rs: the_shipped_read_tools_answer_over_the_socket "
+                   "— both tools answer over the real socket, and a pid filter needs pid "
+                   "AND start_ms"),
     "ag-03-event-pipeline__process-network-rollup__channel_throttle": (
         "passing", "process_rollup.rs: channel_throttle — including that the throttle "
                    "is per process, not global"),

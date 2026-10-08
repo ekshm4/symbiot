@@ -169,6 +169,12 @@ export function actionTarget(
  * take `ConnectionsDirectory`.
  */
 export interface ConnectionsDirectory extends AgentDirectory {
+  /**
+   * Narrowed from `AgentDirectory.list(): AgentRef[]`. Other sections take the
+   * contract type and see plain `AgentRef`s; this section's own views need the
+   * `projectId`, and widening it here would mean casting at every call site.
+   */
+  list(): Machine[];
   projects(): Project[];
   /** Everything on screen, as one snapshot, so a render cannot tear. */
   snapshot(): DirectoryFile;

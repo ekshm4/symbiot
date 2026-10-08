@@ -20,6 +20,9 @@ use symbiotd::toolapi::{bind, PipelineState, Server, Services, MAX_CLIENTS, MAX_
 
 struct Running {
     path: std::path::PathBuf,
+    /// The same store the server reads, so a test can put events behind it the
+    /// way the pipeline's batched write does.
+    store: Arc<Mutex<EventStore>>,
     /// The same `Health` the server holds, so a test can change the capture
     /// state the way `capture.pause` does and watch what reaches the client.
     health: Arc<Health>,
@@ -45,12 +48,13 @@ fn start(tag: &str) -> Running {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let key = store::load_or_create_key(&dir.join("key")).expect("key");
     let store = EventStore::open(&dir.join("events.db"), &key).expect("store");
+    let store_handle = Arc::new(Mutex::new(store));
 
     let health = Arc::new(Health::new("0.1.0"));
     let services = Services {
         registry: ToolRegistry::new(symbiotd::tools::shipped()),
         health: health.clone(),
-        store: Arc::new(Mutex::new(store)),
+        store: store_handle.clone(),
         agent_id: "test-agent".into(),
         hostname: "test-host".into(),
         version: "0.1.0".into(),
@@ -68,7 +72,7 @@ fn start(tag: &str) -> Running {
         Server::new(services).serve(listener, None, Some(uid), s);
     });
     // The listener exists before serve() runs, so a connect cannot race it.
-    Running { path, health, stop, handle: Some(handle), dir }
+    Running { path, store: store_handle, health, stop, handle: Some(handle), dir }
 }
 
 extern "C" {
@@ -559,4 +563,77 @@ fn the_shipped_read_tools_answer_over_the_socket() {
     hello(&mut c);
     let no_tool = call(&mut c, 12, "lookups.update", json!({}));
     assert_eq!(no_tool["error"]["data"]["code"], "NOT_FOUND", "{no_tool}");
+}
+
+// ---------------------------------- event-subscriptions 5: resume_by_sequence
+
+/// After a reconnect, `events.query {after_sequence}` returns exactly what the
+/// client missed, in order, and nothing it already had. A backfill that
+/// re-sent old events would be as wrong as one that skipped new ones — the
+/// client has no way to tell either apart from the truth.
+#[test]
+fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
+    let r = start("resume");
+
+    let seed = |from: u64, to: u64| {
+        let evs: Vec<Value> = (from..=to)
+            .map(|n| json!({
+                "@timestamp": "2026-10-08T10:00:00Z",
+                // A distinct id per event: the store is INSERT OR REPLACE on
+                // the id, so events sharing one would collapse into a single
+                // row and the backfill would look correct on one event.
+                "event": {"id": format!("01JA00000000000000000000{n:02}"),
+                          "kind": "event", "category": "network", "type": "connection",
+                          "action": "start", "outcome": "success",
+                          "module": "capture.network", "sequence": n},
+            }))
+            .collect();
+        r.store.lock().expect("store").insert_batch(&evs).expect("insert");
+    };
+
+    seed(1, 3);
+
+    let mut c = connect(&r);
+    hello(&mut c);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"events.query",
+                              "params":{"limit":100}}));
+    let first = read_line(&c).expect("a query reply");
+    let seqs: Vec<u64> = first["result"]["items"].as_array().expect("items")
+        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
+    assert_eq!(seqs, vec![3, 2, 1], "newest first: {first}");
+    let cursor: u64 = first["result"]["cursor"].as_str().expect("a cursor")
+        .parse().expect("the cursor is a sequence");
+    assert_eq!(cursor, 1, "the cursor is the OLDEST returned, so it can be resumed from");
+
+    // The client goes away and misses three.
+    drop(c);
+    seed(4, 6);
+
+    let mut c = connect(&r);
+    hello(&mut c);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":2,"method":"events.query",
+                              "params":{"after_sequence":3,"limit":100}}));
+    let missed = read_line(&c).expect("a backfill reply");
+    let seqs: Vec<u64> = missed["result"]["items"].as_array().expect("items")
+        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
+    assert_eq!(seqs, vec![6, 5, 4], "only the missed three, in order: {missed}");
+
+    // Asking again from the newest sequence returns NOTHING rather than
+    // replaying the tail, which is what makes the cursor usable in a loop.
+    let mut c = connect(&r);
+    hello(&mut c);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":3,"method":"events.query",
+                              "params":{"after_sequence":6,"limit":100}}));
+    let empty = read_line(&c).expect("a reply");
+    assert_eq!(empty["result"]["items"].as_array().expect("items").len(), 0, "{empty}");
+    assert!(empty["result"]["cursor"].is_null(), "no cursor when nothing came back");
+
+    // A limit outside tool-api.md §3's 1..1000 is refused rather than clamped
+    // silently, so a client cannot believe it asked for more than it got.
+    let mut c = connect(&r);
+    hello(&mut c);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":4,"method":"events.query",
+                              "params":{"limit":0}}));
+    let bad = read_line(&c).expect("a reply");
+    assert_eq!(bad["error"]["data"]["code"], "INVALID_ARGS", "{bad}");
 }

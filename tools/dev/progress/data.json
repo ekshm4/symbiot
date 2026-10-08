@@ -1,6 +1,6 @@
 {
- "generated": "2026-10-07 12:48",
- "commit": "a9ad8c5 app: register every section's views, so the new screens are reachable",
+ "generated": "2026-10-08 13:11",
+ "commit": "7ba6754 rules: the engine, and the eight increment-1 tests",
  "tests": [
   {
    "build": "symbiotd (default)",
@@ -17,6 +17,12 @@
   {
    "build": "symbiotd (default)",
    "file": "capture_source.rs",
+   "name": "the_poller_is_never_reported_as_healthy",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "capture_source.rs",
    "name": "the_poller_reports_no_kernel_drops_rather_than_inventing_them",
    "status": "pass"
   },
@@ -29,13 +35,55 @@
   {
    "build": "symbiotd (default)",
    "file": "capture_source.rs",
-   "name": "the_poller_is_never_reported_as_healthy",
+   "name": "a_build_without_the_feature_says_that_specifically",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
-   "file": "capture_source.rs",
-   "name": "a_build_without_the_feature_says_that_specifically",
+   "file": "cli_output.rs",
+   "name": "error_hints_all_codes",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "cli_output.rs",
+   "name": "alert_show_layout",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "cli_output.rs",
+   "name": "integrity_line_says_check_now_only_when_tampered",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "cli_output.rs",
+   "name": "plan_requires_confirm",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "cli_output.rs",
+   "name": "risk_labels_without_color",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "cli_output.rs",
+   "name": "json_clean",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "cli_output.rs",
+   "name": "status_first_line_and_length",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "cli_output.rs",
+   "name": "table_truncation_wide",
    "status": "pass"
   },
   {
@@ -59,12 +107,6 @@
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
-   "name": "a_modules_table_is_accepted_without_a_warning",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "config_and_normalize.rs",
    "name": "an_event_already_under_the_limit_is_untouched",
    "status": "pass"
   },
@@ -77,7 +119,19 @@
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
+   "name": "a_modules_table_is_accepted_without_a_warning",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "config_and_normalize.rs",
    "name": "events_missing_required_fields_are_rejected_and_counted_per_module",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "config_and_normalize.rs",
+   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
    "status": "pass"
   },
   {
@@ -107,13 +161,13 @@
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
-   "name": "sequence_is_monotonic_and_can_resume_after_a_restart",
+   "name": "event_id_is_a_real_ulid_whose_timestamp_decodes_to_now",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "config_and_normalize.rs",
-   "name": "event_id_is_a_real_ulid_whose_timestamp_decodes_to_now",
+   "name": "custom_redaction_patterns_are_loaded_from_config_and_bad_ones_are_named",
    "status": "pass"
   },
   {
@@ -124,14 +178,68 @@
   },
   {
    "build": "symbiotd (default)",
-   "file": "pipeline_order.rs",
-   "name": "a_batch_is_queryable_once_the_turn_completes",
+   "file": "config_inc1.rs",
+   "name": "config_get_masks_secrets",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
-   "file": "pipeline_order.rs",
-   "name": "a_rejected_event_is_neither_stored_nor_published",
+   "file": "config_inc1.rs",
+   "name": "invalid_module_section_isolated",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "config_inc1.rs",
+   "name": "config_change_audited",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "config_inc1.rs",
+   "name": "atomic_write",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "config_inc1.rs",
+   "name": "reconfigure_or_restart",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "normalization_inc1.rs",
+   "name": "safety_net_redaction_counts_nothing_when_the_producer_did_its_job",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "normalization_inc1.rs",
+   "name": "size_cap_leaves_an_event_under_the_limit_exactly_as_it_was",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "normalization_inc1.rs",
+   "name": "safety_net_redaction",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "normalization_inc1.rs",
+   "name": "safety_net_redaction_runs_before_the_size_cap",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "normalization_inc1.rs",
+   "name": "size_cap",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "normalization_inc1.rs",
+   "name": "size_cap_holds_for_an_event_only_just_over_the_limit",
    "status": "pass"
   },
   {
@@ -149,7 +257,19 @@
   {
    "build": "symbiotd (default)",
    "file": "pipeline_order.rs",
+   "name": "a_rejected_event_is_neither_stored_nor_published",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
    "name": "a_filtered_subscription_only_receives_what_it_asked_for",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "pipeline_order.rs",
+   "name": "a_batch_is_queryable_once_the_turn_completes",
    "status": "pass"
   },
   {
@@ -162,12 +282,6 @@
    "build": "symbiotd (default)",
    "file": "pipeline_order.rs",
    "name": "one_turn_takes_at_most_the_batch_maximum",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "queue_behaviours.rs",
-   "name": "drain_returns_highest_priority_first",
    "status": "pass"
   },
   {
@@ -186,6 +300,12 @@
    "build": "symbiotd (default)",
    "file": "queue_behaviours.rs",
    "name": "priority_classes_match_the_spec_list",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "queue_behaviours.rs",
+   "name": "drain_returns_highest_priority_first",
    "status": "pass"
   },
   {
@@ -256,14 +376,80 @@
   },
   {
    "build": "symbiotd (default)",
-   "file": "runtime_behaviours.rs",
-   "name": "agent_start_and_end_carry_version_kernel_and_uptime",
+   "file": "redaction_inc1.rs",
+   "name": "header_redaction",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "redaction_inc1.rs",
+   "name": "custom_rules",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "cidr_matching_handles_odd_prefixes_and_refuses_cross_family",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "alert_created_from_template",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "dedup_by_group_key",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "correlation_windows",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "hot_reload_and_ai_disabled",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "category_index",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "invalid_rule_disabled_visible",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "suppression",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "rules_engine.rs",
+   "name": "rules_throughput",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "runtime_behaviours.rs",
    "name": "each_stage_records_a_duration_in_order",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "runtime_behaviours.rs",
+   "name": "agent_start_and_end_carry_version_kernel_and_uptime",
    "status": "pass"
   },
   {
@@ -281,12 +467,6 @@
   {
    "build": "symbiotd (default)",
    "file": "runtime_behaviours.rs",
-   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "runtime_behaviours.rs",
    "name": "the_startup_order_is_the_one_the_spec_lists",
    "status": "pass"
   },
@@ -294,6 +474,12 @@
    "build": "symbiotd (default)",
    "file": "runtime_behaviours.rs",
    "name": "the_watchdog_interval_is_half_of_watchdog_usec",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "runtime_behaviours.rs",
+   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
    "status": "pass"
   },
   {
@@ -310,20 +496,32 @@
   },
   {
    "build": "symbiotd (default)",
-   "file": "socket_server.rs",
-   "name": "a_notification_before_hello_is_also_silent",
+   "file": "runtime_inc1.rs",
+   "name": "actor_declaration",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
-   "file": "socket_server.rs",
-   "name": "an_id_of_null_is_a_request_and_is_still_answered",
+   "file": "runtime_inc1.rs",
+   "name": "the_rate_limit_is_live_settable",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
-   "file": "socket_server.rs",
-   "name": "a_method_before_hello_is_refused",
+   "file": "runtime_inc1.rs",
+   "name": "export_descriptors",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "runtime_inc1.rs",
+   "name": "sighup_with_a_broken_config_keeps_the_running_one",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "runtime_inc1.rs",
+   "name": "sighup_reload",
    "status": "pass"
   },
   {
@@ -335,13 +533,31 @@
   {
    "build": "symbiotd (default)",
    "file": "socket_server.rs",
-   "name": "a_notification_is_executed_but_not_answered",
+   "name": "a_method_before_hello_is_refused",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "socket_server.rs",
    "name": "a_frame_just_under_the_cap_is_still_served",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "a_notification_is_executed_but_not_answered",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "a_notification_before_hello_is_also_silent",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "an_id_of_null_is_a_request_and_is_still_answered",
    "status": "pass"
   },
   {
@@ -365,6 +581,18 @@
   {
    "build": "symbiotd (default)",
    "file": "socket_server.rs",
+   "name": "pause_notifies_live_subscribers_within_a_second",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
+   "name": "re_pausing_an_already_paused_agent_pushes_nothing",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "socket_server.rs",
    "name": "the_twenty_first_client_is_refused_with_a_reason",
    "status": "pass"
   },
@@ -383,13 +611,13 @@
   {
    "build": "symbiotd (default)",
    "file": "storage_behaviours.rs",
-   "name": "the_key_is_256_bits_at_0600_in_a_0700_directory",
+   "name": "two_keys_are_not_the_same_key",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "storage_behaviours.rs",
-   "name": "two_keys_are_not_the_same_key",
+   "name": "the_key_is_256_bits_at_0600_in_a_0700_directory",
    "status": "pass"
   },
   {
@@ -425,13 +653,13 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "a_filter_is_compiled_once_and_an_unsupported_one_is_refused",
+   "name": "a_client_may_hold_at_most_16_subscriptions",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "a_client_may_hold_at_most_16_subscriptions",
+   "name": "a_filter_is_compiled_once_and_an_unsupported_one_is_refused",
    "status": "pass"
   },
   {
@@ -473,30 +701,6 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "status_carries_everything_behaviour_1_lists",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "toolapi_parts.rs",
-   "name": "the_list_is_filtered_by_actor_and_remote_and_sorted_by_name",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "toolapi_parts.rs",
-   "name": "the_over_budget_event_needs_the_whole_window_not_one_sample",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "toolapi_parts.rs",
-   "name": "the_real_fixture_descriptors_all_validate",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd (default)",
-   "file": "toolapi_parts.rs",
    "name": "bind_sets_the_mode_and_reports_whether_it_set_the_group",
    "status": "pass"
   },
@@ -509,13 +713,37 @@
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "unsubscribe_and_disconnect_free_the_buffers",
+   "name": "a_batch_is_at_most_200_items",
    "status": "pass"
   },
   {
    "build": "symbiotd (default)",
    "file": "toolapi_parts.rs",
-   "name": "a_batch_is_at_most_200_items",
+   "name": "status_carries_everything_behaviour_1_lists",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "toolapi_parts.rs",
+   "name": "the_over_budget_event_needs_the_whole_window_not_one_sample",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "toolapi_parts.rs",
+   "name": "the_list_is_filtered_by_actor_and_remote_and_sorted_by_name",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "toolapi_parts.rs",
+   "name": "the_real_fixture_descriptors_all_validate",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd (default)",
+   "file": "toolapi_parts.rs",
+   "name": "unsubscribe_and_disconnect_free_the_buffers",
    "status": "pass"
   },
   {
@@ -539,19 +767,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "capture_source.rs",
-   "name": "the_poller_is_never_reported_as_healthy",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "capture_source.rs",
-   "name": "unprivileged_falls_back_to_the_poller_and_says_why",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "capture_source.rs",
-   "name": "start_always_yields_a_working_source",
+   "name": "a_build_with_the_feature_reports_the_kernels_refusal_not_a_missing_feature",
    "status": "pass"
   },
   {
@@ -563,13 +779,67 @@
   {
    "build": "symbiotd +ebpf",
    "file": "capture_source.rs",
-   "name": "a_build_with_the_feature_reports_the_kernels_refusal_not_a_missing_feature",
+   "name": "unprivileged_falls_back_to_the_poller_and_says_why",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "config_and_normalize.rs",
-   "name": "a_missing_file_means_all_defaults_and_is_not_an_error",
+   "file": "capture_source.rs",
+   "name": "the_poller_is_never_reported_as_healthy",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "capture_source.rs",
+   "name": "start_always_yields_a_working_source",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "error_hints_all_codes",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "json_clean",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "alert_show_layout",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "risk_labels_without_color",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "plan_requires_confirm",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "integrity_line_says_check_now_only_when_tampered",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "status_first_line_and_length",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "cli_output.rs",
+   "name": "table_truncation_wide",
    "status": "pass"
   },
   {
@@ -581,13 +851,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
-   "name": "an_event_already_under_the_limit_is_untouched",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "config_and_normalize.rs",
-   "name": "a_rejected_event_does_not_burn_a_sequence_number",
+   "name": "a_missing_file_means_all_defaults_and_is_not_an_error",
    "status": "pass"
   },
   {
@@ -600,6 +864,18 @@
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
    "name": "a_modules_table_is_accepted_without_a_warning",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "config_and_normalize.rs",
+   "name": "a_rejected_event_does_not_burn_a_sequence_number",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "config_and_normalize.rs",
+   "name": "an_event_already_under_the_limit_is_untouched",
    "status": "pass"
   },
   {
@@ -623,13 +899,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
-   "name": "unknown_top_level_keys_warn_once_each_and_are_ignored",
+   "name": "values_from_the_file_override_defaults",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "config_and_normalize.rs",
-   "name": "values_from_the_file_override_defaults",
+   "name": "unknown_top_level_keys_warn_once_each_and_are_ignored",
    "status": "pass"
   },
   {
@@ -652,26 +928,86 @@
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "pipeline_order.rs",
-   "name": "what_a_subscriber_sees_is_also_in_the_store",
+   "file": "config_and_normalize.rs",
+   "name": "custom_redaction_patterns_are_loaded_from_config_and_bad_ones_are_named",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "pipeline_order.rs",
-   "name": "a_rejected_event_is_neither_stored_nor_published",
+   "file": "config_inc1.rs",
+   "name": "config_get_masks_secrets",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "pipeline_order.rs",
-   "name": "an_empty_queue_is_a_no_op_rather_than_an_empty_batch",
+   "file": "config_inc1.rs",
+   "name": "invalid_module_section_isolated",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "config_inc1.rs",
+   "name": "config_change_audited",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "config_inc1.rs",
+   "name": "reconfigure_or_restart",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "config_inc1.rs",
+   "name": "atomic_write",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "normalization_inc1.rs",
+   "name": "safety_net_redaction_counts_nothing_when_the_producer_did_its_job",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "normalization_inc1.rs",
+   "name": "safety_net_redaction",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "normalization_inc1.rs",
+   "name": "size_cap_leaves_an_event_under_the_limit_exactly_as_it_was",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "normalization_inc1.rs",
+   "name": "safety_net_redaction_runs_before_the_size_cap",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "normalization_inc1.rs",
+   "name": "size_cap",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "normalization_inc1.rs",
+   "name": "size_cap_holds_for_an_event_only_just_over_the_limit",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "pipeline_order.rs",
    "name": "a_filtered_subscription_only_receives_what_it_asked_for",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "pipeline_order.rs",
+   "name": "an_empty_queue_is_a_no_op_rather_than_an_empty_batch",
    "status": "pass"
   },
   {
@@ -689,13 +1025,19 @@
   {
    "build": "symbiotd +ebpf",
    "file": "pipeline_order.rs",
-   "name": "one_turn_takes_at_most_the_batch_maximum",
+   "name": "a_rejected_event_is_neither_stored_nor_published",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "queue_behaviours.rs",
-   "name": "a_p0_is_admitted_over_the_rate_limit_while_there_is_room",
+   "file": "pipeline_order.rs",
+   "name": "what_a_subscriber_sees_is_also_in_the_store",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "pipeline_order.rs",
+   "name": "one_turn_takes_at_most_the_batch_maximum",
    "status": "pass"
   },
   {
@@ -713,7 +1055,19 @@
   {
    "build": "symbiotd +ebpf",
    "file": "queue_behaviours.rs",
+   "name": "a_p0_is_admitted_over_the_rate_limit_while_there_is_room",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "queue_behaviours.rs",
    "name": "no_report_before_the_interval_elapses",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "queue_behaviours.rs",
+   "name": "a_paused_agent_discards_without_counting_drops",
    "status": "pass"
   },
   {
@@ -726,12 +1080,6 @@
    "build": "symbiotd +ebpf",
    "file": "queue_behaviours.rs",
    "name": "shedding_is_reported_every_interval_when_there_are_drops",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "queue_behaviours.rs",
-   "name": "a_paused_agent_discards_without_counting_drops",
    "status": "pass"
   },
   {
@@ -784,6 +1132,72 @@
   },
   {
    "build": "symbiotd +ebpf",
+   "file": "redaction_inc1.rs",
+   "name": "header_redaction",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "redaction_inc1.rs",
+   "name": "custom_rules",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "cidr_matching_handles_odd_prefixes_and_refuses_cross_family",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "alert_created_from_template",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "correlation_windows",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "dedup_by_group_key",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "suppression",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "invalid_rule_disabled_visible",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "category_index",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "hot_reload_and_ai_disabled",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "rules_engine.rs",
+   "name": "rules_throughput",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
    "file": "runtime_behaviours.rs",
    "name": "agent_start_and_end_carry_version_kernel_and_uptime",
    "status": "pass"
@@ -791,7 +1205,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "runtime_behaviours.rs",
-   "name": "shutdown_is_the_reverse_of_startup",
+   "name": "each_stage_records_a_duration_in_order",
    "status": "pass"
   },
   {
@@ -803,7 +1217,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "runtime_behaviours.rs",
-   "name": "each_stage_records_a_duration_in_order",
+   "name": "shutdown_is_the_reverse_of_startup",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "runtime_behaviours.rs",
+   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
    "status": "pass"
   },
   {
@@ -821,7 +1241,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "runtime_behaviours.rs",
-   "name": "an_old_kernel_or_missing_btf_is_refused_with_a_reason_naming_the_requirement",
+   "name": "the_lock_is_exclusive_and_released_when_the_holder_drops",
    "status": "pass"
   },
   {
@@ -832,38 +1252,32 @@
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "runtime_behaviours.rs",
-   "name": "the_lock_is_exclusive_and_released_when_the_holder_drops",
+   "file": "runtime_inc1.rs",
+   "name": "actor_declaration",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "socket_server.rs",
-   "name": "a_protocol_other_than_1_is_refused_by_version_not_by_authentication",
+   "file": "runtime_inc1.rs",
+   "name": "the_rate_limit_is_live_settable",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "socket_server.rs",
-   "name": "a_notification_is_executed_but_not_answered",
+   "file": "runtime_inc1.rs",
+   "name": "export_descriptors",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "socket_server.rs",
-   "name": "a_notification_before_hello_is_also_silent",
+   "file": "runtime_inc1.rs",
+   "name": "sighup_with_a_broken_config_keeps_the_running_one",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
-   "file": "socket_server.rs",
-   "name": "an_id_of_null_is_a_request_and_is_still_answered",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "socket_server.rs",
-   "name": "a_method_before_hello_is_refused",
+   "file": "runtime_inc1.rs",
+   "name": "sighup_reload",
    "status": "pass"
   },
   {
@@ -875,7 +1289,37 @@
   {
    "build": "symbiotd +ebpf",
    "file": "socket_server.rs",
+   "name": "a_protocol_other_than_1_is_refused_by_version_not_by_authentication",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_notification_before_hello_is_also_silent",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
    "name": "a_frame_just_under_the_cap_is_still_served",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_method_before_hello_is_refused",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "a_notification_is_executed_but_not_answered",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "an_id_of_null_is_a_request_and_is_still_answered",
    "status": "pass"
   },
   {
@@ -888,6 +1332,18 @@
    "build": "symbiotd +ebpf",
    "file": "socket_server.rs",
    "name": "hello_then_ping_works_and_hello_states_the_protocol",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "pause_notifies_live_subscribers_within_a_second",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "socket_server.rs",
+   "name": "re_pausing_an_already_paused_agent_pushes_nothing",
    "status": "pass"
   },
   {
@@ -923,13 +1379,13 @@
   {
    "build": "symbiotd +ebpf",
    "file": "storage_behaviours.rs",
-   "name": "stored_events_round_trip_and_query_newest_first",
+   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "storage_behaviours.rs",
-   "name": "migrations_run_once_in_order_and_are_recorded",
+   "name": "stored_events_round_trip_and_query_newest_first",
    "status": "pass"
   },
   {
@@ -941,7 +1397,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "storage_behaviours.rs",
-   "name": "the_database_opens_cleanly_after_an_abrupt_stop",
+   "name": "migrations_run_once_in_order_and_are_recorded",
    "status": "pass"
   },
   {
@@ -953,7 +1409,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "a_filter_is_compiled_once_and_an_unsupported_one_is_refused",
+   "name": "a_client_may_hold_at_most_16_subscriptions",
    "status": "pass"
   },
   {
@@ -965,13 +1421,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "a_client_may_hold_at_most_16_subscriptions",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "toolapi_parts.rs",
-   "name": "args_are_validated_and_the_first_error_names_its_json_pointer",
+   "name": "a_filter_is_compiled_once_and_an_unsupported_one_is_refused",
    "status": "pass"
   },
   {
@@ -983,13 +1433,19 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
+   "name": "an_invalid_descriptor_disables_only_that_tool",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "toolapi_parts.rs",
    "name": "only_matching_events_are_buffered",
    "status": "pass"
   },
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "an_invalid_descriptor_disables_only_that_tool",
+   "name": "args_are_validated_and_the_first_error_names_its_json_pointer",
    "status": "pass"
   },
   {
@@ -1019,19 +1475,7 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
-   "name": "bind_sets_the_mode_and_reports_whether_it_set_the_group",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "toolapi_parts.rs",
    "name": "the_real_fixture_descriptors_all_validate",
-   "status": "pass"
-  },
-  {
-   "build": "symbiotd +ebpf",
-   "file": "toolapi_parts.rs",
-   "name": "bind_replaces_a_stale_socket_file",
    "status": "pass"
   },
   {
@@ -1049,6 +1493,18 @@
   {
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
+   "name": "bind_sets_the_mode_and_reports_whether_it_set_the_group",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "toolapi_parts.rs",
+   "name": "bind_replaces_a_stale_socket_file",
+   "status": "pass"
+  },
+  {
+   "build": "symbiotd +ebpf",
+   "file": "toolapi_parts.rs",
    "name": "overflow_drops_the_oldest_and_reports_the_count_once",
    "status": "pass"
   },
@@ -1056,18 +1512,6 @@
    "build": "symbiotd +ebpf",
    "file": "toolapi_parts.rs",
    "name": "cpu_and_rss_are_sampled_from_proc_self",
-   "status": "pass"
-  },
-  {
-   "build": "ebpf-probe (default)",
-   "file": "offset_parsing.rs",
-   "name": "common_pid_is_still_reachable_by_its_real_name",
-   "status": "pass"
-  },
-  {
-   "build": "ebpf-probe (default)",
-   "file": "offset_parsing.rs",
-   "name": "a_prefixed_field_does_not_answer_for_its_suffix",
    "status": "pass"
   },
   {
@@ -1085,19 +1529,31 @@
   {
    "build": "ebpf-probe (default)",
    "file": "offset_parsing.rs",
+   "name": "a_prefixed_field_does_not_answer_for_its_suffix",
+   "status": "pass"
+  },
+  {
+   "build": "ebpf-probe (default)",
+   "file": "offset_parsing.rs",
    "name": "an_array_field_is_named_by_its_identifier_not_its_length",
    "status": "pass"
   },
   {
    "build": "ebpf-probe (default)",
    "file": "offset_parsing.rs",
-   "name": "non_field_lines_are_ignored",
+   "name": "common_pid_is_still_reachable_by_its_real_name",
    "status": "pass"
   },
   {
    "build": "ebpf-probe (default)",
    "file": "offset_parsing.rs",
    "name": "data_loc_brackets_mid_declaration_do_not_hide_the_name",
+   "status": "pass"
+  },
+  {
+   "build": "ebpf-probe (default)",
+   "file": "offset_parsing.rs",
+   "name": "non_field_lines_are_ignored",
    "status": "pass"
   },
   {
@@ -1343,49 +1799,19 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > Ctrl+1 to Ctrl+9 switch to the Nth tab",
+   "name": "src/features/connections/health/health.test.tsx > keepalive > sends system.ping every 15 s",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > does nothing for a number past the last tab",
+   "name": "src/features/connections/health/health.test.tsx > keepalive > marks the connection offline after 3 misses and not before",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > needs Ctrl: a bare number types instead of navigating",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > Ctrl+Tab and Ctrl+Shift+Tab cycle, wrapping at both ends",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > names the technical title, the ML detector and its score against its threshold",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > shows a rule's id and version, and no score at all",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > resolves technique names through mitre.lookup",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > is closed until something opens it",
+   "name": "src/features/actions/AuditView.test.tsx > row_format > reads '<time> \u00b7 <who> \u00b7 <what> \u00b7 <result>'",
    "status": "pass"
   },
   {
@@ -1397,43 +1823,97 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > has ENDPOINTS and PROCESSES tabs and shows one panel at a time",
+   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > is closed until something opens it",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > follows the Globe's filter: only the filtered program's endpoints",
+   "name": "src/features/connections/health/health.test.tsx > keepalive > retries an offline link on the backoff schedule, not the 15 s interval",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > follows the Globe's selection: the selected row is marked and detailed",
+   "name": "src/features/actions/AuditView.test.tsx > row_format > names the model for an AI actor and not for a human one",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > stays quiet while something else owns the keyboard",
+   "name": "src/features/connections/health/health.test.tsx > keepalive > recovers to online on the next successful ping",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > the cycling arithmetic wraps and copes with no tabs at all",
+   "name": "src/features/connections/health/health.test.tsx > keepalive > stops pinging once unmounted",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > lists nothing until it is opened",
+   "name": "src/features/connections/health/health.test.tsx > stale_overlay > says the data is old and when it was last refreshed",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > opens and closes from the title-bar Ask button",
+   "name": "src/features/connections/health/health.test.tsx > stale_overlay > renders no overlay and no stale marker while the link is up",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > stale_overlay > does not claim a last-updated time it never had",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > row_format > shows a denial with its code, in hot",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > stale_overlay > appears on the health view when its Agent goes offline",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > stale_overlay > renders a hostile machine name in the overlay as text (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > rtt_exposed > shows the p50 round trip over the last minute, per Agent",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > rtt_exposed > is a median, not a mean, and only over the last minute",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > rtt_exposed > reports nothing rather than zero when no sample is in the window",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > rtt_exposed > keeps each Agent's latency separate",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > row_format > shows the record id and hash only in Pro",
    "status": "pass"
   },
   {
@@ -1445,13 +1925,61 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > opens and closes with Ctrl+J",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > dialog_content > asks '<Verb> <object>?' and answers what, undo and who",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > lists views from every area, not just the tab strip",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > dialog_content > answers the undo question YES for a reversible step with an undo",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > dialog_content > answers NO when a step claims to be reversible but carries no undo",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > dialog_content > shows the technical line in Pro and hides it in Simple",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > dialog_content > renders a hostile description and technical line as text (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > dialog_content > the confirm button names the action, not the word 'Confirm'",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > destructive_deliberate > tags the step hot, and does NOT tag a safe one",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/health.test.tsx > transition_toasts > announces a remote Agent going offline, once",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > opens and closes from the title-bar Ask button",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > row_format > renders a hostile subject as text (P5)",
    "status": "pass"
   },
   {
@@ -1463,91 +1991,49 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > keeps showing the bare id when the Agent does not know the technique",
+   "name": "src/features/connections/health/health.test.tsx > transition_toasts > announces the Agent coming back, once",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > shows no MITRE section for an alert that carries no techniques",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > destructive_deliberate > puts initial focus on Cancel for a destructive step, and on confirm for a safe one",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > marks a redacted field, names the reason, and says REDACTED BEFORE WRITE",
+   "name": "src/features/actions/AuditView.test.tsx > row_format > says so when nothing matches, rather than showing an empty list",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > still shows the fields that were not redacted",
+   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > opens and closes with Ctrl+J",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > never renders a secret value, because the Agent never sent one",
+   "name": "src/features/connections/health/health.test.tsx > transition_toasts > says nothing at all for a healthy launch",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > sorts by severity, then by when it was last updated",
+   "name": "src/features/connections/health/health.test.tsx > transition_toasts > says nothing for the local machine",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > does not fall back to the order it was handed",
+   "name": "src/features/connections/health/health.test.tsx > transition_toasts > can be dismissed",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > leaves closed alerts out of the inbox",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > tags each card by machine only in aggregated mode",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > shows the badge, the three questions, the machine and the time",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > renders the three buttons alert-cards names",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > shows \u00d7<count> for a repeat and nothing at all for a single",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > keeps the technical line out of Simple view and in Pro",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > renders a filled template as text, never as markup (P5)",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > lists palette-searchable sections alongside the views",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > destructive_deliberate > Enter does not confirm a destructive step, even with the button focused",
    "status": "pass"
   },
   {
@@ -1577,49 +2063,13 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > keeps the filter when the tab changes",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > destructive_deliberate > Enter DOES confirm a safe step, because its button has focus",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > formats a row as 'Sofia \u00b7 FLAGGED \u00b7 node (pid 3990) \u00b7 91.207.4.18'",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > shows the domain, the connection count and a RiskBadge",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > says 'raw IP \u00b7 no domain seen' only when no domain was seen",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > shows the history badge: first seen today, or seen <n> times \u00b7 last <t> ago",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > streams the model's words into the card",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > opens from an 'Ask about this' control, with that item's context",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > shows the no-model empty state instead, and never calls the model",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > destructive_deliberate > the gate itself refuses a keyboard gesture on a destructive step",
    "status": "pass"
   },
   {
@@ -1631,7 +2081,97 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > hides a gated view and its sections until the capability is there",
+   "name": "src/features/actions/PlanView.test.tsx > propose_and_denials > submits through AgentClient.plan and opens the plan it got back",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > propose_and_denials > shows the denied step and the reason when the whole plan is rejected",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > propose_and_denials > does NOT store or open a denied plan, so nothing in it is confirmable",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > propose_and_denials > shows no denial banner when the plan was accepted",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > propose_and_denials > proposeTool submits one step and keeps the caller's own description",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > header_content > quotes the goal and names requester, profile and progress",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > header_content > names the model for an AI requester and not for a human one",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > header_content > names a rule requester by its id",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > header_content > counts progress from what has finished, not from the step list length",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > header_content > renders a hostile goal as text, never as markup (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > step_rows > shows index, plain description and state for every step",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > step_rows > tags ONLY the destructive step",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > step_rows > shows the technical line in Pro and hides it in Simple",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > step_rows > renders a hostile step description and technical line as text (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > opens_from_every_entry_point (behaviour 1) > opens from an 'Ask about this' control, with that item's context",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > destructive_deliberate > Escape closes the dialog without confirming",
    "status": "pass"
   },
   {
@@ -1643,37 +2183,31 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > renders model output as text, never as markup (P5)",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > preview_button > shows the dry-run result before confirming, and confirms nothing by previewing",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > says a collapsed branch contains a redaction rather than hiding it",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > preview_button > offers no Preview when the Agent says the tool cannot dry run",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > marks nothing when the event carries no redactions",
+   "name": "src/features/actions/PlanView.test.tsx > step_rows > offers retry and skip only on a failed step",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > renders a captured field value as text, never as markup (P5)",
+   "name": "src/features/actions/PlanView.test.tsx > step_rows > offers neither retry nor skip when nothing has failed",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > evidence_list > lists the evidence newest first, whatever order it arrived in",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > sorts by risk, program or country, and the order really changes",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > preview_button > says the preview is unavailable rather than showing an empty one",
    "status": "pass"
   },
   {
@@ -1691,73 +2225,19 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > jumps to a view, and to a section with its params",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > keeps the card and its actions when Explain fails",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > notifies for a new ACT NOW alert, with summary.what and nothing else",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > stays silent for WATCH and FYI",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > stays silent when notifications are not permitted",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > does not notify again for an alert it has already seen",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > does not notify for alerts that were already open at startup",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > notifies nothing when the shell provides no notifier",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > empty_state > reads exactly what the spec says when nothing is open",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > empty_state > shows it when every alert is closed, not only when there are none",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/alerts/Inbox.test.tsx > empty_state > is gone as soon as an alert arrives",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
    "name": "src/features/ai/assistant/assistant.test.tsx > context_chips_attach_and_remove (behaviour 2) > removes one chip and leaves the others",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > controls > RUN NEXT STEP confirms the next awaiting SAFE step directly",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > filters_paging > filters by actor type and sends it to audit.query",
    "status": "pass"
   },
   {
@@ -1769,61 +2249,7 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > shows a view registered after the menu was first opened",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > closes on Escape and says so when there is nothing to list",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > go records history and reports where it is",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > back and forward walk the history, params and all",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > back at the start and forward at the end do nothing, rather than throwing",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > navigating after going back drops the forward entries",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > tells subscribers where it went, and stops when they unsubscribe",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > forgets the oldest entries rather than growing without limit",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > copies params, so a caller cannot mutate recorded history",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > Alt+Left and Alt+Right go back and forward",
+   "name": "src/features/actions/PlanView.test.tsx > controls > RUN NEXT STEP opens the dialog instead when the next step is destructive",
    "status": "pass"
   },
   {
@@ -1835,109 +2261,61 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > and a bare arrow key does not navigate",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > preview_button > renders a hostile dry-run summary as text (P5)",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > evidence_list > opens the event that was clicked",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > ai_provenance > names the AI and its model and shows the reasoning",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > evidence_list > tells loading apart from nothing in storage",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > ai_provenance > marks every cited piece of captured content as untrusted",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > renders the chain in root-to-self order",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > ai_provenance > shows NO provenance block for a plan a person asked for",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > adds pids in Pro, and only the ones the event actually carries",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > ai_provenance > shows no citation list when the AI cited nothing",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > keeps pids out of Simple view",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > ai_provenance > renders hostile reasoning and a hostile citation as text (P5)",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > falls back to parent-to-self when no lineage was captured",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > ai_provenance > an AI-proposed step is still confirmable only by a person",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > renders no lineage section when the event has no process at all",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > the destructive step is EXCLUDED from the bulk set",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > copy_json > copies the alert and the primary event together",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > confirming in bulk leaves the destructive step unconfirmed",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > searches, and a search that matches nothing shows no rows",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > renders a hostile hostname as TEXT and never as markup (P5)",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > shows program, connection count, a verdict bar and the verdict line",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > context_chips_attach_and_remove (behaviour 2) > adding a kind attaches a chip for it",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > context_chips_attach_and_remove (behaviour 2) > says so when nothing is attached, instead of showing an empty strip",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > copy_json > copies what the Agent redacted, including the markers",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > copy_json > renders no Copy JSON button when the shell gives it nowhere to copy to",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > pro_default_expanded > opens the field tree expanded in Pro",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > pro_default_expanded > starts collapsed in Simple, and expands on click",
+   "name": "src/features/actions/AuditView.test.tsx > filters_paging > filters by kind",
    "status": "pass"
   },
   {
@@ -2129,13 +2507,79 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > reports the picked program upward so the Globe and endpoints both filter",
+   "name": "src/features/ai/assistant/assistant.test.tsx > context_chips_attach_and_remove (behaviour 2) > adding a kind attaches a chip for it",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > narrows the endpoints to that program once the filter comes back",
+   "name": "src/features/ai/assistant/assistant.test.tsx > context_chips_attach_and_remove (behaviour 2) > says so when nothing is attached, instead of showing an empty strip",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > the button is offered, says how many it covers, and names what it does not",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > is NOT offered when only one safe step is pending",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > is NOT offered when every pending step is destructive",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > the gate refuses a bulk confirm below the minimum, and never calls the Agent",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > the excludes note says so plainly when nothing destructive is pending",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > bulk_safe_only > an already-confirmed destructive step is not counted as excluded",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > simple_mode_diff_text > explains the diff in words in Simple mode",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > simple_mode_diff_text > shows no diff explanation in Pro mode",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > simple_mode_diff_text > shows no diff explanation for a step that is not a file write",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > controls > PAUSE, RESUME and CANCEL map to their Agent methods",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > controls > disables RUN NEXT STEP when no step is waiting",
    "status": "pass"
   },
   {
@@ -2171,6 +2615,36 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > simple_mode_diff_text > a file write from the coding agent still requires a confirmation (D-026)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/ConfirmDialog.test.tsx > simple_mode_diff_text > renders a hostile diff explanation and path as text (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > controls > the audit footer links to the audit viewer",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > runs health AND listModels, then shows the latency and the model count",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > counts one model without the plural",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
    "name": "src/features/ai/assistant/assistant.test.tsx > context_chips_attach_and_remove (behaviour 2) > sends the attached chips with the question",
    "status": "pass"
   },
@@ -2183,49 +2657,79 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > runs health AND listModels, then shows the latency and the model count",
+   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > shows a plain error and does NOT claim a latency or a model count",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > clears the filter when the filter chip is dismissed",
+   "name": "src/features/actions/AuditView.test.tsx > filters_paging > filters by text",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > says so when no program has connections",
+   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > survives a probe that throws, rather than leaving 'Testing\u2026' on screen",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > states in one plain sentence why the destination is flagged",
+   "name": "src/features/actions/PlanView.test.tsx > copilot_adopt > marks a Copilot draft and offers Adopt",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > shows no WHY FLAGGED block when the verdict carries no reason",
+   "name": "src/features/actions/PlanView.test.tsx > copilot_adopt > shows no draft badge on a plan the person asked for themselves",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > shows domain, IP, ASN with owner, country and city, and a RiskBadge",
+   "name": "src/features/actions/PlanView.test.tsx > copilot_adopt > adopting re-submits the plan as the HUMAN, keeping the steps",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > counts one model without the plural",
+   "name": "src/features/actions/PlanView.test.tsx > copilot_adopt > refuses to adopt on an AI's behalf (P3)",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > keeps the raw fields behind the details toggle",
+   "name": "src/features/actions/PlanView.test.tsx > plan_review_shown > shows the second model's review above the steps",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > plan_review_shown > shows nothing when no second model reviewed the plan",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > plan_review_shown > renders a hostile review summary as text (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > completion_report > shows the report line and the audit footer once the plan completes",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > completion_report > shows no report line while the plan is still running",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > tells a refused key from a dead address",
    "status": "pass"
   },
   {
@@ -2237,13 +2741,73 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > shows a plain error and does NOT claim a latency or a model count",
+   "name": "src/features/actions/PlanView.test.tsx > completion_report > the report arrives over the live subscription without a re-render by hand",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > survives a probe that throws, rather than leaving 'Testing\u2026' on screen",
+   "name": "src/features/actions/PlanView.test.tsx > target_machine_shown > names the machine when more than one Agent is connected",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > target_machine_shown > does NOT name it when only one Agent is connected",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > target_machine_shown > falls back to the agent id rather than showing the wrong machine",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > will not add a model that has not answered",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > p3_only_a_person_confirms > no plan arriving over the wire confirms anything, however it changes",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > p3_only_a_person_confirms > a confirm without a human gesture is refused, and never reaches the Agent",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > p3_only_a_person_confirms > an AI actor may not confirm, even holding a real gesture (P3)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > p3_only_a_person_confirms > only confirm.ts reaches actions.confirm, and only the two views reach it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > p3_only_a_person_confirms > the barrel does not export the confirm path to other sections",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > p3_only_a_person_confirms > no file in this feature reaches for innerHTML in any form (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/PlanView.test.tsx > p3_only_a_person_confirms > stripping comments did not strip the code with them",
    "status": "pass"
   },
   {
@@ -2256,24 +2820,6 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/features/ai/assistant/assistant.test.tsx > role_and_model_badges (behaviour 3) > shows no badge before a model has answered, rather than guessing one",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > tells a refused key from a dead address",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/settings/modelSettings.test.tsx > test_connection (behaviour 2) > will not add a model that has not answered",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > evidence_rendered_by_app_text_escaped (behaviour 4) > renders hostile model text as visible text and builds no markup from it",
    "status": "pass"
   },
   {
@@ -2327,7 +2873,25 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > evidence_rendered_by_app_text_escaped (behaviour 4) > renders hostile model text as visible text and builds no markup from it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
    "name": "src/features/ai/settings/modelSettings.test.tsx > remove_last_model (behaviour 4) > warns that it is the last one before removing it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > filters_paging > filters by time range",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/settings/modelSettings.test.tsx > remove_last_model (behaviour 4) > does not warn about the last one when others remain",
    "status": "pass"
   },
   {
@@ -2340,12 +2904,6 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/features/ai/assistant/assistant.test.tsx > evidence_rendered_by_app_text_escaped (behaviour 4) > and the detector works, so those assertions are not free",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/settings/modelSettings.test.tsx > remove_last_model (behaviour 4) > does not warn about the last one when others remain",
    "status": "pass"
   },
   {
@@ -2387,6 +2945,24 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > names the technical title, the ML detector and its score against its threshold",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > shows a rule's id and version, and no score at all",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > resolves technique names through mitre.lookup",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
    "name": "src/features/ai/assistant/assistant.test.tsx > evidence_rendered_by_app_text_escaped (behaviour 4) > an evidence row links to the screen the fact lives on",
    "status": "pass"
   },
@@ -2400,6 +2976,918 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/features/ai/assistant/assistant.test.tsx > evidence_rendered_by_app_text_escaped (behaviour 4) > and stripping comments did not strip the code with them",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > filters_paging > pages 100 records at a time",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > flagged_data_note (behaviour 6) > notes it when the answer used captured content the engine flagged",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > keeps showing the bare id when the Agent does not know the technique",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > detector_and_mitre > shows no MITRE section for an alert that carries no techniques",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > marks a redacted field, names the reason, and says REDACTED BEFORE WRITE",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > still shows the fields that were not redacted",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > never renders a secret value, because the Agent never sent one",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > flagged_data_note (behaviour 6) > shows NO note when nothing was flagged",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > says a collapsed branch contains a redaction rather than hiding it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > marks nothing when the event carries no redactions",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > field_tree_with_redactions > renders a captured field value as text, never as markup (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > evidence_list > lists the evidence newest first, whatever order it arrived in",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > has ENDPOINTS and PROCESSES tabs and shows one panel at a time",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > follows the Globe's filter: only the filtered program's endpoints",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > follows the Globe's selection: the selected row is marked and detailed",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > flagged_data_note (behaviour 6) > and the model cannot produce the note by typing the sentence itself",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > shows three questions, for THIS screen",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > asks different things on a different screen",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > every screen with its own questions offers exactly three",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > falls back to three generic ones on an unknown screen, never none",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > filters_paging > goes back to page 1 when a filter changes",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > filters_paging > the paging line counts nothing as nothing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > verifies an intact chain and says how many records it checked",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > a TAMPERED record fails verification, and is named",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > detects a tampered FIRST record and a tampered LAST record too",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > detects a removed record as a broken back-link",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > detects a reordered chain",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > detects a record whose prev_hash was re-pointed, hash and all",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > the hash covers the record's contents, not just its id",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > sorts by severity, then by when it was last updated",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > does not fall back to the order it was handed",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > leaves closed alerts out of the inbox",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > inbox_sort > tags each card by machine only in aggregated mode",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > shows the badge, the three questions, the machine and the time",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > renders the three buttons alert-cards names",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > shows \u00d7<count> for a repeat and nothing at all for a single",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > keeps the technical line out of Simple view and in Pro",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > card_content > renders a filled template as text, never as markup (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > clicking a suggestion asks it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > the view shows \u2713 with the count, and no broken row",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > tabs_follow_filter > keeps the filter when the tab changes",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > formats a row as 'Sofia \u00b7 FLAGGED \u00b7 node (pid 3990) \u00b7 91.207.4.18'",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > shows the domain, the connection count and a RiskBadge",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > says 'raw IP \u00b7 no domain seen' only when no domain was seen",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > shows the history badge: first seen today, or seen <n> times \u00b7 last <t> ago",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > streams the model's words into the card",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > evidence_list > opens the event that was clicked",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > evidence_list > tells loading apart from nothing in storage",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > renders the chain in root-to-self order",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > adds pids in Pro, and only the ones the event actually carries",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > keeps pids out of Simple view",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > falls back to parent-to-self when no lineage was captured",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > lineage_chain > renders no lineage section when the event has no process at all",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > shows the no-model empty state instead, and never calls the model",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > copy_json > copies the alert and the primary event together",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > renders model output as text, never as markup (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > stops offering them once the conversation has started",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > says exactly what is missing and offers the one thing that fixes it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > is usable: it opens, it does not throw, and it logs nothing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > offers nothing to ask with, rather than a box that cannot work",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > changes nothing else on the screen (D-013: AI is optional)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > sorts by risk, program or country, and the order really changes",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > 'Add a model' goes to the place that adds one",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > and with a model it is gone, so the empty state is not permanent",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > the view names the broken record in hot, and does NOT show \u2713",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > shows 'nothing to verify' over an empty log, never a \u2713",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > verify_chain > the two break reasons read differently, because they mean different things",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > copy_json > copies what the Agent redacted, including the markers",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > copy_json > renders no Copy JSON button when the shell gives it nowhere to copy to",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > pro_default_expanded > opens the field tree expanded in Pro",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > explain_button > keeps the card and its actions when Explain fails",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > notifies for a new ACT NOW alert, with summary.what and nothing else",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > stays silent for WATCH and FYI",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > stays silent when notifications are not permitted",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > does not notify again for an alert it has already seen",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > does not notify for alerts that were already open at startup",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > desktop_notification > notifies nothing when the shell provides no notifier",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > empty_state > reads exactly what the spec says when nothing is open",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > empty_state > shows it when every alert is closed, not only when there are none",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/alerts/Inbox.test.tsx > empty_state > is gone as soon as an alert arrives",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > switcher_list > lists each project with its name and summary",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > switcher_list > gives every machine a state dot carrying its own state",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > switcher_list > shows no machine it was not given, and says so when there is nothing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > switcher_list > renders a hostile machine name as text, not markup (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/details/DetailsPanel.test.tsx > pro_default_expanded > starts collapsed in Simple, and expands on click",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > streams: the answer grows rather than appearing at the end",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > active_and_aggregate > makes the clicked machine active for every view",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > searches, and a search that matches nothing shows no rows",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > endpoint_rows_format > renders a hostile hostname as TEXT and never as markup (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > shows program, connection count, a verdict bar and the verdict line",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > reports the picked program upward so the Globe and endpoints both filter",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > narrows the endpoints to that program once the filter comes back",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > Ctrl+1 to Ctrl+9 switch to the Nth tab",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > does nothing for a number past the last tab",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > needs Ctrl: a bare number types instead of navigating",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > Ctrl+Tab and Ctrl+Shift+Tab cycle, wrapping at both ends",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > active_and_aggregate > aggregates a multi-machine project and tags merged rows by machine",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > active_and_aggregate > offers no aggregate control for a project holding one machine",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > clears the filter when the filter chip is dismissed",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > processes_filter > says so when no program has connections",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > states in one plain sentence why the destination is flagged",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > shows no WHY FLAGGED block when the verdict carries no reason",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > shows domain, IP, ASN with owner, country and city, and a RiskBadge",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > Stop cancels, and nothing arrives after it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/globe/panels/GlobePanels.test.tsx > why_flagged_sentence > keeps the raw fields behind the details toggle",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > stays quiet while something else owns the keyboard",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > keyboard_switching (behaviour 2) > the cycling arithmetic wraps and copes with no tabs at all",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > lists nothing until it is opened",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > plans_single_agent > targets the one active Agent without asking",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > read_only > operating every control in the view sends the Agent no write at all",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > read_only > no row contains anything interactive",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > lists views from every area, not just the tab strip",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > plans_single_agent > asks which machine in aggregated mode and then targets exactly one",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > Esc cancels too, and leaves the partial answer on screen",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > lists palette-searchable sections alongside the views",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > and Esc does nothing when no answer is streaming",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > read_only > the view offers no control whose name suggests a mutation",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > read_only > the ActionsAgent type has no method that could write to the log",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > read_only > no file in this feature calls a mutating audit method",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > read_only > AuditViewProps carries no callback that could change a record",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > hides a gated view and its sections until the capability is there",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > plans_single_agent > does not ask when the action came from a row that names its machine",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > an error reads as plain language, with Try again",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > export_json > saves the FILTERED records as JSON through the save dialog",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > jumps to a view, and to a section with its params",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > export_json > exports the whole visible page when nothing is filtered",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > export_json > offers no Export button when the host has no save dialog",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > shows a view registered after the menu was first opened",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > Try again asks the same question again",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > export_json > export is a read: it sends the Agent nothing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > jump_menu (behaviour 4) > closes on Escape and says so when there is nothing to list",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > go records history and reports where it is",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > back and forward walk the history, params and all",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > back at the start and forward at the end do nothing, rather than throwing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > navigating after going back drops the forward entries",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > tells subscribers where it went, and stops when they unsubscribe",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > forgets the oldest entries rather than growing without limit",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > copies params, so a caller cannot mutate recorded history",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/actions/AuditView.test.tsx > export_json > reports a failed save instead of pretending it worked",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > Alt+Left and Alt+Right go back and forward",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/navigation.test.tsx > navigator_history (behaviour 5) > and a bare arrow key does not navigate",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > project_crud > creates a project and persists it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > an offline Agent's answer is labelled as cached",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > and is NOT labelled cached when the Agent answered live",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > project_crud > renames a project without renaming any other",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > project_crud > moves a machine between projects and leaves the old project without it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > asks whether the answer helped",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > selection_persists > restores the active machine from storage on the next start",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > selection_persists > restores an aggregated project selection too",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/ProjectSwitcher.test.tsx > selection_persists > starts with nothing selected when storage is empty",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > records the vote against the AI activity record",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > records a thumbs down, and lets a vote be withdrawn",
    "status": "pass"
   },
   {
@@ -2519,6 +4007,78 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > list_fields > shows name, role, grouped fingerprint, paired date and last seen",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > list_fields > marks this App's own pairing, and only that one",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > list_fields > shows the staleness hint only on the client that has gone quiet",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > list_fields > says so when nothing is paired, rather than drawing an empty table",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > list_fields > renders a hostile device name and fingerprint as text (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > the vote never leaves this machine",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/status-bar/statusBar.increment1.test.tsx > theme_and_mode_toggles (behaviour 6) > clicking the two toggles in the bar changes each setting and only it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/status-bar/statusBar.increment1.test.tsx > theme_and_mode_toggles (behaviour 6) > shows no toggles when the bar has no ThemeService",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > says, next to the thumbs, that it stays here",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/status-bar/statusBar.increment1.test.tsx > theme_and_mode_toggles (behaviour 6) > reflects a change made from somewhere else, such as a settings screen",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > revoke_via_actionui > hands a pairing.revoke_client proposal out with the spec's sentence",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > revoke_via_actionui > does not confirm an ordinary revoke itself \u2014 that is ActionUI's job",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
    "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_agent_status > says the machine is protected when the Agent answered",
    "status": "pass"
   },
@@ -2537,19 +4097,13 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/status-bar/statusBar.increment1.test.tsx > theme_and_mode_toggles (behaviour 6) > clicking the two toggles in the bar changes each setting and only it",
+   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > offers no vote while the answer is still streaming",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/status-bar/statusBar.increment1.test.tsx > theme_and_mode_toggles (behaviour 6) > shows no toggles when the bar has no ThemeService",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > flagged_data_note (behaviour 6) > notes it when the answer used captured content the engine flagged",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > revoke_via_actionui > targets the row that was clicked",
    "status": "pass"
   },
   {
@@ -2561,13 +4115,25 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/status-bar/statusBar.increment1.test.tsx > theme_and_mode_toggles (behaviour 6) > reflects a change made from somewhere else, such as a settings screen",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_mode > offers Simple and Pro, each with one sentence",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_mode > offers Simple and Pro, each with one sentence",
+   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > offers no vote on an answer that failed",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > P3: the panel proposes and cannot act > never imports an AgentClient, an ActionUI or a tool call",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > P3: the panel proposes and cannot act > and the scan sees real files, so an empty result is not a pass",
    "status": "pass"
   },
   {
@@ -2579,7 +4145,7 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > flagged_data_note (behaviour 6) > shows NO note when nothing was flagged",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > self_revoke_double_confirm > takes two confirmations, and the second says what will be lost",
    "status": "pass"
   },
   {
@@ -2591,37 +4157,127 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
+   "name": "src/features/ai/assistant/assistant.test.tsx > P3: the panel proposes and cannot act > offers no control that would change anything",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
    "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_mode > starts from the mode already in settings",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > flagged_data_note (behaviour 6) > and the model cannot produce the note by typing the sentence itself",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > offers a model and a way out of it",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > shows three questions, for THIS screen",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > self_revoke_double_confirm > abandons the whole thing when either step is cancelled",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > asks different things on a different screen",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > self_revoke_double_confirm > does not gate any other device behind two confirmations",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > every screen with its own questions offers exactly three",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > opens model settings rather than adding a model here",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > falls back to three generic ones on an unknown screen, never none",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > add_machine_hint > shows the command to run on the other machine",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > says what skipping costs, in the shell's own words",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > add_machine_hint > never splices a remote name into the command (P5)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > still completes after skipping the model (D-013)",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > add_machine_hint > closes again",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > viewer_readonly > shows the list but no revoke control at all",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/PairedDevices.test.tsx > viewer_readonly > gives an owner the controls the viewer does not get",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > offers Skip setup on every step",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > sets onboarding.completed when skipped from the first step",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > is not shown again once completed",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > decides before rendering, not with an effect afterwards",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > hero_copy > reads exactly what the spec and the vision say",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > hero_copy > keeps the hero on every step",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > hands the chip's condition to events.subscribe",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > re-subscribes with the search text ANDed to the chip",
    "status": "pass"
   },
   {
@@ -2652,198 +4308,6 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/features/visual/services/ServicesTree.test.tsx > refresh_rate > applies at most one tree per second, however fast they arrive",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > offers a model and a way out of it",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > hands the chip's condition to events.subscribe",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > clicking a suggestion asks it",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/services/ServicesTree.test.tsx > refresh_rate > keeps expansion state across a refresh",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > shows connection count and a RiskBadge for the worst destination",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > shows no sub-line for a process with no connections",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > badges the WORST destination, not the commonest",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > drops the sub-line when a rollup reports zero connections",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > every component named in component-library.md is implemented",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > and nothing is implemented that the table does not name",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > every component declares typed props for the keys the table names",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > and the props check can fail, so a green result means something",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > every library component has at least one story",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > every story names a real component and a distinct state",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > every story renders visible content in dark AND in light",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > and the two themes are genuinely different, so rendering twice is not theatre",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > and no story's content is turned into markup by the component it exercises",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > opens model settings rather than adding a model here",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > re-subscribes with the search text ANDed to the chip",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > suggested_questions_per_screen (behaviour 7) > stops offering them once the conversation has started",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > says exactly what is missing and offers the one thing that fixes it",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > is usable: it opens, it does not throw, and it logs nothing",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > offers nothing to ask with, rather than a box that cannot work",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > changes nothing else on the screen (D-013: AI is optional)",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > clears rows that the new filter would not have delivered",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > 'Add a model' goes to the place that adds one",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > no_model_state_isolated (behaviour 8) > and with a model it is gone, so the empty state is not permanent",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > goes back to an unfiltered subscription when the chip is deselected",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > says what skipping costs, in the shell's own words",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/UserLayerView.test.tsx > row_details > opens the details panel on the row that was clicked",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > step_ai_optional > still completes after skipping the model (D-013)",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > streams: the answer grows rather than appearing at the end",
    "status": "pass"
   },
   {
@@ -2987,6 +4451,108 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
+   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > clears rows that the new filter would not have delivered",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/services/ServicesTree.test.tsx > refresh_rate > keeps expansion state across a refresh",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > shows connection count and a RiskBadge for the worst destination",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > shows no sub-line for a process with no connections",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > badges the WORST destination, not the commonest",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/visual/services/ServicesTree.test.tsx > network_subline > drops the sub-line when a rollup reports zero connections",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/UserLayerView.test.tsx > filters_to_conditions > goes back to an unfiltered subscription when the chip is deselected",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > every component named in component-library.md is implemented",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > and nothing is implemented that the table does not name",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > every component declares typed props for the keys the table names",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > all_components_exist (behaviour 1) > and the props check can fail, so a green result means something",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > every library component has at least one story",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > every story names a real component and a distinct state",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > every story renders visible content in dark AND in light",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > and the two themes are genuinely different, so rendering twice is not theatre",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/inventory.test.tsx > stories_visual (behaviour 5) > and no story's content is turned into markup by the component it exercises",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/user-layer/UserLayerView.test.tsx > row_details > opens the details panel on the row that was clicked",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
    "name": "src/features/user-layer/UserLayerView.test.tsx > row_details > opens the row the user clicked, not the first one",
    "status": "pass"
   },
@@ -2999,43 +4565,7 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > offers Skip setup on every step",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > sets onboarding.completed when skipped from the first step",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > is not shown again once completed",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > skippable_once > decides before rendering, not with an effect afterwards",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > hero_copy > reads exactly what the spec and the vision say",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
    "name": "src/features/user-layer/UserLayerView.test.tsx > row_details > shows the event's own fields, and claims no detection for it",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/user-layer/onboarding/Onboarding.test.tsx > hero_copy > keeps the hero on every step",
    "status": "pass"
   },
   {
@@ -3065,19 +4595,55 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > Stop cancels, and nothing arrives after it",
+   "name": "src/services/actionui.test.tsx > primary_action_via_actionui (alert-cards behaviour 3) > hands the first suggested action to ActionUI and executes nothing itself",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > Esc cancels too, and leaves the partial answer on screen",
+   "name": "src/services/actionui.test.tsx > primary_action_via_actionui (alert-cards behaviour 3) > proposes nothing until the control is actually used",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > and Esc does nothing when no answer is streaming",
+   "name": "src/services/actionui.test.tsx > false_positive_with_undo (alert-cards behaviour 5) > offers Undo, and taking it calls back without committing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/services/actionui.test.tsx > false_positive_with_undo (alert-cards behaviour 5) > commits only after the full ten seconds, and the toast then goes",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/services/actionui.test.tsx > false_positive_with_undo (alert-cards behaviour 5) > does not commit for a card that was unmounted",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/services/actionui.test.tsx > plan_card_review_only (assistant-panel behaviour 5) > shows what changes and how to undo, and its ONLY control is Review plan",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/services/actionui.test.tsx > plan_card_review_only (assistant-panel behaviour 5) > renders a model-written step as text, never as markup",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/services/actionui.test.tsx > detail_actions (globe-panels behaviour 5) > proposes Block it and Not a problem, and performs neither",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/services/actionui.test.tsx > detail_actions (globe-panels behaviour 5) > renders no action controls at all when no handler is supplied",
    "status": "pass"
   },
   {
@@ -3167,78 +4733,6 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > an error reads as plain language, with Try again",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > Try again asks the same question again",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > an offline Agent's answer is labelled as cached",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > tokens_only_lint (behaviour 2) > no file outside tokens.css contains a literal colour",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > tokens_only_lint (behaviour 2) > and tokens.css is where the literals actually live, so the rule has teeth",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > focus_visible (behaviour 3) > every interactive component renders a natively focusable element",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > focus_visible (behaviour 3) > the stylesheet gives focus-visible a ring on every interactive element",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > focus_visible (behaviour 3) > nothing removes the outline without replacing it",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > icon_labels_required (behaviour 4) > an icon-only control exposes its label to assistive technology",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > icon_labels_required (behaviour 4) > the label is a REQUIRED prop, so an unlabelled one cannot be written",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > reduced_motion (behaviour 6) > a live indicator animates only when asked to",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/ui/components.test.tsx > reduced_motion (behaviour 6) > the stylesheet stops animation for the OS preference AND the setting",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
    "name": "src/shell/shell.test.tsx > window geometry (behaviour 1) > defaults to 1280x800 when nothing is saved",
    "status": "pass"
   },
@@ -3257,19 +4751,7 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > stream_cancel_error_offline (behaviour 9) > and is NOT labelled cached when the Agent answered live",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
    "name": "src/shell/shell.test.tsx > title bar (behaviours 2, 3, 6) > is a drag region and 38 px tall, and double-click toggles maximize",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > asks whether the answer helped",
    "status": "pass"
   },
   {
@@ -3287,13 +4769,31 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > records the vote against the AI activity record",
+   "name": "src/shell/shell.test.tsx > close to tray or quit (behaviour 5) > hides to the tray when ui.close_to_tray is true",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/shell.test.tsx > close to tray or quit (behaviour 5) > hides to the tray when ui.close_to_tray is true",
+   "name": "src/shell/shell.test.tsx > close to tray or quit (behaviour 5) > quits when it is false",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/shell.test.tsx > resize borders (behaviour 4) > offers all eight edges and corners, and starts native resizing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/shell.test.tsx > tabs and views (navigation behaviours 1, 6) > sorts main tabs by order and hides views whose requirements are unmet",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/shell.test.tsx > tabs and views (navigation behaviours 1, 6) > shows a gated view once its capability is present",
    "status": "pass"
   },
   {
@@ -3359,25 +4859,55 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/shell.test.tsx > close to tray or quit (behaviour 5) > quits when it is false",
+   "name": "src/ui/components.test.tsx > tokens_only_lint (behaviour 2) > no file outside tokens.css contains a literal colour",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/shell.test.tsx > resize borders (behaviour 4) > offers all eight edges and corners, and starts native resizing",
+   "name": "src/ui/components.test.tsx > tokens_only_lint (behaviour 2) > and tokens.css is where the literals actually live, so the rule has teeth",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/shell.test.tsx > tabs and views (navigation behaviours 1, 6) > sorts main tabs by order and hides views whose requirements are unmet",
+   "name": "src/ui/components.test.tsx > focus_visible (behaviour 3) > every interactive component renders a natively focusable element",
    "status": "pass"
   },
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/shell/shell.test.tsx > tabs and views (navigation behaviours 1, 6) > shows a gated view once its capability is present",
+   "name": "src/ui/components.test.tsx > focus_visible (behaviour 3) > the stylesheet gives focus-visible a ring on every interactive element",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/components.test.tsx > focus_visible (behaviour 3) > nothing removes the outline without replacing it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/components.test.tsx > icon_labels_required (behaviour 4) > an icon-only control exposes its label to assistive technology",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/components.test.tsx > icon_labels_required (behaviour 4) > the label is a REQUIRED prop, so an unlabelled one cannot be written",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/components.test.tsx > reduced_motion (behaviour 6) > a live indicator animates only when asked to",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/ui/components.test.tsx > reduced_motion (behaviour 6) > the stylesheet stops animation for the OS preference AND the setting",
    "status": "pass"
   },
   {
@@ -3407,7 +4937,19 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > records a thumbs down, and lets a vote be withdrawn",
+   "name": "src/features/event-stream/EventStreamView.test.tsx > the header (behaviour 2) > reads exactly what the spec says",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/event-stream/EventStreamView.test.tsx > rows (behaviour 1) > shows time, type, process and a summary",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/event-stream/EventStreamView.test.tsx > rows (behaviour 1) > summarises a network event by its destination",
    "status": "pass"
   },
   {
@@ -3461,36 +5003,6 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/event-stream/EventStreamView.test.tsx > the header (behaviour 2) > reads exactly what the spec says",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/event-stream/EventStreamView.test.tsx > rows (behaviour 1) > shows time, type, process and a summary",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/event-stream/EventStreamView.test.tsx > rows (behaviour 1) > summarises a network event by its destination",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > the vote never leaves this machine",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > says, next to the thumbs, that it stays here",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
    "name": "src/features/event-stream/EventStreamView.test.tsx > rows (behaviour 1) > adds at most one row per ui.event_rate_sec, while the table shows all",
    "status": "pass"
   },
@@ -3510,78 +5022,6 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/features/event-stream/EventStreamView.test.tsx > dropped counts (behaviour 5) > says nothing when nothing was dropped",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > offers no vote while the answer is still streaming",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > hides to the tray on a fresh install, where the setting is unset",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > quits when ui.close_to_tray is false",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > follows the setting when it changes, rather than reading it once",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > helpful_vote_local_only (behaviour 10) > offers no vote on an answer that failed",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > P3: the panel proposes and cannot act > never imports an AgentClient, an ActionUI or a tool call",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > P3: the panel proposes and cannot act > and the scan sees real files, so an empty result is not a pass",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > the title bar's Close button takes the same branch",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > and the tray branch too, so the two paths cannot drift apart",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > leaves the Agent alone on EITHER branch",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > and the spy would catch a call, so that assertion is not free",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/ai/assistant/assistant.test.tsx > P3: the panel proposes and cannot act > offers no control that would change anything",
    "status": "pass"
   },
   {
@@ -3642,6 +5082,114 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/features/event-stream/filters.vitest.test.ts > filters_to_conditions > names only fields event-schema defines",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > hides to the tray on a fresh install, where the setting is unset",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > quits when ui.close_to_tray is false",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > follows the setting when it changes, rather than reading it once",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > the title bar's Close button takes the same branch",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > and the tray branch too, so the two paths cannot drift apart",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > leaves the Agent alone on EITHER branch",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/shell/windowClose.test.tsx > close_behavior (behaviour 5) > and the spy would catch a call, so that assertion is not free",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > stale_hint > hints once a client has not been seen for 90 days",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > stale_hint > stays quiet for a client seen recently",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > stale_hint > does not claim a never-connected pairing was seen three months ago",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > stale_hint > says nothing rather than guessing when the timestamp is unreadable",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > stale_hint > describes a recent last-seen in words",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > fingerprint grouping > groups in fours",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > fingerprint grouping > keeps a trailing partial group rather than dropping it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/paired/fingerprint.vitest.test.ts > fingerprint grouping > changes nothing but the spacing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/state/useSelector.test.tsx > no_unrelated_rerenders > does not re-render a component when a slice it never reads changes",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/state/useSelector.test.tsx > no_unrelated_rerenders > re-renders only the component whose slice changed",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/state/useSelector.test.tsx > no_unrelated_rerenders > supports a custom equality for derived objects",
    "status": "pass"
   },
   {
@@ -3713,24 +5261,6 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/state/useSelector.test.tsx > no_unrelated_rerenders > does not re-render a component when a slice it never reads changes",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/state/useSelector.test.tsx > no_unrelated_rerenders > re-renders only the component whose slice changed",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/state/useSelector.test.tsx > no_unrelated_rerenders > supports a custom equality for derived objects",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
    "name": "src/App.test.tsx > the increment 0 shell > renders title bar, one tab, the stream and the status bar",
    "status": "pass"
   },
@@ -3750,6 +5280,36 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/App.test.tsx > the increment 0 shell > reflects a status push in the pill",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/App.test.tsx > the increment 0 shell > closes to tray or quits according to the setting",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/App.test.tsx > the registered sections > puts every section's main views in the tab bar, in spec order",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/App.test.tsx > the registered sections > renders a section's view when its tab is chosen, rather than a blank panel",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/status-bar/StatusBar.test.tsx > the capture pill (behaviour 1) > shows CAPTURING while capturing",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/status-bar/StatusBar.test.tsx > the capture pill (behaviour 1) > shows PAUSED while paused",
    "status": "pass"
   },
   {
@@ -3815,36 +5375,6 @@
   {
    "build": "app (vitest)",
    "file": "--reporter=verbose",
-   "name": "src/features/status-bar/StatusBar.test.tsx > the capture pill (behaviour 1) > shows CAPTURING while capturing",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/features/status-bar/StatusBar.test.tsx > the capture pill (behaviour 1) > shows PAUSED while paused",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/App.test.tsx > the increment 0 shell > closes to tray or quits according to the setting",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/App.test.tsx > the registered sections > puts every section's main views in the tab bar, in spec order",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
-   "name": "src/App.test.tsx > the registered sections > renders a section's view when its tab is chosen, rather than a blank panel",
-   "status": "pass"
-  },
-  {
-   "build": "app (vitest)",
-   "file": "--reporter=verbose",
    "name": "src/features/status-bar/StatusBar.test.tsx > the capture pill (behaviour 1) > OFFERS pause when clicked, rather than performing it",
    "status": "pass"
   },
@@ -3882,6 +5412,66 @@
    "build": "app (vitest)",
    "file": "--reporter=verbose",
    "name": "src/features/status-bar/StatusBar.test.tsx > offline (behaviour 7) > says something useful even with no reconnect detail",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/backoff.vitest.test.ts > backoff_schedule > is 1, 2, 4, 8, 16, 30 seconds",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/backoff.vitest.test.ts > backoff_schedule > holds at the 30 s cap and never grows past it",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/backoff.vitest.test.ts > backoff_schedule > starts at the first step, never at zero",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/backoff.vitest.test.ts > backoff_schedule > applies \u00b120% jitter, in both directions",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/health/backoff.vitest.test.ts > backoff_schedule > actually varies the delay, rather than returning the step",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/views.test.tsx > connections views > exports both screens with ids the registry can take",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/views.test.tsx > connections views > renders empty states, not fixture data, while nothing is connected",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/views.test.tsx > connections views > names no machine on the paired screen when none is selected",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/views.test.tsx > connections views > refuses to pretend an unwired revoke worked",
+   "status": "pass"
+  },
+  {
+   "build": "app (vitest)",
+   "file": "--reporter=verbose",
+   "name": "src/features/connections/views.test.tsx > connections views > passes real data through when integration supplies it",
    "status": "pass"
   }
  ],
@@ -4275,7 +5865,7 @@
   {
    "run": "inc0-debian-12",
    "kernel": "",
-   "mtime": "2026-10-06 15:53",
+   "mtime": "2026-10-07 13:04",
    "checks": [
     {
      "status": "pass",
@@ -4320,12 +5910,12 @@
     {
      "status": "pass",
      "what": "symbiot status is green",
-     "detail": "This machine is being watched."
+     "detail": "Symbiot is protecting this machine. 0 alerts need you. Capture on \u00b7 net 0.0 ms \u00b7 proc 0.0 ms."
     },
     {
      "status": "pass",
      "what": "status fits the 15-line budget",
-     "detail": "10 lines"
+     "detail": "11 lines"
     },
     {
      "status": "pass",

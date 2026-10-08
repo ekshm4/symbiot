@@ -14,4 +14,5 @@ pub mod capture;
 pub mod ebpf_capture;
 pub mod toolapi;
 pub mod pipeline;
+pub mod rules;
 pub mod runtime;

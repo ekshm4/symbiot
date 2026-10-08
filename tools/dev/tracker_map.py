@@ -19,6 +19,11 @@ Rules used, so the result can be argued with:
                  demonstrate that either is reported when it happens.
 
 Run with --write to print the ArtifactData batch payload.
+
+The artifact DB is authoritative for evidence TEXT: several entries there carry
+a longer account (written when the work was done) than the one-liners here, and
+a --write must not flatten them. Pin writes with if_version and only resend an
+entry whose STATUS changed.
 """
 import json
 import os
@@ -269,6 +274,45 @@ MAP = {
 
     # agent-client: bridge-check.ts covers these but needs a running Agent, is
     # not wired to an npm script, and has never been run.
+
+    # -------------------------------------- 03-agent/01-runtime (increment 1)
+    "ag-01-runtime__config-system__invalid_module_section_isolated": (
+        "passing", "config_inc1.rs: invalid_module_section_isolated"),
+    "ag-01-runtime__config-system__atomic_write": (
+        "passing", "config_inc1.rs: atomic_write"),
+    "ag-01-runtime__config-system__reconfigure_or_restart": (
+        "passing", "config_inc1.rs: reconfigure_or_restart"),
+    "ag-01-runtime__config-system__config_change_audited": (
+        "passing", "config_inc1.rs: config_change_audited"),
+    "ag-01-runtime__config-system__config_get_masks_secrets": (
+        "passing", "config_inc1.rs: config_get_masks_secrets"),
+
+    "ag-01-runtime__health-and-metrics__pause_resume": (
+        "skipped", "toolapi_parts.rs: pause_and_resume_flip_the_state_without_tearing_"
+                   "anything_down covers the Health flag, but behaviour 2 says emission "
+                   "stops: Health's paused flag and EventQueue's are two separate flags "
+                   "nobody links yet (ponytail comment on both), and capture.pause is a "
+                   "write tool waiting on the increment-2 plan lifecycle"),
+    "ag-01-runtime__health-and-metrics__pause_notifies": (
+        "passing", "socket_server.rs: pause_notifies_live_subscribers_within_a_second "
+                   "and re_pausing_an_already_paused_agent_pushes_nothing"),
+    "ag-01-runtime__health-and-metrics__resource_sampling": (
+        "passing", "toolapi_parts.rs: cpu_and_rss_are_sampled_from_proc_self — the "
+                   "first sample reports 0 because CPU is a rate, the second gives one"),
+    "ag-01-runtime__health-and-metrics__over_budget_event": (
+        "passing", "toolapi_parts.rs: over_budget_event — fires at 61 s and not at 59, "
+                   "does not re-fire in the same window, a second burn arms a fresh one, "
+                   "an idle sample disarms it"),
+
+    "ag-01-runtime__process-and-privileges__sighup_reload": (
+        "passing", "runtime_inc1.rs: sighup_reload, plus sighup_with_a_broken_config_"
+                   "keeps_the_running_one and the_rate_limit_is_live_settable"),
+    "ag-01-runtime__process-and-privileges__capability_drop": (
+        "skipped", "no Rust test and none is missing: dropping capabilities requires "
+                   "running privileged, so it is the systemd unit's "
+                   "CapabilityBoundingSet. packaging/test-packaging.py asserts the "
+                   "exact ten-capability keep-set with CAP_NET_RAW absent, but that "
+                   "suite needs a root install and has not run on this machine"),
 
     # ------------------------------------ 03-agent/12-tool-api (increment 1)
     "ag-12-tool-api__event-subscriptions__status_push": (

@@ -75,10 +75,15 @@ pub struct EventQueue {
     /// Behaviour 6: while paused, emits are discarded and NOT counted as drops.
     paused: AtomicBool,
     emitted: AtomicU64,
+    /// Live-settable, so SIGHUP can apply `capture.rate_limit_eps` without a
+    /// restart. Capacity and burst stay in `cfg`: changing capacity means
+    /// rebuilding the ring, which would drop whatever is in it.
+    rate_limit_eps: AtomicU64,
 }
 
 impl EventQueue {
     pub fn new(cfg: QueueConfig) -> Arc<Self> {
+        let rate = cfg.rate_limit_eps;
         let now = Instant::now();
         Arc::new(Self {
             inner: Mutex::new(Inner {
@@ -92,7 +97,19 @@ impl EventQueue {
             cfg,
             paused: AtomicBool::new(false),
             emitted: AtomicU64::new(0),
+            rate_limit_eps: AtomicU64::new(rate),
         })
+    }
+
+    /// Change the leaky-bucket rate at run time — the one capture setting
+    /// SIGHUP can honestly apply without rebuilding the queue (capacity is the
+    /// ring's size and changing it would drop whatever is in it).
+    pub fn set_rate_limit(&self, eps: u64) {
+        self.rate_limit_eps.store(eps.max(1), Ordering::Relaxed);
+    }
+
+    pub fn rate_limit(&self) -> u64 {
+        self.rate_limit_eps.load(Ordering::Relaxed)
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -137,7 +154,7 @@ impl EventQueue {
         let now = Instant::now();
         let dt = now.duration_since(g.last_refill).as_secs_f64();
         if dt > 0.0 {
-            g.tokens = (g.tokens + dt * self.cfg.rate_limit_eps as f64)
+            g.tokens = (g.tokens + dt * self.rate_limit_eps.load(Ordering::Relaxed) as f64)
                 .min(self.cfg.burst as f64);
             g.last_refill = now;
         }

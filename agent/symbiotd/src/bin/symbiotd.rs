@@ -243,7 +243,9 @@ fn main() {
     );
 
     let stopping = Arc::new(AtomicBool::new(false));
-    install_signal_handlers(stopping.clone());
+    // Behaviour 6: SIGHUP reloads config without a restart.
+    let reload = Arc::new(AtomicBool::new(false));
+    install_signals(stopping.clone(), Some(reload.clone()));
 
     // ---- the pipeline: capture -> queue -> normalize -> store -> subscribers
     {
@@ -251,9 +253,37 @@ fn main() {
             queue.clone(), normalizer.clone(), store.clone(), health.clone(),
             live.clone(), stopping.clone(),
         );
+        let (reload, cfg_path) = (reload.clone(), cfg.source.clone());
         std::thread::spawn(move || {
             let mut last_sample = Instant::now();
             while !stopping.load(Ordering::Relaxed) {
+                // Behaviour 6: SIGHUP re-reads the file and applies what can
+                // be applied live. Done HERE rather than in the handler
+                // because a signal handler may only touch Atomics — parsing
+                // TOML in one deadlocks on the allocator lock the interrupted
+                // thread may hold.
+                if reload.swap(false, Ordering::Relaxed) {
+                    match symbiotd::config::load(cfg_path.as_deref()) {
+                        Ok(fresh) => {
+                            let was = queue.rate_limit();
+                            queue.set_rate_limit(fresh.capture.rate_limit_eps);
+                            eprintln!(
+                                "symbiotd: SIGHUP reloaded config: rate_limit_eps {was} -> {}",
+                                queue.rate_limit()
+                            );
+                            // Reported, not swallowed: a custom redaction rule
+                            // that failed to load is a privacy hole the
+                            // operator believes is closed.
+                            for (name, why) in &fresh.capture.custom_redaction_errors {
+                                eprintln!("symbiotd: redaction rule {name} refused: {why}");
+                            }
+                        }
+                        // The running config is kept. A bad edit must not take
+                        // capture down — that is the moment someone most needs
+                        // it still running.
+                        Err(e) => eprintln!("symbiotd: SIGHUP reload failed, keeping the running config: {e}"),
+                    }
+                }
                 // Capture, through the redactor (P6: redact before write).
                 if !health.state().eq(&symbiotd::health::CaptureState::Paused) {
                     for mut e in capture.poll(&now_rfc3339()) {
@@ -407,16 +437,37 @@ fn export_tools(dir: &str) {
 
 /// SIGTERM/SIGINT set the flag; the accept loop ends when the listener closes.
 fn install_signal_handlers(stopping: Arc<AtomicBool>) {
+    install_signals(stopping, None)
+}
+
+/// `reload` is set on SIGHUP (process-and-privileges behaviour 6). Taken as a
+/// flag rather than a callback because a signal handler may only touch
+/// `Atomic`s — doing the reload inside the handler is the classic way to
+/// deadlock on an allocator lock the interrupted thread already holds.
+fn install_signals(stopping: Arc<AtomicBool>, reload: Option<Arc<AtomicBool>>) {
     extern "C" fn handler(_sig: i32) {
         STOP.store(true, Ordering::SeqCst);
     }
+    extern "C" fn hup(_sig: i32) {
+        HUP.store(true, Ordering::SeqCst);
+    }
     static STOP: AtomicBool = AtomicBool::new(false);
+    static HUP: AtomicBool = AtomicBool::new(false);
     extern "C" {
         fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
     }
     unsafe {
         signal(15, handler); // SIGTERM
         signal(2, handler);  // SIGINT
+        signal(1, hup);      // SIGHUP
+    }
+    if let Some(flag) = reload {
+        std::thread::spawn(move || loop {
+            if HUP.swap(false, Ordering::SeqCst) {
+                flag.store(true, Ordering::Relaxed);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        });
     }
     std::thread::spawn(move || loop {
         if STOP.load(Ordering::SeqCst) {

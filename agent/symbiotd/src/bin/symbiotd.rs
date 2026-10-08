@@ -25,7 +25,7 @@ use symbiotd::{
     },
     store::{load_or_create_key, EventStore},
     subs::SubscriptionSet,
-    toolapi::{bind, group_gid, Server, Services},
+    toolapi::{bind, group_gid, PipelineState, Server, Services},
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -196,7 +196,7 @@ fn main() {
     // behaviour 8: agent/start.
     emit(&queue, &normalizer, runtime::start_event(VERSION, &kernel_release(), &now_rfc3339()));
 
-    let descriptors = load_descriptors();
+    let descriptors = symbiotd::tools::load();
     let registry = ToolRegistry::new(descriptors);
     for d in registry.disabled() {
         // tool-registry behaviour 3.
@@ -348,6 +348,7 @@ fn main() {
         hostname,
         version: VERSION.to_string(),
         live: live.clone(),
+        pipeline: Arc::new(Mutex::new(PipelineState::default())),
     });
 
     // Accepting blocks; the signal handler sets `stopping` and closing the
@@ -390,29 +391,6 @@ fn emit(queue: &Arc<EventQueue>, _n: &Arc<Normalizer>, producer: serde_json::Val
 
 /// Load tool descriptors. In increment 0 they come from the shared fixtures,
 /// which is also what `mock-agent` serves, so the two cannot disagree.
-fn load_descriptors() -> Vec<serde_json::Value> {
-    let mut out = Vec::new();
-    for dir in ["/usr/share/symbiot/tools", "tools/fixtures/tools"] {
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-            paths.sort();
-            for p in paths {
-                if p.extension().and_then(|s| s.to_str()) != Some("json") {
-                    continue;
-                }
-                if let Ok(t) = std::fs::read_to_string(&p) {
-                    if let Ok(v) = serde_json::from_str(&t) {
-                        out.push(v);
-                    }
-                }
-            }
-            if !out.is_empty() {
-                break;
-            }
-        }
-    }
-    out
-}
 
 /// tool-registry behaviour 4: one JSON file per tool.
 fn export_tools(dir: &str) {
@@ -420,7 +398,7 @@ fn export_tools(dir: &str) {
         eprintln!("symbiotd: cannot create {dir}: {e}");
         std::process::exit(1);
     }
-    let reg = ToolRegistry::new(load_descriptors());
+    let reg = ToolRegistry::new(symbiotd::tools::load());
     let mut n = 0;
     for d in reg.list(None, false) {
         let name = d["name"].as_str().unwrap_or("unnamed");

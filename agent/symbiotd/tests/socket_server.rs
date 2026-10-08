@@ -16,7 +16,7 @@ use std::time::Duration;
 use symbiotd::health::Health;
 use symbiotd::registry::ToolRegistry;
 use symbiotd::store::{self, EventStore};
-use symbiotd::toolapi::{bind, Server, Services, MAX_CLIENTS, MAX_MSG};
+use symbiotd::toolapi::{bind, PipelineState, Server, Services, MAX_CLIENTS, MAX_MSG};
 
 struct Running {
     path: std::path::PathBuf,
@@ -48,13 +48,14 @@ fn start(tag: &str) -> Running {
 
     let health = Arc::new(Health::new("0.1.0"));
     let services = Services {
-        registry: ToolRegistry::new(Vec::new()),
+        registry: ToolRegistry::new(symbiotd::tools::shipped()),
         health: health.clone(),
         store: Arc::new(Mutex::new(store)),
         agent_id: "test-agent".into(),
         hostname: "test-host".into(),
         version: "0.1.0".into(),
         live: Arc::new(Mutex::new(Vec::new())),
+        pipeline: Arc::new(Mutex::new(seeded_pipeline())),
     };
     let path = dir.join("sock");
     let (listener, _warning) = bind(&path).expect("bind");
@@ -84,6 +85,62 @@ fn connect(r: &Running) -> UnixStream {
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("could not connect to {}", r.path.display());
+}
+
+/// One known destination and one program talking to it, so the read tools
+/// have something to return. Seeded through the real `observe`/`on_event`
+/// paths rather than by writing fields directly.
+fn seeded_pipeline() -> PipelineState {
+    use symbiotd::destinations::{Observation, Program, Signals};
+    use symbiotd::rollup::{Conn, Pid};
+
+    let mut p = PipelineState::default();
+    p.destinations.observe(Observation {
+        ip: "9.9.9.9",
+        now: "2026-10-08T10:00:00Z",
+        bytes_out: 10,
+        bytes_in: 20,
+        country: Some("DE"),
+        city: Some("Frankfurt"),
+        asn: Some(64512),
+        as_org: Some("Example"),
+        program: Some(Program { executable: "/usr/bin/curl".into(), hash: None }),
+        domain: Some("example.com"),
+        signals: Signals { ioc_hit: true, ..Signals::default() },
+    });
+    p.destinations.observe(Observation {
+        ip: "192.168.1.50",
+        now: "2026-10-08T09:00:00Z",
+        bytes_out: 1,
+        bytes_in: 1,
+        country: None,
+        city: None,
+        asn: None,
+        as_org: None,
+        program: None,
+        domain: None,
+        signals: Signals::default(),
+    });
+    p.rollup.on_event(
+        &Conn {
+            pid: Pid { pid: 4242, start_ms: 1_000 },
+            exe: "/usr/bin/curl",
+            exe_hash: "h-curl",
+            dest_ip: "9.9.9.9",
+            bytes_out: 10,
+            bytes_in: 20,
+            open: true,
+            now_ms: 0,
+        },
+        &p.destinations,
+    );
+    p
+}
+
+fn call(s: &mut UnixStream, id: i64, tool: &str, args: Value) -> Value {
+    send_line(s, &json!({"jsonrpc":"2.0","id":id,"method":"tools.call",
+                         "params":{"tool":tool,"args":args}}));
+    read_line(s).unwrap_or_else(|| panic!("a reply to {tool}"))
 }
 
 fn send_line(s: &mut UnixStream, v: &Value) {
@@ -347,4 +404,159 @@ fn re_pausing_an_already_paused_agent_pushes_nothing() {
     r.health.set_paused(false);
     let resumed = read_line(&c2).expect("the next real change still pushes");
     assert_eq!(resumed["params"]["paused"], false, "{resumed}");
+}
+
+// ------------------------------------------- the shipped tools are reachable
+
+/// Every descriptor in `tools::shipped()` passes validation. A descriptor that
+/// fails is DISABLED with a reason rather than refused loudly, so without this
+/// a shipped tool could vanish from `tools.list` and nothing would fail.
+#[test]
+fn every_shipped_descriptor_is_accepted() {
+    let reg = ToolRegistry::new(symbiotd::tools::shipped());
+    assert_eq!(reg.disabled(), &[], "a shipped descriptor was disabled");
+    assert_eq!(reg.len(), symbiotd::tools::shipped().len());
+
+    // `load()` is what the daemon actually calls. It must START from the
+    // shipped set: the version before this returned only what was installed
+    // on disk, which on every machine so far is nothing.
+    let loaded = ToolRegistry::new(symbiotd::tools::load());
+    assert_eq!(loaded.disabled(), &[]);
+    for d in symbiotd::tools::shipped() {
+        let name = d["name"].as_str().expect("name");
+        assert!(loaded.get(name).is_some(), "load() dropped {name}");
+    }
+}
+
+/// `tools.list` serves them, and each read tool answers over the real socket.
+/// Before this the registry was built from `Vec::new()` everywhere, so the
+/// list was empty and no tool was reachable at all.
+#[test]
+fn the_shipped_read_tools_answer_over_the_socket() {
+    let r = start("tools");
+    let mut c = connect(&r);
+    hello(&mut c);
+
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"tools.list","params":{}}));
+    let listed = read_line(&c).expect("a tools.list reply");
+    let names: Vec<String> = listed["result"]["tools"]
+        .as_array()
+        .expect("tools array")
+        .iter()
+        .map(|t| t["name"].as_str().unwrap_or("").to_string())
+        .collect();
+    for want in [
+        "config.get",
+        "destinations.get",
+        "destinations.list",
+        "network.process_destinations",
+        "network.process_rollup",
+        "system.modules",
+    ] {
+        assert!(names.contains(&want.to_string()), "{want} missing from {names:?}");
+    }
+    assert_eq!(names, {
+        let mut sorted = names.clone();
+        sorted.sort();
+        sorted
+    }, "tool-registry behaviour 5: stable-sorted by name");
+
+    let mut c = connect(&r);
+    hello(&mut c);
+    let d = call(&mut c, 2, "destinations.list", json!({}));
+    let items = d["result"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 2, "the public address and the private aggregate: {d}");
+    assert_eq!(items[0]["ip"], "9.9.9.9", "newest last_seen first");
+    assert_eq!(items[0]["verdict"], "flagged", "the verdict is served, not just the record");
+    assert_eq!(items[0]["domains"][0], "example.com");
+
+    // A filter that matches nothing returns nothing, not everything.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let none = call(&mut c, 3, "destinations.list", json!({"country": "ZZ"}));
+    assert_eq!(none["result"]["items"].as_array().expect("items").len(), 0, "{none}");
+
+    // The verdict filter narrows to the right record, not just to A record.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let flagged = call(&mut c, 31, "destinations.list", json!({"verdict": "flagged"}));
+    let items = flagged["result"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{flagged}");
+    assert_eq!(items[0]["ip"], "9.9.9.9");
+    let mut c = connect(&r);
+    hello(&mut c);
+    let clean = call(&mut c, 32, "destinations.list", json!({"verdict": "ok"}));
+    let items = clean["result"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{clean}");
+    assert_eq!(items[0]["aggregate"], true, "the LAN aggregate is the clean one");
+
+    // The schema's enum rejects a bad verdict before dispatch, with a pointer.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let bad = call(&mut c, 4, "destinations.list", json!({"verdict": "sketchy"}));
+    assert_eq!(bad["error"]["data"]["code"], "INVALID_ARGS", "{bad}");
+
+    // An unknown property is refused rather than ignored.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let extra = call(&mut c, 5, "destinations.list", json!({"nope": 1}));
+    assert_eq!(extra["error"]["data"]["code"], "INVALID_ARGS", "{extra}");
+
+    let mut c = connect(&r);
+    hello(&mut c);
+    let one = call(&mut c, 6, "destinations.get", json!({"ip": "9.9.9.9"}));
+    assert_eq!(one["result"]["destination"]["ip"], "9.9.9.9", "{one}");
+
+    // A private address resolves through the cache's own key function to its
+    // aggregate, instead of reporting "not found" for a host the cache
+    // deliberately grouped.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let lan = call(&mut c, 61, "destinations.get", json!({"ip": "192.168.1.50"}));
+    assert_eq!(lan["result"]["destination"]["aggregate"], true, "{lan}");
+
+    let mut c = connect(&r);
+    hello(&mut c);
+    let missing = call(&mut c, 7, "destinations.get", json!({"ip": "8.8.8.8"}));
+    assert_eq!(missing["error"]["data"]["code"], "NOT_FOUND", "{missing}");
+
+    let mut c = connect(&r);
+    hello(&mut c);
+    let roll = call(&mut c, 8, "network.process_rollup", json!({}));
+    let items = roll["result"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{roll}");
+    assert_eq!(items[0]["pid"], 4242);
+    assert_eq!(items[0]["executable"], "/usr/bin/curl");
+    assert_eq!(items[0]["connections"]["total"], 1);
+    assert_eq!(items[0]["verdicts"]["flagged"], 1);
+    assert!(items[0]["line"].as_str().expect("a line").starts_with("curl · 1 connection · flagged"),
+            "{}", items[0]["line"]);
+
+    // A pid filter needs both halves; a pid alone must not be treated as a
+    // filter, or it would match a reused pid from a different program.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let half = call(&mut c, 9, "network.process_rollup", json!({"pid": 4242}));
+    assert_eq!(half["result"]["items"].as_array().expect("items").len(), 1, "{half}");
+    let mut c = connect(&r);
+    hello(&mut c);
+    let whole = call(&mut c, 10, "network.process_rollup",
+                     json!({"pid": 4242, "start_ms": 999}));
+    assert_eq!(whole["result"]["items"].as_array().expect("items").len(), 0,
+               "a different start time is a different process: {whole}");
+
+    let mut c = connect(&r);
+    hello(&mut c);
+    let dests = call(&mut c, 11, "network.process_destinations", json!({"exe_hash": "h-curl"}));
+    let items = dests["result"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{dests}");
+    assert_eq!(items[0]["ip"], "9.9.9.9");
+    assert_eq!(items[0]["verdict"], "flagged");
+
+    // A write tool still needs a plan, so registering reads has not opened a
+    // path around the confirm gate.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let no_tool = call(&mut c, 12, "lookups.update", json!({}));
+    assert_eq!(no_tool["error"]["data"]["code"], "NOT_FOUND", "{no_tool}");
 }

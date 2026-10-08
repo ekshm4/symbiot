@@ -15,6 +15,7 @@ pub mod capture;
 #[cfg(feature = "ebpf")]
 pub mod ebpf_capture;
 pub mod toolapi;
+pub mod tools;
 pub mod pipeline;
 pub mod rollup;
 pub mod rules;

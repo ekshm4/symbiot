@@ -122,6 +122,30 @@ pub fn is_authorised(cred: Ucred, symbiot_gid: Option<u32>, supplementary: &[u32
     }
 }
 
+/// The pipeline state the read tools serve from. One lock, because these are
+/// read tools answering a human's question and the pipeline updates them from
+/// one thread.
+///
+/// ponytail: one mutex over all three. Split it if a tool call is ever seen
+/// blocking the pipeline's pump.
+pub struct PipelineState {
+    pub destinations: crate::destinations::Table,
+    pub rollup: crate::rollup::Rollup,
+    pub lookups: crate::enrich::LookupService,
+}
+
+impl Default for PipelineState {
+    fn default() -> Self {
+        Self {
+            destinations: crate::destinations::Table::default(),
+            // The spec's defaults: rollup.keep_exited_min 30,
+            // rollup.max_processes 5000.
+            rollup: crate::rollup::Rollup::new(30, 5_000),
+            lookups: crate::enrich::LookupService::default(),
+        }
+    }
+}
+
 pub struct Services {
     pub registry: ToolRegistry,
     pub health: Arc<Health>,
@@ -131,6 +155,7 @@ pub struct Services {
     pub version: String,
     /// Events fanned out to live subscribers.
     pub live: Arc<Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>>,
+    pub pipeline: Arc<Mutex<PipelineState>>,
 }
 
 fn err(id: Value, code: i64, message: &str, data_code: &str) -> Value {
@@ -582,13 +607,104 @@ fn dispatch(
 }
 
 /// The read tools increment 0 serves.
-fn call_read(svc: &Arc<Services>, name: &str, _args: &Value, id: Value) -> Value {
+fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value {
+    use crate::destinations::{to_json, Table, Verdict};
     match name {
         "system.modules" => ok(id, json!({"modules": svc.health.status()["modules"]})),
-        "config.get" => ok(id, json!({"section": "capture", "values": {}})),
+        "config.get" => {
+            let section = args["section"].as_str().unwrap_or("capture");
+            ok(id, json!({"section": section, "values": {}}))
+        }
+        "destinations.list" => {
+            let p = svc.pipeline.lock().expect("pipeline");
+            // An unknown verdict string is an ERROR, not "no filter": silently
+            // returning everything for a typo is the one answer a caller
+            // cannot tell from a real empty result. The enum in the schema
+            // catches it first; this is the second line.
+            let verdict = match args.get("verdict").and_then(|v| v.as_str()) {
+                None => None,
+                Some(s) => match Verdict::parse(s) {
+                    Some(v) => Some(v),
+                    None => return err(id, -32602,
+                                       &format!("verdict \"{s}\" is not ok|watch|flagged"),
+                                       "INVALID_ARGS"),
+                },
+            };
+            let items: Vec<Value> = p
+                .destinations
+                .list(
+                    args["since"].as_str(),
+                    verdict,
+                    args["process"].as_str(),
+                    args["country"].as_str(),
+                    args["limit"].as_u64().unwrap_or(200) as usize,
+                )
+                .into_iter()
+                .map(|r| to_json(r, p.destinations.verdict(&r.ip)))
+                .collect();
+            ok(id, json!({"items": items}))
+        }
+        "destinations.get" => {
+            let ip = args["ip"].as_str().unwrap_or("");
+            // Through key_for, so a LAN address resolves to its aggregate
+            // rather than reporting "not found" for a host the cache has
+            // deliberately grouped.
+            let key = Table::key_for(ip);
+            let p = svc.pipeline.lock().expect("pipeline");
+            match p.destinations.get(&key) {
+                Some(r) => ok(id, json!({"destination": to_json(r, p.destinations.verdict(&key))})),
+                None => err(id, -32601, &format!("no destination {ip}"), "NOT_FOUND"),
+            }
+        }
+        "network.process_rollup" => {
+            let p = svc.pipeline.lock().expect("pipeline");
+            let pid = rollup_pid(args);
+            let items: Vec<Value> = p
+                .rollup
+                .snapshot(pid.as_ref(), args["exe_hash"].as_str())
+                .iter()
+                .map(|e| rollup_json(e, &p))
+                .collect();
+            ok(id, json!({"items": items}))
+        }
+        "network.process_destinations" => {
+            let p = svc.pipeline.lock().expect("pipeline");
+            let pid = rollup_pid(args);
+            let items = p
+                .rollup
+                .destinations(pid.as_ref(), args["exe_hash"].as_str(), &p.destinations);
+            ok(id, json!({"items": items}))
+        }
         other => err(id, -32601,
                      &format!("{other} is not implemented in increment 0"), "NOT_FOUND"),
     }
+}
+
+/// A pid filter needs BOTH halves. A pid without its start time would match a
+/// reused pid belonging to a different program, so half an identity is no
+/// filter at all.
+fn rollup_pid(args: &Value) -> Option<crate::rollup::Pid> {
+    Some(crate::rollup::Pid {
+        pid: args["pid"].as_u64()? as u32,
+        start_ms: args["start_ms"].as_u64()?,
+    })
+}
+
+fn rollup_json(e: &crate::rollup::Entry, p: &PipelineState) -> Value {
+    json!({
+        "pid": e.pid.pid,
+        "start_ms": e.pid.start_ms,
+        "executable": e.exe,
+        "exe_hash": e.exe_hash,
+        "self": e.is_self,
+        "exited_at": e.exited_at,
+        "connections": {"open": e.counts.open, "total": e.counts.total},
+        "unique_destinations": e.counts.unique_destinations,
+        "bytes": {"out": e.counts.bytes_out, "in": e.counts.bytes_in},
+        "verdicts": {"ok": e.counts.ok, "watch": e.counts.watch,
+                     "flagged": e.counts.flagged},
+        "line": crate::rollup::verdict_line(e, &p.destinations, |_| None),
+    })
 }
 
 fn send(w: &Arc<Mutex<UnixStream>>, v: &Value) -> std::io::Result<()> {

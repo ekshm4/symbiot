@@ -269,6 +269,96 @@ MAP = {
 
     # agent-client: bridge-check.ts covers these but needs a running Agent, is
     # not wired to an npm script, and has never been run.
+
+    # ------------------------------- 03-agent/03-event-pipeline (increment 1)
+    "ag-03-event-pipeline__rules-engine__invalid_rule_disabled_visible": (
+        "passing", "rules_engine.rs: invalid_rule_disabled_visible"),
+    "ag-03-event-pipeline__rules-engine__category_index": (
+        "passing", "rules_engine.rs: category_index"),
+    "ag-03-event-pipeline__rules-engine__alert_created_from_template": (
+        "passing", "rules_engine.rs: alert_created_from_template"),
+    "ag-03-event-pipeline__rules-engine__dedup_by_group_key": (
+        "passing", "rules_engine.rs: dedup_by_group_key"),
+    "ag-03-event-pipeline__rules-engine__correlation_windows": (
+        "passing", "rules_engine.rs: correlation_windows"),
+    "ag-03-event-pipeline__rules-engine__suppression": (
+        "passing", "rules_engine.rs: suppression"),
+    "ag-03-event-pipeline__rules-engine__hot_reload_and_ai_disabled": (
+        "passing", "rules_engine.rs: hot_reload_and_ai_disabled"),
+    "ag-03-event-pipeline__rules-engine__rules_throughput": (
+        "passing", "rules_engine.rs: rules_throughput — the budget is met in a DEBUG "
+                   "build, which is stricter than the release benchmark the tracker asks for"),
+
+    "ag-03-event-pipeline__known-destinations-cache__upsert_fields_complete": (
+        "passing", "destinations_cache.rs: upsert_fields_complete"),
+    "ag-03-event-pipeline__known-destinations-cache__private_ranges_grouped": (
+        "passing", "destinations_cache.rs: private_ranges_grouped"),
+    "ag-03-event-pipeline__known-destinations-cache__verdict_rules": (
+        "passing", "destinations_cache.rs: verdict_rules"),
+    "ag-03-event-pipeline__known-destinations-cache__human_override_and_reopen": (
+        "passing", "destinations_cache.rs: human_override_and_reopen"),
+    "ag-03-event-pipeline__known-destinations-cache__persist_and_retention": (
+        "passing", "destinations_cache.rs: persist_and_retention — against a real "
+                   "rusqlite connection, not a fake"),
+    "ag-03-event-pipeline__known-destinations-cache__eviction_protects_flagged": (
+        "passing", "destinations_cache.rs: eviction_protects_flagged"),
+    "ag-03-event-pipeline__known-destinations-cache__list_and_get_tools": (
+        "skipped", "destinations_cache.rs: list_and_get_tools tests the data and sort "
+                   "order, but destinations.list/get are NOT registered in the tool "
+                   "registry yet, so neither is reachable over the socket"),
+    "ag-03-event-pipeline__known-destinations-cache__live_updates_throttled": (
+        "passing", "destinations_cache.rs: live_updates_throttled"),
+    "ag-03-event-pipeline__known-destinations-cache__verdict_change_event": (
+        "passing", "destinations_cache.rs: verdict_change_event"),
+    "ag-03-event-pipeline__known-destinations-cache__latency_and_no_network": (
+        "passing", "destinations_cache.rs: latency_and_no_network"),
+
+    "ag-03-event-pipeline__enrichment__geoip_local": (
+        "skipped", "enrichment.rs: geoip_local covers the absent-database case for real "
+                   "(fields absent, status unavailable) but the present-database case runs "
+                   "against a MapGeo fake — there is no MaxMind reader and no .mmdb on this "
+                   "machine, so the parse half of behaviour 1 is undemonstrated"),
+    "ag-03-event-pipeline__enrichment__private_ip_label": (
+        "passing", "enrichment.rs: private_ip_label — v4 private, loopback, link-local "
+                   "and v6 ::1/fe80::, each labelled and each skipping the lookup"),
+    "ag-03-event-pipeline__enrichment__home_location_private": (
+        "passing", "enrichment.rs: home_location_private"),
+    "ag-03-event-pipeline__enrichment__lookup_lists_fast": (
+        "passing", "enrichment.rs: lookup_lists_fast — 50k-entry set, 10k lookups, "
+                   "label-aligned domain suffixes"),
+    "ag-03-event-pipeline__enrichment__first_seen_tags": (
+        "skipped", "enrichment.rs: first_seen_tags covers all four tags, once-only "
+                   "firing and the 90-day decay, but the sets are in-memory HashSets: "
+                   "neither the PERSISTENT nor the bloom-filter half of behaviour 5 is "
+                   "demonstrated (HashSet is deliberate — a bloom false positive would "
+                   "mark a genuinely new thing as already-seen)"),
+    "ag-03-event-pipeline__enrichment__enrich_latency": (
+        "passing", "enrichment.rs: enrich_latency — 5,000 events, p99 under 50us in a "
+                   "debug build"),
+    "ag-03-event-pipeline__enrichment__lookup_update_atomic": (
+        "skipped", "enrichment.rs: lookup_update_atomic covers atomic replace/append and "
+                   "the audit record, but lookups.update is NOT registered in the tool "
+                   "registry yet"),
+
+    "ag-03-event-pipeline__process-network-rollup__counts_per_process_and_exe": (
+        "passing", "process_rollup.rs: counts_per_process_and_exe — includes a reused "
+                   "pid with a different start time staying a separate process"),
+    "ag-03-event-pipeline__process-network-rollup__exited_fold": (
+        "passing", "process_rollup.rs: exited_fold"),
+    "ag-03-event-pipeline__process-network-rollup__verdict_line": (
+        "passing", "process_rollup.rs: verdict_line_test"),
+    "ag-03-event-pipeline__process-network-rollup__rollup_tools": (
+        "skipped", "process_rollup.rs: rollup_tools covers the descriptors, the sort "
+                   "order and the destination verdicts, but network.process_rollup and "
+                   "network.process_destinations are NOT registered in the tool registry "
+                   "yet"),
+    "ag-03-event-pipeline__process-network-rollup__channel_throttle": (
+        "passing", "process_rollup.rs: channel_throttle — including that the throttle "
+                   "is per process, not global"),
+    "ag-03-event-pipeline__process-network-rollup__bounded_memory": (
+        "passing", "process_rollup.rs: bounded_memory"),
+    "ag-03-event-pipeline__process-network-rollup__self_processes_marked": (
+        "passing", "process_rollup.rs: self_processes_marked"),
 }
 
 
@@ -287,12 +377,13 @@ def main():
             print("  " + b, file=sys.stderr)
         sys.exit(1)
 
-    wrong_inc = [k for k in MAP if valid[k] != "inc-0"]
+    DONE = ("inc-0", "inc-1")
+    wrong_inc = [k for k in MAP if valid[k] not in DONE]
     if wrong_inc:
-        print("NOT increment 0:", wrong_inc, file=sys.stderr)
+        print("NOT a built increment:", wrong_inc, file=sys.stderr)
         sys.exit(1)
 
-    inc0 = [k for k, v in valid.items() if v == "inc-0"]
+    inc0 = [k for k, v in valid.items() if v in DONE]
     by_status = {}
     for _, (st, _e) in MAP.items():
         by_status[st] = by_status.get(st, 0) + 1
@@ -301,12 +392,15 @@ def main():
     if "--write" in sys.argv:
         print(json.dumps([
             {"collection": "tests", "doc_id": k,
-             "data": {"status": st, "updatedAt": "2026-10-06", "evidence": ev}}
+             "data": {"status": st, "updatedAt": "2026-10-08", "evidence": ev}}
             for k, (st, ev) in sorted(MAP.items())
         ], indent=1))
         return
 
-    print(f"increment 0 tests in the tracker: {len(inc0)}")
+    for inc in DONE:
+        n = len([k for k, v in valid.items() if v == inc])
+        m = len([k for k in MAP if valid[k] == inc])
+        print(f"{inc}: {m} of {n} tracker tests mapped")
     print(f"mapped: {len(MAP)}  ({by_status})")
     print(f"left not_started: {untouched}")
     print("\nnot mapped, and why they stay not_started:")

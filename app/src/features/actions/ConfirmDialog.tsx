@@ -123,6 +123,13 @@ export function ConfirmDialog({
    * a focused <button> is a click by definition.
    */
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Escape always backs out. The safe way out of a confirm dialog must never
+    // be the harder one to find, or people learn to press the other button.
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+      return;
+    }
     if (e.key !== "Enter" || !destructive) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("[data-slot='confirm']")) e.preventDefault();

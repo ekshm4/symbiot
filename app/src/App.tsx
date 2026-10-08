@@ -24,6 +24,21 @@ export interface AppProps {
   closeToTray?: boolean;
 }
 
+/**
+ * Supplies a LIVE `nowMs` to the alerts screen.
+ *
+ * ponytail: a 30 s interval, not a per-second one. The coarsest unit on screen
+ * is the minute, so a faster tick re-renders the inbox for no visible change.
+ */
+function UserLayerNow({ agent, ai }: { agent: AgentClient | null; ai: AiExplainer }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return <UserLayerView agent={agent} nowMs={now} ai={ai} />;
+}
+
 export function App({ agent, windowApi, closeToTray = false }: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
@@ -74,7 +89,11 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
     // 03-user-layer. ALERTS is order 2, after STREAM.
     r.registerAll(
       userLayerViews(() => (
-        <UserLayerView agent={agent} nowMs={Date.now()} ai={noModel} />
+        // `nowMs` is read at RENDER, not captured when the registry is built.
+        // `Date.now()` in the factory froze every relative time on the page at
+        // the moment the App started, so "2 minutes ago" stayed 2 minutes ago
+        // for the rest of the session.
+        <UserLayerNow agent={agent} ai={noModel} />
       )),
     );
 

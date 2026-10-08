@@ -8,6 +8,7 @@
 // two different "selected" states and a stale one on screen.
 
 import { useCallback, useState } from "react";
+import { EmptyState } from "../../ui/components";
 import type { AgentClient, SymbiotEvent } from "../../contracts/types";
 import { EventStreamView } from "../event-stream/EventStreamView";
 import { Inbox } from "./alerts/Inbox";
@@ -17,6 +18,10 @@ import { DetailsPanel } from "./details/DetailsPanel";
 import { OverallStatus } from "./risk/OverallStatus";
 import type { Alert, AiExplainer, DesktopNotifier, SuggestedAction, ViewMode } from "./types";
 import { mkEventOnlyAlert } from "./details/eventAlert";
+
+/** What the screen says when the Agent cannot serve alerts at all. */
+export const ALERTS_UNSUPPORTED_TEXT =
+  "This Agent does not report alerts yet.";
 
 export interface UserLayerViewProps {
   agent: AgentClient | null;
@@ -46,7 +51,7 @@ export function UserLayerView({
   // ONE `alerts.subscribe` for the whole screen. The status line and the inbox
   // read the same fold, so they cannot disagree about how many alerts are
   // open, and behaviour 6 cannot notify twice for one alert.
-  const { state } = useAlertFeed(agent, { initial: initialAlerts, notifier });
+  const { state, unsupported } = useAlertFeed(agent, { initial: initialAlerts, notifier });
 
   const openAlert = useCallback((alert: Alert) => setOpen(alert), []);
   const openEvent = useCallback(
@@ -64,6 +69,18 @@ export function UserLayerView({
     >
       <div style={{ display: "grid", gap: "var(--sp-4)", padding: "var(--sp-4)", overflow: "auto" }}>
         <OverallStatus counts={selectCountsByRisk(state)} />
+        {unsupported ? (
+          // Not the inbox's empty state: "no alerts" would tell the user this
+          // machine is clear when in fact nothing is looking.
+          <div data-testid="alerts-unsupported">
+            <EmptyState title={ALERTS_UNSUPPORTED_TEXT}>
+              <p className="t-body" style={{ margin: 0, color: "var(--mut)" }}>
+                Capture and the event stream still work. Detection arrives with
+                the increment that defines it.
+              </p>
+            </EmptyState>
+          </div>
+        ) : (
         <Inbox
           alerts={selectOpenAlerts(state)}
           nowMs={nowMs}
@@ -76,6 +93,7 @@ export function UserLayerView({
           onOpenAiSettings={onOpenAiSettings}
           onOpenDetails={openAlert}
         />
+        )}
         {agent !== null ? (
           <EventStreamView
             agent={agent}

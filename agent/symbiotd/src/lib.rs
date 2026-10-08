@@ -8,6 +8,7 @@ pub mod normalize;
 pub mod store;
 pub mod registry;
 pub mod subs;
+pub mod destinations;
 pub mod health;
 pub mod capture;
 #[cfg(feature = "ebpf")]

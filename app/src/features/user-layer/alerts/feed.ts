@@ -45,6 +45,12 @@ export interface AlertFeed {
   state: AlertsState;
   /** Dropped count from the subscription (tool-api.md §4). */
   dropped: number;
+  /**
+   * True when the Agent REFUSED an alert subscription — it has no alert tools.
+   * Separate from an empty state on purpose: "no alerts" says this machine is
+   * clear, and saying that when nothing is looking is a reassuring lie.
+   */
+  unsupported: boolean;
 }
 
 export function useAlertFeed(
@@ -71,16 +77,34 @@ export function useAlertFeed(
   // always shows up on a user's desktop.
   const stateRef = useRef(state);
 
+  // An Agent that does not serve alerts is a normal state, not an error.
+  // Increment 0's Agent has no alert tools at all and its fake REFUSES
+  // `subscribe("alerts", ...)` by throwing NOT_FOUND — and a throw inside an
+  // effect unmounts the tree, so the whole screen went blank instead of
+  // showing an inbox. Caught here, at the one place every caller routes
+  // through, rather than in each host.
+  const [unsupported, setUnsupported] = useState(false);
+
   useEffect(() => {
     if (agent === null) return;
-    return agent.subscribe("alerts", null, (items, droppedCount) => {
-      const { next, newActNow } = ingest(stateRef.current, items as Alert[]);
-      stateRef.current = next;
-      setDropped(droppedCount);
-      setState(next);
-      notifyNewActNow(notifierRef.current, newActNow);
-    });
+    try {
+      const stop = agent.subscribe("alerts", null, (items, droppedCount) => {
+        const { next, newActNow } = ingest(stateRef.current, items as Alert[]);
+        stateRef.current = next;
+        setDropped(droppedCount);
+        setState(next);
+        notifyNewActNow(notifierRef.current, newActNow);
+      });
+      setUnsupported(false);
+      return stop;
+    } catch {
+      // Reported, not swallowed into an empty inbox: "no alerts" and "this
+      // Agent cannot tell you about alerts" are different sentences, and
+      // showing the first for the second is a reassuring lie.
+      setUnsupported(true);
+      return;
+    }
   }, [agent]);
 
-  return { state, dropped };
+  return { state, dropped, unsupported };
 }

@@ -4,13 +4,14 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { UserLayerView } from "./UserLayerView";
+import { ALERTS_UNSUPPORTED_TEXT, UserLayerView } from "./UserLayerView";
 import { userLayerViews, userLayerSlices } from "./views";
 import { createAppStore } from "../../state/store";
 import { toConditions } from "../event-stream/filters";
 import { mkEvent } from "./fixtures";
 import type { AgentClient, Condition, SymbiotEvent } from "../../contracts/types";
 import type { AiExplainer } from "./types";
+import { EMPTY_INBOX_TEXT } from "./alerts/Inbox";
 
 const NOW = Date.parse("2026-10-05T12:00:00.000000Z");
 
@@ -217,5 +218,53 @@ describe("the section's exported views", () => {
     expect(store.ownerOf("alerts")).toBe("user-layer");
     expect(store.selector("alerts.countsByRisk")(store.getState()))
       .toEqual({ "ACT NOW": 0, WATCH: 0, FYI: 0 });
+  });
+});
+
+describe("an Agent that cannot serve alerts", () => {
+  // The bug this exists for: `feed.ts` called `agent.subscribe("alerts", …)`
+  // with no try, and the testkit fake THROWS NOT_FOUND for anything but
+  // "events". A throw inside an effect unmounts the tree, so wiring the real
+  // App to the real fake blanked the whole ALERTS tab — and every test here
+  // passed, because they all use a fake that supports alerts.
+  // Only what the view actually calls. A real FakeAgentClient here would add
+  // a constructor signature to satisfy for no gain.
+  function refusingAgent(): AgentClient {
+    return {
+      status: () => null,
+      onStatus: () => () => {},
+      // Refuses ONLY "alerts", exactly as the real testkit fake does. My first
+      // version refused every kind, which threw from the event-stream
+      // subscription instead and tested the wrong thing.
+      subscribe(kind: string) {
+        if (kind !== "events") {
+          throw Object.assign(new Error('the testkit only replays "events"'), {
+            code: "NOT_FOUND",
+          });
+        }
+        return () => {};
+      },
+    } as unknown as AgentClient;
+  }
+
+  it("says so instead of going blank", () => {
+    render(<UserLayerView agent={refusingAgent()} nowMs={NOW} ai={NO_AI} />);
+    expect(screen.getByTestId("alerts-unsupported")).toBeTruthy();
+    expect(screen.getByText(ALERTS_UNSUPPORTED_TEXT)).toBeTruthy();
+  });
+
+  it("does NOT show the empty inbox, which would claim the machine is clear", () => {
+    render(<UserLayerView agent={refusingAgent()} nowMs={NOW} ai={NO_AI} />);
+    // "No alerts" and "nothing is looking" are different sentences. Showing
+    // the first for the second is the reassuring lie.
+    expect(screen.queryByTestId("inbox-empty")).toBeNull();
+    expect(screen.queryByText(EMPTY_INBOX_TEXT)).toBeNull();
+  });
+
+  it("still shows the inbox when the Agent DOES serve alerts", () => {
+    // The control: without it, a view that always rendered the unsupported
+    // notice would pass both tests above.
+    render(<UserLayerView agent={null} nowMs={NOW} ai={NO_AI} />);
+    expect(screen.queryByTestId("alerts-unsupported")).toBeNull();
   });
 });

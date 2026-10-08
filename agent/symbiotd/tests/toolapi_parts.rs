@@ -287,16 +287,74 @@ fn cpu_and_rss_are_sampled_from_proc_self() {
 }
 
 #[test]
-fn the_over_budget_event_needs_the_whole_window_not_one_sample() {
-    // Behaviour 5: "exceeds 10% of one core for 60 s".
+fn over_budget_event() {
+    // Behaviour 5: "exceeds 10% of one core for 60 s". The old version of this
+    // test only checked that the event does NOT fire before the window — it
+    // never showed it firing, so an implementation that never fired would have
+    // passed it.
     let h = Health::new("0.1.0");
-    h.sample_proc();
-    h.sample_proc();
-    // Even if this machine happens to be over budget at this instant, 60 s has
-    // not elapsed, so no event is due.
-    assert!(h.over_budget_event().is_none(),
-            "a single over-budget sample must not fire the event");
     assert!(CPU_BUDGET_PCT > 0.0);
+
+    // Two samples with real CPU burned in between, so cpu_pct is genuinely
+    // over 10% of a core rather than forced by a test hook.
+    h.sample_proc();
+    let t = std::time::Instant::now();
+    let mut x: u64 = 0;
+    while t.elapsed() < Duration::from_millis(120) {
+        x = x.wrapping_mul(31).wrapping_add(7);
+    }
+    std::hint::black_box(x);
+    h.sample_proc();
+    let pct = h.status()["cpu_pct"].as_f64().expect("cpu_pct");
+    assert!(pct > CPU_BUDGET_PCT, "the burn must put us over budget, got {pct}");
+
+    let now = std::time::Instant::now();
+    assert!(h.over_budget_event(now).is_none(),
+            "a single over-budget sample must not fire the event");
+    assert!(h.over_budget_event(now + Duration::from_secs(59)).is_none(),
+            "59 s is not the window");
+
+    let e = h.over_budget_event(now + Duration::from_secs(61))
+        .expect("the event is due once the whole window has passed");
+    assert_eq!(e["event"]["category"], "agent");
+    assert_eq!(e["event"]["type"], "error");
+    assert_eq!(e["symbiot"]["tags"][0], "over_budget");
+    assert_eq!(e["error"]["window_s"], 60);
+    assert!(e["error"]["cpu_pct"].as_f64().expect("cpu_pct") > CPU_BUDGET_PCT);
+
+    // Armed again only after recovery: the same window must not fire twice, or
+    // a busy minute would produce an event per tick.
+    assert!(h.over_budget_event(now + Duration::from_secs(120)).is_none(),
+            "the event must not re-fire without a new over-budget window");
+
+    // Arm a SECOND window with another burn, so the next assertion is about
+    // idle sampling clearing it rather than about the first window's clear.
+    let t = std::time::Instant::now();
+    let mut x: u64 = 0;
+    while t.elapsed() < Duration::from_millis(120) {
+        x = x.wrapping_mul(31).wrapping_add(7);
+    }
+    std::hint::black_box(x);
+    h.sample_proc();
+    assert!(h.over_budget_event(now + Duration::from_secs(300)).is_some(),
+            "the second burn must arm a fresh window");
+
+    // Now arm a third and let an IDLE sample clear it: dropping back under
+    // budget has to disarm, or one brief spike would keep the Agent
+    // permanently one tick away from an over_budget event.
+    let t = std::time::Instant::now();
+    let mut x: u64 = 0;
+    while t.elapsed() < Duration::from_millis(120) {
+        x = x.wrapping_mul(31).wrapping_add(7);
+    }
+    std::hint::black_box(x);
+    h.sample_proc();
+    std::thread::sleep(Duration::from_millis(200));
+    h.sample_proc();
+    assert!(h.status()["cpu_pct"].as_f64().expect("cpu_pct") < CPU_BUDGET_PCT,
+            "the idle sample should be under budget");
+    assert!(h.over_budget_event(now + Duration::from_secs(600)).is_none(),
+            "an idle sample must disarm the window");
 }
 
 // ---------------------------------------------------------------- the socket

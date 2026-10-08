@@ -112,6 +112,8 @@ impl EventQueue {
         self.rate_limit_eps.load(Ordering::Relaxed)
     }
 
+    /// ponytail: see `Health::set_paused` — these two flags must be set
+    /// together, this one first.
     pub fn set_paused(&self, paused: bool) {
         self.paused.store(paused, Ordering::Relaxed);
     }

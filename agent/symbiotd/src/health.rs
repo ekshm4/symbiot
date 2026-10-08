@@ -130,6 +130,11 @@ impl Health {
     /// Behaviour 2: `capture.pause` / `capture.resume`. The probes stay
     /// attached; only emission stops — which is why this is a flag here and not
     /// a teardown anywhere.
+    /// ponytail: this flag and `EventQueue`'s are two separate flags that
+    /// nobody links. Whoever wires `capture.pause` (a write tool, so it waits
+    /// on the plan lifecycle in increment 2) must set BOTH, queue first, or
+    /// the Agent will either report `capturing` while discarding or report
+    /// `paused` while still emitting.
     pub fn set_paused(&self, paused: bool) {
         let was = self.paused.swap(paused, Ordering::Relaxed);
         // Only a real change bumps the epoch. Re-pausing an already-paused
@@ -251,10 +256,15 @@ impl Health {
 
     /// Behaviour 5: returns the `agent/error` event when the budget has been
     /// exceeded for the whole window, and arms it again only after recovery.
-    pub fn over_budget_event(&self) -> Option<Value> {
+    ///
+    /// `now` is passed in, like the throttles in `destinations` and `rollup`,
+    /// so the 60-second window can be exercised without a test that takes a
+    /// minute — and so the positive case is tested at all, not just the
+    /// "60 s has not elapsed" refusal.
+    pub fn over_budget_event(&self, now: Instant) -> Option<Value> {
         let mut g = self.inner.lock().expect("health");
         let since = g.over_budget_since?;
-        if since.elapsed() < CPU_BUDGET_WINDOW {
+        if now.duration_since(since) < CPU_BUDGET_WINDOW {
             return None;
         }
         let pct = g.cpu_pct;

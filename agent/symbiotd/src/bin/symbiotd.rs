@@ -327,7 +327,7 @@ fn main() {
                 if last_sample.elapsed() >= SAMPLE_INTERVAL {
                     health.sample_proc();
                     last_sample = Instant::now();
-                    if let Some(e) = health.over_budget_event() {
+                    if let Some(e) = health.over_budget_event(Instant::now()) {
                         queue.emit("agent", "error", e);
                     }
                     if let Some(iv) = runtime::watchdog_interval() {

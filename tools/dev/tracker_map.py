@@ -270,6 +270,20 @@ MAP = {
     # agent-client: bridge-check.ts covers these but needs a running Agent, is
     # not wired to an npm script, and has never been run.
 
+    # ------------------------------------ 03-agent/12-tool-api (increment 1)
+    "ag-12-tool-api__event-subscriptions__status_push": (
+        "passing", "socket_server.rs: pause_notifies_live_subscribers_within_a_second "
+                   "and re_pausing_an_already_paused_agent_pushes_nothing"),
+    "ag-12-tool-api__event-subscriptions__resume_by_sequence": (
+        "passing", "socket_server.rs: a_reconnecting_client_gets_only_what_it_missed_"
+                   "in_order — over the real socket, including that the same cursor "
+                   "again returns nothing rather than replaying the tail"),
+    "ag-12-tool-api__local-socket-server__actor_declaration": (
+        "passing", "runtime_inc1.rs: actor_declaration"),
+    "ag-12-tool-api__tool-registry__export_descriptors": (
+        "passing", "runtime_inc1.rs: export_descriptors — --export-tools writes one "
+                   "file per tool and they load back"),
+
     # ------------------------------- 03-agent/03-event-pipeline (increment 1)
     "ag-03-event-pipeline__event-queue__drop_report": (
         "passing", "queue_behaviours.rs: shedding_is_reported_every_interval_when_there_"

@@ -17,6 +17,7 @@
 // hostile hostname is attacker-controlled input arriving from the network and
 // this panel is where it is first shown to a human.
 
+import type { ActionUi } from "../../../../services/actionui";
 import { useMemo, useState } from "react";
 import { Button, Chip, EmptyState, Pill } from "../../../../ui/components";
 import {
@@ -46,6 +47,18 @@ export interface GlobePanelsProps {
   programFilter?: string | null;
   /** behaviour 1: the Globe's current selection, which opens the detail. */
   selectedId?: string | null;
+  /**
+   * behaviour 5's detail actions. Both write actions are PROPOSALS: the panel
+   * hands them to the confirm flow and never performs one, so there is no
+   * execute path here to misuse.
+   *
+   * Absent means the actions are not rendered at all, rather than rendered
+   * dead. A button that looks available and does nothing teaches a user the
+   * control is broken, which is worse than its absence.
+   */
+  actionUi?: ActionUi;
+  /** behaviour 5: Explain goes to the AI, which is a read and not an action. */
+  onExplain?: (destinationId: string) => void;
   /** behaviour 3: selecting a program filters the Globe AND the endpoints. */
   onSelectProgram?: (program: string | null) => void;
   onSelectEndpoint?: (id: string) => void;
@@ -128,6 +141,8 @@ export function GlobePanels({
   rollups,
   programFilter,
   selectedId,
+  actionUi,
+  onExplain,
   onSelectProgram,
   onSelectEndpoint,
   initialTab = "endpoints",
@@ -408,6 +423,49 @@ export function GlobePanels({
               >
                 {selected.whyFlagged}
               </p>
+            </div>
+          ) : null}
+
+          {/* behaviour 5: Block it and Not a problem are PROPOSED through
+              ActionUI; Explain is a read. Rendered only when a handler
+              exists, so nothing here is a dead control. */}
+          {actionUi || onExplain ? (
+            <div data-testid="detail-actions" style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+              {actionUi ? (
+                <Button
+                  tone="hot"
+                  onClick={() =>
+                    actionUi.proposeTool({
+                      tool: "response.block_ip",
+                      args: { ip: selected.ip },
+                      describe: `Block ${selected.domain ?? selected.ip}`,
+                      proposedBy: "user",
+                    })
+                  }
+                >
+                  BLOCK IT
+                </Button>
+              ) : null}
+              {onExplain ? (
+                <Button onClick={() => onExplain(selected.id)}>EXPLAIN</Button>
+              ) : null}
+              {actionUi ? (
+                <Button
+                  onClick={() =>
+                    actionUi.proposeTool({
+                      tool: "destinations.set_verdict",
+                      args: { id: selected.id, verdict: "known_good" },
+                      describe: `Mark ${selected.domain ?? selected.ip} not a problem`,
+                      // behaviour 5 says human only: the proposal records who
+                      // asked, and the confirm screen refuses an AI-originated
+                      // verdict change.
+                      proposedBy: "user",
+                    })
+                  }
+                >
+                  NOT A PROBLEM
+                </Button>
+              ) : null}
             </div>
           ) : null}
 

@@ -29,7 +29,7 @@ import {
 } from "./format";
 import { GENESIS_HASH, hashRecord, sealChain, verifyChain } from "./chain";
 import { bigAuditLog, fakeActionsAgent } from "./testAgent";
-import { COPILOT, EK, OPERATOR, auditLog, mkAudit } from "./fixtures";
+import { COPILOT, auditLog, mkAudit } from "./fixtures";
 import type { AuditRecord, SaveDialog } from "./types";
 
 function recordingSave(): SaveDialog & { saved: { name: string; body: string }[] } {
@@ -420,7 +420,10 @@ describe("read_only", () => {
       await userEvent.type(box, "x");
     }
     // Every row, clicked and double-clicked, in case one grew a handler.
-    for (const row of screen.getAllByTestId("audit-row").slice(0, 5)) {
+    // `queryAll`, not `getAll`: the loop above clicked every filter chip, and
+    // a filter that matches nothing leaves no rows — demanding rows here made
+    // this test fail for the filtering working, not for a write escaping.
+    for (const row of screen.queryAllByTestId("audit-row").slice(0, 5)) {
       await userEvent.click(row);
       await userEvent.dblClick(row);
     }

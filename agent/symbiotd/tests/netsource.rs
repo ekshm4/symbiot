@@ -304,8 +304,71 @@ fn parses_this_machine_s_real_proc_net() {
     );
     for r in &rows {
         // Whatever this machine happens to be doing, every parsed row must be
-        // self-consistent: a real address family and a port in range.
+        // self-consistent.
         assert!(r.local.is_ipv4(), "/proc/net/tcp is v4 only");
-        assert!(r.inode > 0 || r.state == 0x0A, "{r:?}");
+        // A socket in TIME_WAIT (state 06) has inode 0 AND uid 0 — the kernel
+        // has already released it, so there is nothing to attribute it to.
+        // My first version of this assertion required a non-zero inode unless
+        // the row was LISTEN, and it passed on its own and then failed in the
+        // full suite as soon as this machine happened to have a closing
+        // connection. The parser was right; the assertion was wrong.
+        if r.inode == 0 {
+            assert_ne!(r.state, 1, "an ESTABLISHED socket always has an inode: {r:?}");
+        }
     }
+}
+
+/// A closing socket must not be reported as a live flow, and a flow that
+/// enters TIME_WAIT must be reported as ENDED.
+///
+/// This is the case the real-/proc test tripped over: TIME_WAIT rows are
+/// ordinary and have no inode, so anything that treated every row as a flow
+/// would report an unattributed connection to a host the machine had already
+/// finished talking to.
+#[test]
+fn a_closing_socket_is_not_a_live_flow() {
+    let root = fake_proc("timewait");
+    add_proc(&root, 4242, "curl", &[124410]);
+    let mut s = NetSource::new(&root, false);
+
+    let first = s.poll("2026-10-13T10:00:00Z");
+    assert!(first
+        .iter()
+        .any(|e| e["event"]["type"] == "connection" && e["destination"]["ip"] == "35.190.46.17"));
+    assert_eq!(s.live_count(), 2);
+
+    // The same flow, now in TIME_WAIT: state 06, inode 0, uid 0, exactly as
+    // the kernel writes it.
+    std::fs::write(
+        root.join("net").join("tcp"),
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+           5: 4B01A8C0:9636 112EBE23:01BB 06 00000000:00000000 03:00000B54 00000000     0        0 0 2 0 0 0 0 0 -1
+",
+    )
+    .expect("write");
+    let second = s.poll("2026-10-13T10:00:01Z");
+
+    // It parses, and it is NOT a flow.
+    let rows = parse_table(
+        &std::fs::read_to_string(root.join("net").join("tcp")).expect("read"),
+        Proto::Tcp,
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].state, 6, "TIME_WAIT");
+    assert_eq!(rows[0].inode, 0, "and the kernel has released the inode");
+    assert!(
+        !second
+            .iter()
+            .any(|e| e["event"]["type"] == "connection"),
+        "a closing socket must not be reported as a new connection: {second:#?}"
+    );
+
+    // Both earlier flows are reported as ended, because neither is
+    // established any more.
+    let ends: Vec<&serde_json::Value> =
+        second.iter().filter(|e| e["event"]["type"] == "end").collect();
+    assert_eq!(ends.len(), 2, "{second:#?}");
+    assert_eq!(s.live_count(), 0);
+
+    let _ = std::fs::remove_dir_all(&root);
 }

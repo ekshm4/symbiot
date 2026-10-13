@@ -108,14 +108,18 @@ export function StatusBar({
   return (
     <footer
       data-testid="statusbar"
+      className="chrome chrome-bottom"
       style={{
         height: "var(--statusbar-h)",
         display: "flex",
         alignItems: "center",
         gap: "var(--sp-3)",
         padding: "0 var(--sp-3)",
-        borderTop: "1px solid var(--ln)",
-        background: "var(--srf)",
+        position: "absolute",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        zIndex: 5,
       }}
     >
       <Pill

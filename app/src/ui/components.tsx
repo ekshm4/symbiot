@@ -95,7 +95,8 @@ export function Button({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="t-label"
+      // `press`: the scale-down lands on pointer-down, not on click.
+      className="t-label press"
       style={{
         minHeight: "var(--hit-min)",
         padding: "0 var(--sp-4)",
@@ -105,7 +106,6 @@ export function Button({
         color: filled ? "var(--on-accent)" : TONE_FG[tone],
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.5 : 1,
-        transition: "background var(--dur) var(--ease)",
       }}
     >
       {children}
@@ -133,6 +133,8 @@ export function IconButton({ label, icon, onClick, tone = "neutral" }: IconButto
       aria-label={label}
       title={label}
       onClick={onClick}
+      // `press`: the scale-down lands on pointer-down, not on click.
+      className="press"
       style={{
         width: "var(--hit-min)",
         height: "var(--hit-min)",
@@ -163,7 +165,8 @@ export function Chip({ children, selected, onToggle }: ChipProps) {
       type="button"
       onClick={onToggle}
       aria-pressed={selected ?? false}
-      className="t-label"
+      // `press`: the scale-down lands on pointer-down, not on click.
+      className="t-label press"
       style={{
         minHeight: "var(--hit-min)",
         padding: "0 var(--sp-3)",

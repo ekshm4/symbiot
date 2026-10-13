@@ -118,14 +118,27 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 
   return (
-    <div style={{ display: "grid", gridTemplateRows: "auto 1fr auto", height: "100vh" }}>
+    // The chrome FLOATS over the content (apple-design §12) instead of each
+    // bar owning a grid row. `main` fills the window and is padded by the two
+    // bar heights, so the first and last rows are never hidden, but scrolled
+    // content passes under the translucent bars rather than stopping at them.
+    <div style={{ position: "relative", height: "100vh", overflow: "hidden" }}>
       <ResizeBorders api={api} />
       <TitleBar
         api={api}
         closeToTray={closeToTray}
         tabsSlot={<Tabs views={views} activeId={activeId} onSelect={setActiveId} />}
       />
-      <main style={{ overflow: "auto", background: "var(--bg)" }}>
+      <main
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "auto",
+          paddingTop: "var(--titlebar-h)",
+          paddingBottom: "var(--statusbar-h)",
+          background: "var(--bg)",
+        }}
+      >
         <ViewHost registry={registry} activeId={activeId} onSelect={setActiveId} />
         {proposed ? (
           // Step 1 has no ActionUI yet, so a proposal is SHOWN rather than

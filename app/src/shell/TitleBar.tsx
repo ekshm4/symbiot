@@ -57,15 +57,25 @@ export function TitleBar({
       data-tauri-drag-region
       data-testid="titlebar"
       onDoubleClick={() => void api.toggleMaximize()}
+      // `chrome chrome-top`: a translucent material with content scrolling
+      // under it, not an opaque strip. The background, the blur and the top
+      // edge all live in tokens.css, so the reduced-transparency and
+      // high-contrast fallbacks reach them — an inline background would be
+      // unreachable by a media query and would stay translucent for a user
+      // who asked it not to be.
+      className="chrome chrome-top"
       style={{
         height: "var(--titlebar-h)",
         display: "flex",
         alignItems: "center",
         gap: "var(--sp-3)",
         padding: "0 var(--sp-2)",
-        borderBottom: "1px solid var(--ln)",
-        background: "var(--srf)",
         userSelect: "none",
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 5,
       }}
     >
       {/* Behaviour 6: the wordmark, then the slots. */}

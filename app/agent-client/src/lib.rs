@@ -10,6 +10,7 @@
 //! Protocol: `app-agent-protocol.md` v1 — JSON-RPC 2.0, newline-delimited,
 //! 4 MB cap, `system.hello` first.
 
+pub mod pairing;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};

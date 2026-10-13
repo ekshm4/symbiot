@@ -7,6 +7,7 @@ pub mod alertcmd;
 pub mod cliout;
 pub mod config;
 pub mod dnsevent;
+pub mod modules;
 pub mod netevent;
 pub mod normalize;
 pub mod store;

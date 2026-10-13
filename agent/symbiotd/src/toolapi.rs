@@ -568,11 +568,39 @@ fn dispatch(
                 return err(id, -32602,
                            "limit must be 1..1000 (tool-api.md §3)", "INVALID_ARGS");
             }
-            let after = params["after_sequence"].as_u64().unwrap_or(0);
+            // Two contracts disagree about this parameter's NAME:
+            // `tool-api.md` §3 calls it `cursor` (opaque) and
+            // `event-subscriptions` behaviour 5 calls it `after_sequence`.
+            // The mock-agent implements the first and this Agent implemented
+            // the second, so the App worked against one and not the other.
+            //
+            // Both are accepted rather than picking a winner here, because
+            // choosing would silently break whichever client used the other
+            // name. The cursor this Agent RETURNS is a sequence number as a
+            // string, so the two mean the same thing. NEEDS EK: one of the
+            // two contracts should drop its name.
+            let after = params["after_sequence"]
+                .as_u64()
+                .or_else(|| params["cursor"].as_u64())
+                .or_else(|| params["cursor"].as_str().and_then(|c| c.parse().ok()))
+                .unwrap_or(0);
             match svc.store.lock().expect("store").query(limit, after) {
                 Ok(items) => {
-                    let cursor = items.last()
-                        .and_then(|e| e["event"]["sequence"].as_u64())
+                    // The cursor is the NEWEST sequence in the page, not the
+                    // oldest. The filter is `seq > cursor` and the order is
+                    // newest-first, so a client that sent back the oldest
+                    // would be re-delivered the whole page it just had. An
+                    // earlier version did exactly that, and a test of mine
+                    // asserted it with a comment that sounded right.
+                    //
+                    // That makes this parameter a TAIL cursor: "everything
+                    // newer than what I have". Paging further back into
+                    // history would need a `before_sequence`, which no
+                    // contract defines. NEEDS EK if deep paging is wanted.
+                    let cursor = items
+                        .iter()
+                        .filter_map(|e| e["event"]["sequence"].as_u64())
+                        .max()
                         .map(|s| s.to_string());
                     ok(id, json!({"items": items, "cursor": cursor}))
                 }

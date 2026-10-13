@@ -72,6 +72,42 @@ pub struct PushBatch {
 
 type Pending = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, AgentError>>>>>;
 
+/// Behaviour 6: what has to survive a reconnect.
+///
+/// Kept beside the client rather than in the webview, because the webview is
+/// the thing that may have been reloaded. A subscription the App believes it
+/// holds but the Agent has forgotten is the worst of the three outcomes: the
+/// UI looks live and receives nothing.
+#[derive(Debug, Clone, Default)]
+pub struct ResumeState {
+    /// The `where` filters, by the subscription id the Agent last gave us.
+    pub subscriptions: Vec<(String, Value)>,
+    /// The highest `event.sequence` the App has actually seen.
+    pub last_sequence: u64,
+}
+
+impl ResumeState {
+    /// Track the highest sequence across every batch. The MAXIMUM, not the
+    /// last one seen: batches from two subscriptions interleave, so "the most
+    /// recent number" can go backwards and would re-fetch events twice.
+    pub fn note_batch(&mut self, b: &PushBatch) {
+        for item in &b.items {
+            if let Some(seq) = item["event"]["sequence"].as_u64() {
+                self.last_sequence = self.last_sequence.max(seq);
+            }
+        }
+    }
+
+    pub fn remember(&mut self, id: &str, where_: Value) {
+        self.subscriptions.retain(|(s, _)| s != id);
+        self.subscriptions.push((id.to_string(), where_));
+    }
+
+    pub fn forget(&mut self, id: &str) {
+        self.subscriptions.retain(|(s, _)| s != id);
+    }
+}
+
 pub struct AgentClient {
     writer: Arc<Mutex<tokio::net::unix::OwnedWriteHalf>>,
     next_id: AtomicI64,
@@ -278,6 +314,52 @@ impl AgentClient {
         )
         .await
         .map(|_| ())
+    }
+
+    /// Behaviour 6: re-establish subscriptions and fetch what was missed.
+    ///
+    /// Order matters. Subscribing FIRST and then querying leaves a window in
+    /// which an event arrives live and is also returned by the backfill (a
+    /// duplicate, which the UI can de-duplicate by sequence); querying first
+    /// leaves a window in which an event is in neither (a loss, which nothing
+    /// can recover). Duplicates are the recoverable failure, so subscribe
+    /// first.
+    ///
+    /// Returns the new subscription ids and the backfilled events.
+    pub async fn resume(
+        &self,
+        state: &mut ResumeState,
+    ) -> Result<(Vec<String>, Vec<Value>), AgentError> {
+        let wanted: Vec<(String, Value)> = state.subscriptions.clone();
+        let mut new_ids = Vec::new();
+        state.subscriptions.clear();
+        for (_old_id, where_) in wanted {
+            // The Agent assigns a NEW id: the old one belonged to a
+            // connection that is gone, and reusing it would have the App
+            // cancel a subscription that is not its own.
+            let id = self.subscribe_events(where_.clone()).await?;
+            state.remember(&id, where_);
+            new_ids.push(id);
+        }
+
+        // `cursor`, which is `tool-api.md` §3's name. The
+        // `event-subscriptions` spec calls the same thing `after_sequence`,
+        // the mock-agent implements only `cursor` and the Agent originally
+        // implemented only `after_sequence` — so a client picking the wrong
+        // one is silently handed the whole history on every reconnect
+        // instead of the gap. (That is how this was found: the second resume
+        // re-delivered everything.) The Agent now accepts both; the contract
+        // name is the one to send.
+        let backfill = self
+            .query_events(json!({"cursor": state.last_sequence.to_string(), "limit": 1000}))
+            .await?;
+        let items = backfill["items"].as_array().cloned().unwrap_or_default();
+        for item in &items {
+            if let Some(seq) = item["event"]["sequence"].as_u64() {
+                state.last_sequence = state.last_sequence.max(seq);
+            }
+        }
+        Ok((new_ids, items))
     }
 
     /// `tools.call`, with the tool's own timeout honoured (behaviour 5).

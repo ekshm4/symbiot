@@ -603,7 +603,12 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
     assert_eq!(seqs, vec![3, 2, 1], "newest first: {first}");
     let cursor: u64 = first["result"]["cursor"].as_str().expect("a cursor")
         .parse().expect("the cursor is a sequence");
-    assert_eq!(cursor, 1, "the cursor is the OLDEST returned, so it can be resumed from");
+    // The NEWEST returned. The filter is `seq > cursor` and the order is
+    // newest-first, so a client sending back the oldest would be re-delivered
+    // the whole page. This assertion previously said 1 — the oldest — with a
+    // comment that sounded right, and the round-trip test below is what
+    // caught it.
+    assert_eq!(cursor, 3, "the cursor is the newest returned, so resuming from it is empty");
 
     // The client goes away and misses three.
     drop(c);
@@ -627,6 +632,47 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
     let empty = read_line(&c).expect("a reply");
     assert_eq!(empty["result"]["items"].as_array().expect("items").len(), 0, "{empty}");
     assert!(empty["result"]["cursor"].is_null(), "no cursor when nothing came back");
+
+    // Both parameter names work. `tool-api.md` §3 calls it `cursor` and
+    // `event-subscriptions` behaviour 5 calls it `after_sequence`; the
+    // mock-agent implements the first and this Agent implemented the second,
+    // so the App worked against one and not the other. Accepting both is what
+    // makes a client correct against either, and the cursor this Agent
+    // returns is a sequence number so they mean the same thing.
+    let mut c = connect(&r);
+    hello(&mut c);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":5,"method":"events.query",
+                              "params":{"cursor":"3","limit":100}}));
+    let by_cursor = read_line(&c).expect("a reply");
+    let seqs: Vec<u64> = by_cursor["result"]["items"].as_array().expect("items")
+        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
+    assert_eq!(seqs, vec![6, 5, 4], "`cursor` must mean what `after_sequence` means: {by_cursor}");
+
+    // And the cursor the Agent HANDED BACK works when sent straight back,
+    // which is the whole point of an opaque cursor.
+    let mut c = connect(&r);
+    hello(&mut c);
+    let cursor = missed["result"]["cursor"].as_str().expect("a cursor");
+    assert_eq!(cursor, "6", "the newest of [6,5,4]");
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":6,"method":"events.query",
+                              "params":{"cursor":cursor,"limit":100}}));
+    let round = read_line(&c).expect("a reply");
+    assert_eq!(round["result"]["items"].as_array().expect("items").len(), 0,
+               "sending the cursor straight back returns nothing new: {round}");
+    assert!(round["result"]["cursor"].is_null());
+
+    // Which is the property that makes a tail loop correct: query, remember
+    // the cursor, query again, and never see the same event twice.
+    seed(7, 8);
+    let mut c = connect(&r);
+    hello(&mut c);
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":7,"method":"events.query",
+                              "params":{"cursor":cursor,"limit":100}}));
+    let next = read_line(&c).expect("a reply");
+    let seqs: Vec<u64> = next["result"]["items"].as_array().expect("items")
+        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
+    assert_eq!(seqs, vec![8, 7], "only what arrived since: {next}");
+    assert_eq!(next["result"]["cursor"].as_str(), Some("8"));
 
     // A limit outside tool-api.md §3's 1..1000 is refused rather than clamped
     // silently, so a client cannot believe it asked for more than it got.

@@ -629,6 +629,12 @@ fn dispatch(
                 err(id, -32602, "no such subscription", "NOT_FOUND")
             }
         }
+        // Reads /proc directly rather than through `Services`: there is no
+        // per-call state to hold, and threading a proc root through every
+        // construction site would be a field that only a test ever sets.
+        "system_map.get_process_tree" => {
+            ok(id, crate::proctree::tree(std::path::Path::new("/proc")))
+        }
         other => err(id, -32601,
                      &format!("{other} is not implemented in increment 0"), "NOT_FOUND"),
     }
@@ -702,6 +708,12 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                 .rollup
                 .destinations(pid.as_ref(), args["exe_hash"].as_str(), &p.destinations);
             ok(id, json!({"items": items}))
+        }
+        // Reads /proc directly rather than through `Services`: there is no
+        // per-call state to hold, and threading a proc root through every
+        // construction site would be a field that only a test ever sets.
+        "system_map.get_process_tree" => {
+            ok(id, crate::proctree::tree(std::path::Path::new("/proc")))
         }
         other => err(id, -32601,
                      &format!("{other} is not implemented in increment 0"), "NOT_FOUND"),

@@ -131,6 +131,24 @@ pub fn shipped() -> Vec<Value> {
             ),
             obj(json!({"items": {"type": "array"}}), json!(["items"])),
         ),
+        read_tool(
+            "system_map.get_process_tree",
+            "Running programs",
+            "Shows every program running on this machine, as a tree.",
+            "services-tree's source. CPU is the LIFETIME AVERAGE (ps's \
+             %CPU), which `cpu_basis` states, because one read of \
+             /proc cannot produce an instantaneous sample. No alerts: \
+             there is no detector in v1.",
+            obj(json!({}), json!([])),
+            obj(
+                json!({
+                    "items": {"type": "array"},
+                    "process_count": {"type": "integer"},
+                    "cpu_basis": {"type": "string"},
+                }),
+                json!(["items"]),
+            ),
+        ),
     ]
 }
 

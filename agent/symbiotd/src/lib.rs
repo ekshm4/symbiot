@@ -27,6 +27,7 @@ pub mod toolapi;
 pub mod tools;
 pub mod pairing;
 pub mod pipeline;
+pub mod proctree;
 pub mod plan;
 pub mod plancli;
 pub mod response;

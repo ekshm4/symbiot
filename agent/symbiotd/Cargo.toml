@@ -30,6 +30,10 @@ toml = "0.8"
 # this crate has no backtracking, so a hostile pattern cannot blow up the hot
 # path. Built-in patterns stay hand-scanned for behaviour 7's budget.
 regex = "1"
+# behaviour 6 hashes executables. A hand-rolled SHA-256 would be ~60 lines
+# that silently produce the WRONG hash if one constant is mistyped, and the
+# hash is what a user compares against a vendor's published digest.
+sha2 = "0.10"
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
 serde_yaml = "0.9.34"
 serde = { version = "1.0.229", features = ["derive"] }

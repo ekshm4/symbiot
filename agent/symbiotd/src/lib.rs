@@ -2,6 +2,7 @@
 pub mod compat;
 pub mod redact;
 pub mod queue;
+pub mod alertcmd;
 pub mod cliout;
 pub mod config;
 pub mod dnsevent;
@@ -12,6 +13,7 @@ pub mod registry;
 pub mod subs;
 pub mod destinations;
 pub mod enrich;
+pub mod exehash;
 pub mod health;
 pub mod budget;
 pub mod capture;

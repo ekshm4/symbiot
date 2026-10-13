@@ -24,6 +24,7 @@ pub mod capture;
 pub mod ebpf_capture;
 pub mod toolapi;
 pub mod tools;
+pub mod pairing;
 pub mod pipeline;
 pub mod plan;
 pub mod plancli;

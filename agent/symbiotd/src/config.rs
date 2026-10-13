@@ -27,6 +27,10 @@ pub struct CaptureConfig {
     /// than ignored, so a config of 10 becomes the 100 minimum instead of
     /// silently leaving 5000 in place.
     pub limits: Vec<(String, u64)>,
+    /// `ebpf-network` behaviour 5: loopback is captured only when asked for.
+    /// Default false, because on a developer machine loopback is most of the
+    /// traffic and it would bury everything else.
+    pub include_loopback: bool,
     /// Patterns that did NOT compile, as `(name, why)`. Reported at startup
     /// rather than discarded: a redaction rule that failed to load is a
     /// privacy hole the operator believes is closed.
@@ -96,6 +100,7 @@ impl Default for Config {
                 burst: 50_000,
                             custom_redaction: Vec::new(),
                             limits: Vec::new(),
+                            include_loopback: false,
                 custom_redaction_errors: Vec::new(),
             },
             storage: StorageConfig {
@@ -187,6 +192,11 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                     }
                     if let Some(v) = t.get("burst").and_then(|v| v.as_integer()) {
                         cfg.capture.burst = v.max(1) as u64;
+                    }
+                    if let Some(n) = t.get("network").and_then(|n| n.as_table()) {
+                        if let Some(v) = n.get("include_loopback").and_then(|v| v.as_bool()) {
+                            cfg.capture.include_loopback = v;
+                        }
                     }
                     // performance-budget behaviour 2.
                     if let Some(l) = t.get("limits").and_then(|l| l.as_table()) {

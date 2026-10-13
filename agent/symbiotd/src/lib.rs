@@ -9,6 +9,7 @@ pub mod config;
 pub mod dnsevent;
 pub mod modules;
 pub mod netevent;
+pub mod netsource;
 pub mod normalize;
 pub mod store;
 pub mod registry;

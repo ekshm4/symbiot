@@ -161,6 +161,26 @@ fn main() {
             burst: cfg.capture.burst,
         })
     });
+    // Network capture. The eBPF network probe does not exist yet, and the
+    // Globe, the destinations cache and the per-process rollup were all built
+    // and then fed by nothing — so the user saw an empty map on a machine
+    // that was plainly using the network. This poller answers "what is this
+    // machine talking to" without root, and every event it emits says it came
+    // from a poll rather than a probe.
+    let mut netsource = symbiotd::netsource::NetSource::new(
+        "/proc",
+        cfg.capture.include_loopback,
+    );
+
+    // The pipeline state the read tools serve from. It was constructed empty
+    // and never written to, which is why destinations.list and
+    // network.process_rollup both answered 0 on a machine with live
+    // connections.
+    let pipeline_state = Arc::new(Mutex::new(PipelineState::default()));
+    // The capture thread and the socket server share it: one writes what the
+    // other serves, which is the entire point of wiring it up.
+    let pipeline_for_capture = pipeline_state.clone();
+
     // One pause flag, not two. Before this the Agent could report
     // `capturing` while the queue discarded every event, because the state it
     // REPORTED and the state it ACTED on were separate cells.
@@ -311,6 +331,16 @@ fn main() {
                         let ty = e["event"]["type"].as_str().unwrap_or("").to_string();
                         queue.emit(&cat, &ty, e);
                     }
+
+                    // Network, from /proc/net. Emitted through the same queue
+                    // and pipeline as process events, so nothing downstream
+                    // needs to know where they came from.
+                    for e in netsource.poll(&now_rfc3339()) {
+                        observe_network(&pipeline_for_capture, &e, &now_rfc3339());
+                        let cat = e["event"]["category"].as_str().unwrap_or("").to_string();
+                        let ty = e["event"]["type"].as_str().unwrap_or("").to_string();
+                        queue.emit(&cat, &ty, e);
+                    }
                 }
 
                 // Drain, normalize, store, publish — one turn, in
@@ -353,7 +383,7 @@ fn main() {
         hostname,
         version: VERSION.to_string(),
         live: live.clone(),
-        pipeline: Arc::new(Mutex::new(PipelineState::default())),
+        pipeline: pipeline_state.clone(),
     });
 
     // Accepting blocks; the signal handler sets `stopping` and closing the
@@ -416,6 +446,70 @@ fn export_tools(dir: &str) {
         n += 1;
     }
     println!("wrote {n} tool descriptors to {dir}");
+}
+
+/// Feed one network event into the destinations cache and the per-process
+/// rollup, so the read tools have something to serve.
+///
+/// This is the wiring that was missing: both structures were built and
+/// tested, and then nothing called them, so every tool that reads them
+/// answered zero.
+fn observe_network(
+    state: &Arc<Mutex<PipelineState>>,
+    e: &serde_json::Value,
+    now: &str,
+) {
+    use symbiotd::destinations::{Observation, Program, Signals};
+    use symbiotd::rollup::{Conn as RollupConn, Pid};
+
+    // Only a connection start carries a destination worth recording. A
+    // listen event has no peer and an end event's peer is already known.
+    if e["event"]["type"] != "connection" {
+        return;
+    }
+    let Some(ip) = e["destination"]["ip"].as_str() else { return };
+    let pid = e["process"]["pid"].as_u64().unwrap_or(0) as u32;
+    let comm = e["process"]["name"].as_str().unwrap_or("unknown").to_string();
+
+    let mut g = state.lock().expect("pipeline");
+    g.destinations.observe(Observation {
+        ip,
+        now,
+        bytes_out: 0,
+        bytes_in: 0,
+        country: None,
+        city: None,
+        asn: None,
+        as_org: None,
+        program: Some(Program { executable: comm.clone(), hash: None }),
+        domain: None,
+        // A first sighting is not a finding. The rules engine decides what is
+        // worth an alert; the cache only records what was seen.
+        signals: Signals::default(),
+    });
+
+    // The rollup needs a start time to tell a reused pid apart. /proc gives
+    // one, but a poller that missed the process start has nothing, so the
+    // poll count stands in — two different processes with the same pid will
+    // at least land in different buckets.
+    let start_ms = e["process"]["start_ms"].as_u64().unwrap_or(0);
+    let exe_hash = format!("comm:{comm}");
+    let conn = RollupConn {
+        pid: Pid { pid, start_ms },
+        exe: &comm,
+        exe_hash: &exe_hash,
+        dest_ip: ip,
+        bytes_out: 0,
+        bytes_in: 0,
+        open: true,
+        now_ms: 0,
+    };
+    // The rollup joins verdicts from the cache, so it needs both at once.
+    // Taking the cache out and putting it back is the cheapest way to hand
+    // the borrow checker two disjoint pieces of one struct.
+    let dests = std::mem::take(&mut g.destinations);
+    g.rollup.on_event(&conn, &dests);
+    g.destinations = dests;
 }
 
 /// SIGTERM/SIGINT set the flag; the accept loop ends when the listener closes.

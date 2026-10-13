@@ -302,6 +302,9 @@ pub struct Plan {
     pub dry_run: bool,
     /// destructive-actions behaviour 4: the step this plan undoes.
     pub undoes_step: Option<String>,
+    /// headless-confirmations behaviour 1: the model, for an AI plan. "The
+    /// operator proposed this" is not enough to judge a plan by.
+    pub model: Option<String>,
 }
 
 impl Plan {
@@ -392,6 +395,7 @@ impl Plan {
             steps,
             dry_run,
             undoes_step: None,
+            model: None,
         })
     }
 
@@ -427,6 +431,7 @@ impl Plan {
             "state": self.state.as_str(),
             "dry_run": self.dry_run,
             "undoes_step": self.undoes_step,
+            "model": self.model,
             "steps": self.steps.iter().map(Step::to_json).collect::<Vec<_>>(),
         })
     }

@@ -138,6 +138,13 @@ pub fn alert_show(alert: &Value, style: Style) -> Vec<String> {
     out
 }
 
+/// The same cell renderer the tables use, exposed so `plancli` does not grow
+/// a second one that formats a value differently in the confirm prompt than
+/// in the table above it.
+pub fn render_cell_pub(v: &Value) -> String {
+    render_cell(v)
+}
+
 fn render_cell(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),

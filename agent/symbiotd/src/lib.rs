@@ -11,6 +11,7 @@ pub mod subs;
 pub mod destinations;
 pub mod enrich;
 pub mod health;
+pub mod budget;
 pub mod capture;
 #[cfg(feature = "ebpf")]
 pub mod ebpf_capture;

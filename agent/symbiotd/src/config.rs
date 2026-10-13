@@ -21,6 +21,12 @@ pub struct CaptureConfig {
     /// dropping those names here would leave a user staring at a pattern that
     /// silently never fires.
     pub custom_redaction: Vec<crate::redact::CustomRule>,
+    /// performance-budget behaviour 2: `capture.limits.<source>_eps`, as
+    /// `(source, eps)` in the spec's source order. Absent sources keep their
+    /// default; an out-of-range value is CLAMPED by `Budgets::set_eps` rather
+    /// than ignored, so a config of 10 becomes the 100 minimum instead of
+    /// silently leaving 5000 in place.
+    pub limits: Vec<(String, u64)>,
     /// Patterns that did NOT compile, as `(name, why)`. Reported at startup
     /// rather than discarded: a redaction rule that failed to load is a
     /// privacy hole the operator believes is closed.
@@ -89,6 +95,7 @@ impl Default for Config {
                 rate_limit_eps: 20_000,
                 burst: 50_000,
                             custom_redaction: Vec::new(),
+                            limits: Vec::new(),
                 custom_redaction_errors: Vec::new(),
             },
             storage: StorageConfig {
@@ -180,6 +187,16 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                     }
                     if let Some(v) = t.get("burst").and_then(|v| v.as_integer()) {
                         cfg.capture.burst = v.max(1) as u64;
+                    }
+                    // performance-budget behaviour 2.
+                    if let Some(l) = t.get("limits").and_then(|l| l.as_table()) {
+                        for src in crate::budget::ALL_SOURCES {
+                            if let Some(v) =
+                                l.get(&src.config_key()).and_then(|v| v.as_integer())
+                            {
+                                cfg.capture.limits.push((src.as_str().to_string(), v.max(0) as u64));
+                            }
+                        }
                     }
                     // redaction behaviour 5. Nothing parsed this before, so
                     // `Rules::compile` was a validator nobody called and a

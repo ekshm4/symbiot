@@ -86,6 +86,8 @@ struct Inner {
     last_sample: Option<(Instant, f64)>,
     over_budget_since: Option<Instant>,
     modules: Vec<Value>,
+    /// performance-budget behaviour 6.
+    source_metrics: Value,
 }
 
 pub struct Health {
@@ -123,6 +125,7 @@ impl Health {
                 last_sample: None,
                 over_budget_since: None,
                 modules: Vec::new(),
+                source_metrics: crate::budget::Budgets::new(Instant::now()).metrics(),
             }),
         }
     }
@@ -162,6 +165,13 @@ impl Health {
 
     pub fn set_kill_switch(&self, engaged: bool) {
         self.kill_switch.store(engaged, Ordering::Relaxed);
+    }
+
+    /// performance-budget behaviour 6: `Budgets::metrics()` goes here so
+    /// `system.status` reports drops PER SOURCE, not just a total. A total
+    /// cannot tell a flood of file events from losing process execs.
+    pub fn set_source_metrics(&self, m: Value) {
+        self.inner.lock().expect("health").source_metrics = m;
     }
 
     pub fn set_queue_depth(&self, depth: u64) {
@@ -293,6 +303,8 @@ impl Health {
             },
             "events_per_sec": eps,
             "dropped": drops_5m,
+            // performance-budget behaviour 6: per-source drop counts.
+            "capture_sources": g.source_metrics,
             "drops_last_5m": drops_5m,
             "queue_depth": self.queue_depth.load(Ordering::Relaxed),
             "cpu_pct": g.cpu_pct,

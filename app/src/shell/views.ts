@@ -63,6 +63,20 @@ export interface ViewRegistry {
    */
   available(capabilities: ReadonlySet<string>): ViewDef[];
   registerSection(def: SectionDef): void;
+  /**
+   * Mount one feature section, isolating its failure.
+   *
+   * `registerAll` throws, which is right for a programming mistake found in
+   * a test — but at startup it means one bad section stops every later one
+   * from mounting, and the user is left with a window missing views nobody
+   * told them about. `mount` catches, records, and carries on
+   * (`99-integration/agent-app-wiring` behaviour 6).
+   *
+   * Returns true when the section mounted.
+   */
+  mount(featureId: string, register: (r: ViewRegistry) => void): boolean;
+  /** Features that failed to mount, with the reason, for the modules view. */
+  failures(): ReadonlyArray<{ feature: string; reason: string }>;
   /** Sections whose owning view is registered and whose requirements are met. */
   sections(capabilities: ReadonlySet<string>): SectionDef[];
   get(id: string): ViewDef | undefined;
@@ -72,6 +86,7 @@ export interface ViewRegistry {
 export function createViewRegistry(): ViewRegistry {
   const views = new Map<string, ViewDef>();
   const sections = new Map<string, SectionDef>();
+  const failed: { feature: string; reason: string }[] = [];
 
   const met = (v: ViewDef, capabilities: ReadonlySet<string>) =>
     (v.requires ?? []).every((r) => capabilities.has(r));
@@ -101,6 +116,36 @@ export function createViewRegistry(): ViewRegistry {
       return [...views.values()]
         .filter((v) => met(v, capabilities))
         .sort((a, b) => a.area.localeCompare(b.area) || byOrder(a, b));
+    },
+
+    mount(featureId, register) {
+      // What a half-mounted section leaves behind matters: a feature that
+      // registered two views and then threw would otherwise leave those two
+      // in place, so the shell shows part of a feature that did not start.
+      // The ids it added are rolled back.
+      const before = new Set(views.keys());
+      const beforeSections = new Set(sections.keys());
+      try {
+        register(registry);
+        return true;
+      } catch (e) {
+        for (const id of [...views.keys()]) {
+          if (!before.has(id)) views.delete(id);
+        }
+        for (const id of [...sections.keys()]) {
+          if (!beforeSections.has(id)) sections.delete(id);
+        }
+        const reason = e instanceof Error ? e.message : String(e);
+        failed.push({ feature: featureId, reason });
+        // The CI log, as behaviour 6 requires. `console.error` rather than a
+        // thrown error, because the point is that startup continues.
+        console.error(`[shell] feature "${featureId}" failed to mount: ${reason}`);
+        return false;
+      }
+    },
+
+    failures() {
+      return failed;
     },
 
     registerSection(def) {

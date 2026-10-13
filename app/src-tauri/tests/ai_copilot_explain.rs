@@ -292,3 +292,93 @@ fn session_cache() {
     assert!(c.is_empty());
     assert!(c.get("a-1", &d).is_none());
 }
+
+/// 5. `draft('plan', …)` returns a Copilot plan draft that appears in Plan
+///    View as a draft needing Adopt.
+#[test]
+fn plan_drafts() {
+    use symbiot_app_lib::ai::guard::Locality;
+    use symbiot_app_lib::ai::injection;
+    use symbiot_app_lib::ai::runtime::intercept_call;
+
+    struct NoValidator;
+    impl Validator for NoValidator {
+        fn validate(&mut self, _t: &str, _b: &Value) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    // A plan draft is a Draft like any other Copilot output, so nothing about
+    // it can take effect by existing.
+    let d = draft(
+        DraftKind::Plan,
+        |_| (
+            json!({"steps": [{"tool": "response.block_ip", "args": {"ip": "203.0.113.9"}}]}),
+            "this address is new for update-helper".into(),
+        ),
+        &mut NoValidator,
+    );
+    assert_eq!(d.kind, DraftKind::Plan);
+    assert_eq!(d.state, "draft");
+    assert!(!d.reason.is_empty(), "the card needs a reason the user can judge");
+    assert_eq!(d.body["steps"][0]["tool"], "response.block_ip");
+
+    // There is no validator for a plan, because no tool can say whether a
+    // plan is the one the user wanted — that is what Plan View is for.
+    assert_eq!(DraftKind::Plan.validator(), None);
+    assert!(d.validated_by.is_none());
+    assert_eq!(d.attempts, 1, "no validator means no retry loop");
+
+    // The runtime's side agrees: a write Copilot asks for becomes a DRAFT,
+    // not a proposal, so Plan View shows Adopt rather than Confirm. The two
+    // halves have to agree or the card would offer the wrong button.
+    let allowed = intercept_call(
+        Role::Copilot,
+        "llama3",
+        Locality::Local,
+        &json!({"name": "ml.suggest_labels", "effect": "write"}),
+        &json!({}),
+        &[] as &[injection::DataBlock],
+        "suggest labels for these events",
+    )
+    .expect("a suggestion tool is allowed");
+    assert_eq!(allowed.state, "draft");
+    assert_eq!(allowed.actor, "copilot");
+    // And it still needs a human on every step.
+    assert_eq!(allowed.steps[0]["confirm"], true);
+
+    // An Operator's plan is "proposed" instead, which is the distinction
+    // Plan View renders differently — asserted here so the two states cannot
+    // drift into meaning the same thing.
+    let proposed = intercept_call(
+        Role::Operator,
+        "llama3",
+        Locality::Local,
+        &json!({"name": "response.block_ip", "effect": "write"}),
+        &json!({"ip": "203.0.113.9"}),
+        &[] as &[injection::DataBlock],
+        "block 203.0.113.9",
+    )
+    .expect("operator may propose");
+    assert_eq!(proposed.state, "proposed");
+    assert_ne!(proposed.state, allowed.state);
+
+    // Copilot asking for a real write is refused outright rather than
+    // becoming a draft, so "draft" never means "it nearly happened".
+    assert!(intercept_call(
+        Role::Copilot,
+        "llama3",
+        Locality::Local,
+        &json!({"name": "response.block_ip", "effect": "write"}),
+        &json!({"ip": "203.0.113.9"}),
+        &[] as &[injection::DataBlock],
+        "block it",
+    )
+    .is_err());
+
+    // The model is recorded on the draft, because Plan View shows which
+    // model proposed it and "Copilot suggested this" is not enough to judge
+    // it by.
+    assert_eq!(allowed.model, "llama3");
+    assert_eq!(allowed.locality, Locality::Local);
+}

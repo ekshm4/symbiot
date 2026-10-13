@@ -190,3 +190,76 @@ fn no_report_before_the_interval_elapses() {
     assert!(q.shedding_report(Duration::from_secs(10)).is_none(),
             "10 s has not elapsed");
 }
+
+
+// -------------------- health-and-metrics 2: pause_resume, as ONE flag
+
+/// `capture.pause` stops emission AND sets the reported state, because they
+/// are the same flag.
+///
+/// They used to be two: one in `Health` for `system.status` and one in
+/// `EventQueue` for discarding, with nothing linking them. Two flags that
+/// must agree will eventually disagree, and the two ways of disagreeing are
+/// both bad — reporting `capturing` while dropping everything, or reporting
+/// `paused` while still emitting.
+#[test]
+fn pause_resume() {
+    use symbiotd::health::{CaptureState, Health};
+    use symbiotd::queue::{EventQueue, QueueConfig};
+
+    let health = std::sync::Arc::new(Health::new("0.1.0"));
+    let queue = EventQueue::new(QueueConfig {
+        capacity: 100,
+        rate_limit_eps: 10_000,
+        burst: 10_000,
+    });
+    queue.share_paused_flag(health.share_paused_flag());
+
+    // Both start capturing.
+    assert_eq!(health.state(), CaptureState::Capturing);
+    assert!(!queue.is_paused());
+    assert!(queue.emit("process", "start", ev("process", "start")));
+    assert_eq!(queue.len(), 1);
+
+    // Pausing through HEALTH stops the queue too.
+    health.set_paused(true);
+    assert_eq!(health.state(), CaptureState::Paused);
+    assert_eq!(health.status()["capture"], "paused");
+    assert!(queue.is_paused(), "the queue must see the pause");
+    assert!(!queue.emit("process", "start", ev("process", "start")));
+    assert_eq!(queue.len(), 1, "nothing was admitted while paused");
+    // Behaviour 6: not counted as a drop. A paused Agent is not dropping
+    // events, it is not recording them.
+    assert_eq!(queue.drops().total, 0);
+
+    // Resuming through HEALTH restores the queue.
+    health.set_paused(false);
+    assert_eq!(health.state(), CaptureState::Capturing);
+    assert!(!queue.is_paused());
+    assert!(queue.emit("process", "start", ev("process", "start")));
+    assert_eq!(queue.len(), 2);
+
+    // And the other direction: pausing through the QUEUE is reported by
+    // health. Whichever side a future `capture.pause` calls, both move.
+    queue.set_paused(true);
+    assert_eq!(health.state(), CaptureState::Paused,
+               "status must report a pause set on the queue");
+    assert_eq!(health.status()["capture"], "paused");
+    queue.set_paused(false);
+    assert_eq!(health.state(), CaptureState::Capturing);
+
+    // The probes stay attached — this is a flag, not a teardown, which is why
+    // the queue still holds what it had.
+    assert_eq!(queue.len(), 2, "pausing discarded nothing already queued");
+
+    // A queue with no shared flag still works on its own, so the sharing is
+    // an addition rather than a requirement.
+    let lone = EventQueue::new(QueueConfig {
+        capacity: 10, rate_limit_eps: 100, burst: 100,
+    });
+    assert!(!lone.is_paused());
+    lone.set_paused(true);
+    assert!(lone.is_paused());
+    assert_eq!(health.state(), CaptureState::Capturing,
+               "an unshared queue must not move health");
+}

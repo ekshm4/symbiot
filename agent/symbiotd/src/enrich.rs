@@ -161,15 +161,22 @@ impl LookupService {
 
 /// Behaviour 5's first-seen sets, with the decay the spec asks for.
 ///
-/// ponytail: a `HashSet` per kind, not a bloom filter. The spec names bloom
+/// ponytail: a `HashMap` per kind, not a bloom filter. The spec names bloom
 /// filters for size, but the real bound is the number of distinct processes,
 /// destinations, domains and countries on one machine — tens of thousands,
 /// which fits. A bloom filter would also make `first_seen` occasionally LIE
 /// in the false-positive direction, which is the wrong way round: tagging a
-/// genuinely new thing as already-seen hides it.
+/// genuinely new thing as already-seen hides it, and hiding the new thing is
+/// the one job this has.
+///
+/// It IS persistent, through `ModuleStore` — which matters more than the
+/// representation. An in-memory set makes every process on the machine
+/// "first seen" again after a restart, so the tag that is supposed to mean
+/// "this is new" would instead mean "symbiotd restarted".
 #[derive(Default)]
 pub struct FirstSeen {
     seen: HashMap<String, String>,
+    dirty: bool,
 }
 
 impl FirstSeen {
@@ -177,8 +184,15 @@ impl FirstSeen {
     pub fn note(&mut self, kind: &str, key: &str, day: &str) -> bool {
         let k = format!("{kind}\u{1}{key}");
         match self.seen.insert(k, day.to_string()) {
-            None => true,
-            Some(_) => false,
+            None => {
+                self.dirty = true;
+                true
+            }
+            Some(prev) => {
+                // The day moved, so the decay window moved with it.
+                self.dirty |= prev != day;
+                false
+            }
         }
     }
 
@@ -196,7 +210,57 @@ impl FirstSeen {
     pub fn decay(&mut self, cutoff_day: &str) -> usize {
         let before = self.seen.len();
         self.seen.retain(|_, day| day.as_str() >= cutoff_day);
+        self.dirty = before != self.seen.len();
         before - self.seen.len()
+    }
+
+    /// Behaviour 5: persist, so a restart does not make every process on the
+    /// machine new again.
+    ///
+    /// One row per kind rather than one per key: a machine with 40k distinct
+    /// keys would otherwise do 40k upserts on every save, and the whole set
+    /// is read and written together anyway.
+    pub fn save(&mut self, store: &crate::store::ModuleStore<'_>) -> Result<(), crate::store::StoreError> {
+        let mut by_kind: std::collections::BTreeMap<&str, Vec<Value>> =
+            std::collections::BTreeMap::new();
+        for (k, day) in &self.seen {
+            let Some((kind, key)) = k.split_once('\u{1}') else { continue };
+            by_kind.entry(kind).or_default().push(json!([key, day]));
+        }
+        // Every kind is written, including the ones that are now EMPTY: a
+        // kind left behind on disk would come back on the next load and
+        // resurrect keys the decay just dropped.
+        for kind in ["process", "dest_for_process", "domain", "country"] {
+            let rows = by_kind.remove(kind).unwrap_or_default();
+            store.put(&format!("first_seen.{kind}"), &Value::Array(rows))?;
+        }
+        for (kind, rows) in by_kind {
+            store.put(&format!("first_seen.{kind}"), &Value::Array(rows))?;
+        }
+        self.dirty = false;
+        Ok(())
+    }
+
+    pub fn load(store: &crate::store::ModuleStore<'_>) -> Result<Self, crate::store::StoreError> {
+        let mut me = Self::default();
+        for key in store.keys()? {
+            let Some(kind) = key.strip_prefix("first_seen.") else { continue };
+            let Some(v) = store.get(&key)? else { continue };
+            for row in v.as_array().into_iter().flatten() {
+                let (Some(k), Some(day)) = (row[0].as_str(), row[1].as_str()) else {
+                    continue;
+                };
+                me.seen.insert(format!("{kind}\u{1}{k}"), day.to_string());
+            }
+        }
+        me.dirty = false;
+        Ok(me)
+    }
+
+    /// Whether anything has changed since the last save, so a timer can skip
+    /// the write on a quiet machine.
+    pub fn dirty(&self) -> bool {
+        self.dirty
     }
 }
 

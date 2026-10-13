@@ -177,6 +177,62 @@ fn first_seen_tags() {
     let t2: Vec<&str> = pair["symbiot"]["tags"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
     assert_eq!(t2, vec!["first_seen:destination_for_process"]);
 
+    // Behaviour 5's persistence. An in-memory set makes every process on the
+    // machine "first seen" again after a restart, so the tag that is
+    // supposed to mean "this is new" would instead mean "symbiotd restarted".
+    {
+        use symbiotd::store::{self, EventStore};
+        let dir = std::env::temp_dir()
+            .join(format!("symbiotd-fs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let key = store::load_or_create_key(&dir.join("key")).expect("key");
+        let st = EventStore::open(&dir.join("events.db"), &key).expect("store");
+        let ms = st.module("pipeline.enrich");
+
+        let mut a = FirstSeen::default();
+        assert!(a.note("process", "/usr/bin/curl", "2026-10-13"));
+        assert!(a.note("domain", "example.com", "2026-10-13"));
+        assert!(a.note("country", "DE", "2026-10-13"));
+        assert!(a.note("dest_for_process", "/usr/bin/curl\u{2}9.9.9.9", "2026-10-13"));
+        assert!(a.dirty(), "something changed, so a save is due");
+        a.save(&ms).expect("save");
+        assert!(!a.dirty(), "and not due again until something changes");
+
+        // A fresh instance — a restart — must NOT call these new again.
+        let mut b = FirstSeen::load(&ms).expect("load");
+        assert_eq!(b.len(), 4, "everything survived the restart");
+        assert!(!b.note("process", "/usr/bin/curl", "2026-10-13"),
+                "a process seen before the restart is not new after it");
+        assert!(!b.note("domain", "example.com", "2026-10-13"));
+        assert!(!b.note("country", "DE", "2026-10-13"));
+        assert!(!b.note("dest_for_process", "/usr/bin/curl\u{2}9.9.9.9", "2026-10-13"));
+        // And something genuinely new still IS new.
+        assert!(b.note("process", "/usr/bin/wget", "2026-10-13"));
+
+        // The KINDS stay apart across a save: a key under one kind must not
+        // satisfy another, or a first-seen domain would silence a
+        // first-seen process of the same name.
+        let mut c = FirstSeen::default();
+        assert!(c.note("process", "same-name", "2026-10-13"));
+        c.save(&ms).expect("save");
+        let mut d = FirstSeen::load(&ms).expect("load");
+        assert!(!d.note("process", "same-name", "2026-10-13"));
+        assert!(d.note("domain", "same-name", "2026-10-13"),
+                "the same key under a different kind is still new");
+
+        // A decay that emptied a kind must not resurrect it from disk.
+        let mut e = FirstSeen::default();
+        e.note("process", "/old", "2026-01-01");
+        e.save(&ms).expect("save");
+        assert_eq!(e.decay("2026-07-10"), 1);
+        e.save(&ms).expect("save after decay");
+        let f = FirstSeen::load(&ms).expect("load");
+        assert_eq!(f.len(), 0, "the decayed key stayed gone");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // Decay: entries older than the 90-day cutoff are forgotten, newer ones
     // kept, so a thing that returns after three months is new again.
     let mut d = FirstSeen::default();

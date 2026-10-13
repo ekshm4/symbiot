@@ -72,8 +72,10 @@ struct Inner {
 pub struct EventQueue {
     cfg: QueueConfig,
     inner: Mutex<Inner>,
-    /// Behaviour 6: while paused, emits are discarded and NOT counted as drops.
-    paused: AtomicBool,
+    /// Behaviour 6: while paused, emits are discarded and NOT counted as
+    /// drops. Shared with `Health` so the state the Agent REPORTS and the
+    /// state it ACTS on cannot disagree.
+    paused: Mutex<Arc<AtomicBool>>,
     emitted: AtomicU64,
     /// Live-settable, so SIGHUP can apply `capture.rate_limit_eps` without a
     /// restart. Capacity and burst stay in `cfg`: changing capacity means
@@ -95,7 +97,7 @@ impl EventQueue {
                 last_report: now,
             }),
             cfg,
-            paused: AtomicBool::new(false),
+            paused: Mutex::new(Arc::new(AtomicBool::new(false))),
             emitted: AtomicU64::new(0),
             rate_limit_eps: AtomicU64::new(rate),
         })
@@ -112,14 +114,19 @@ impl EventQueue {
         self.rate_limit_eps.load(Ordering::Relaxed)
     }
 
-    /// ponytail: see `Health::set_paused` — these two flags must be set
-    /// together, this one first.
+    /// Adopt `Health`'s flag, so there is one pause state rather than two.
+    /// Until this is called the queue has its own, which keeps the queue
+    /// usable on its own in a test.
+    pub fn share_paused_flag(&self, flag: Arc<AtomicBool>) {
+        *self.paused.lock().expect("paused flag") = flag;
+    }
+
     pub fn set_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
+        self.paused.lock().expect("paused flag").store(paused, Ordering::Relaxed);
     }
 
     pub fn is_paused(&self) -> bool {
-        self.paused.load(Ordering::Relaxed)
+        self.paused.lock().expect("paused flag").load(Ordering::Relaxed)
     }
 
     pub fn len(&self) -> usize {
@@ -145,7 +152,7 @@ impl EventQueue {
         // Behaviour 6 first, and deliberately before any counting: a paused
         // Agent is not dropping events, it is not recording them, and
         // conflating the two would make the pause look like a fault.
-        if self.paused.load(Ordering::Relaxed) {
+        if self.is_paused() {
             return false;
         }
         self.emitted.fetch_add(1, Ordering::Relaxed);

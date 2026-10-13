@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 use std::io::Read;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -91,7 +92,8 @@ struct Inner {
 }
 
 pub struct Health {
-    paused: AtomicBool,
+    /// Shared with `EventQueue`, so there is exactly ONE pause flag.
+    paused: Arc<AtomicBool>,
     /// Bumped on every capture-state change, so a connection can tell it has
     /// not yet told its client (health-and-metrics behaviour 3).
     ///
@@ -108,7 +110,7 @@ pub struct Health {
 impl Health {
     pub fn new(version: impl Into<String>) -> Self {
         Self {
-            paused: AtomicBool::new(false),
+            paused: Arc::new(AtomicBool::new(false)),
             state_epoch: AtomicU64::new(0),
             kill_switch: AtomicBool::new(false),
             version: version.into(),
@@ -133,11 +135,12 @@ impl Health {
     /// Behaviour 2: `capture.pause` / `capture.resume`. The probes stay
     /// attached; only emission stops — which is why this is a flag here and not
     /// a teardown anywhere.
-    /// ponytail: this flag and `EventQueue`'s are two separate flags that
-    /// nobody links. Whoever wires `capture.pause` (a write tool, so it waits
-    /// on the plan lifecycle in increment 2) must set BOTH, queue first, or
-    /// the Agent will either report `capturing` while discarding or report
-    /// `paused` while still emitting.
+    /// There is ONE flag, shared with `EventQueue` through
+    /// `share_paused_flag`. It used to be two — one here for reporting and
+    /// one in the queue for discarding — with nothing linking them, so the
+    /// Agent could report `capturing` while discarding every event, or
+    /// report `paused` while still emitting. Two flags that must agree will
+    /// eventually disagree; one flag cannot.
     pub fn set_paused(&self, paused: bool) {
         let was = self.paused.swap(paused, Ordering::Relaxed);
         // Only a real change bumps the epoch. Re-pausing an already-paused
@@ -151,6 +154,12 @@ impl Health {
 
     /// The current state epoch. A connection compares this with the one it
     /// last sent and pushes when they differ.
+    /// Hand the ONE pause flag to the queue. Called once at startup; after
+    /// that `set_paused` on either side moves the same cell.
+    pub fn share_paused_flag(&self) -> Arc<AtomicBool> {
+        self.paused.clone()
+    }
+
     pub fn state_epoch(&self) -> u64 {
         self.state_epoch.load(Ordering::Relaxed)
     }

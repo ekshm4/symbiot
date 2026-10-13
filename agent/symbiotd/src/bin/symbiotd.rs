@@ -161,6 +161,11 @@ fn main() {
             burst: cfg.capture.burst,
         })
     });
+    // One pause flag, not two. Before this the Agent could report
+    // `capturing` while the queue discarded every event, because the state it
+    // REPORTED and the state it ACTED on were separate cells.
+    queue.share_paused_flag(health.share_paused_flag());
+
     let start_seq = store.lock().expect("store").max_sequence().unwrap_or(0);
     let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|s| s.trim().to_string())

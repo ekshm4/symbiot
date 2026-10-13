@@ -10,7 +10,8 @@ import { TitleBar, ResizeBorders } from "./shell/TitleBar";
 import { createFakeWindowApi, type WindowApi } from "./shell/windowApi";
 import { createViewRegistry } from "./shell/views";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
-import { createVisualViews, EMPTY_VISUAL_DATA } from "./features/visual/views";
+import { createVisualViews } from "./features/visual/views";
+import { useVisualData } from "./features/visual/useVisualData";
 import type { AiChunk, AiExplainer } from "./features/user-layer/types";
 import { Tabs, ViewHost } from "./shell/Tabs";
 import { StatusBar } from "./features/status-bar/StatusBar";
@@ -70,6 +71,9 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
     [],
   );
 
+  // Live data for the Globe and the Services Tree.
+  const visual = useVisualData(agent);
+
   const registry = useMemo(() => {
     const r = createViewRegistry();
     r.register({
@@ -97,16 +101,19 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
       )),
     );
 
-    // 09-visual-views. EMPTY_VISUAL_DATA on purpose: the channels these read
-    // (`destinations.list`, `geo.status`, `network.process_rollup`,
-    // `system_map.get_process_tree`) do not exist in the Agent yet, so each
-    // view shows its own empty state. Feeding them a fake would teach the
-    // screens to depend on a shape nobody has agreed, and would show a user
-    // traffic that is not happening.
-    r.registerAll(createVisualViews(EMPTY_VISUAL_DATA));
+    // 09-visual-views, now reading the REAL Agent. `destinations.list` and
+    // `network.process_rollup` are served, so the Globe shows this machine's
+    // own traffic. It used to mount EMPTY_VISUAL_DATA with a comment saying
+    // those channels did not exist yet — they did by the time anyone looked,
+    // and the result was an empty map on a machine plainly using the network.
+    //
+    // `system_map.get_process_tree` and `geo.status` still do not exist, so
+    // the tree stays empty and the Globe keeps its honest "no GeoIP database"
+    // banner. A fake would teach the screens a shape nobody agreed.
+    r.registerAll(createVisualViews(visual.data));
 
     return r;
-  }, [agent, noModel]);
+  }, [agent, noModel, visual.data]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 

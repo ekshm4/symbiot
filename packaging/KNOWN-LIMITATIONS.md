@@ -74,3 +74,22 @@ non-empty; keeping it honest is a human job.
   flag that is false and has no implementation behind it yet.
 - **AI is optional and does nothing on its own.** It proposes; a human
   confirms. With no model configured every other feature works unchanged.
+
+## Blocked on this build machine specifically
+
+Not design limits — things this particular box cannot do, listed so they are
+not mistaken for missing work:
+
+- **No TLS crate offline.** No rustls, tokio-rustls, native-tls or rcgen is in
+  the cargo registry here, so the remote server (TLS 1.3, pinned client
+  certificates) is unbuilt and the Agent's own ECDSA P-256 certificate is not
+  generated. The pairing logic around it — codes, lockout, the stored
+  fingerprint, revocation — is built and tested.
+- **No MaxMind reader and no `.mmdb`.** `geoip_local`'s absent-database half is
+  tested for real; the parse half is not.
+- **No Playwright.** Its core is not in the npm cache and its browsers need
+  network, so every `e2e` and `visual` test is recorded as skipped with that
+  reason rather than quietly passing at a weaker level.
+- **No signing key, no flatpak-builder, no aarch64 toolchain.**
+- **No root and no VM**, so the packaging install/uninstall matrix, the flood
+  fixture and the capability-drop check cannot run here.

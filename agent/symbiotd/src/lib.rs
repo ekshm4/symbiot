@@ -1,6 +1,7 @@
 //! The Symbiot Agent (`symbiotd`) — increment 0 walking skeleton.
 pub mod compat;
 pub mod redact;
+pub mod profiles;
 pub mod queue;
 pub mod alertcmd;
 pub mod cliout;
@@ -15,6 +16,7 @@ pub mod destinations;
 pub mod enrich;
 pub mod exehash;
 pub mod health;
+pub mod audit;
 pub mod budget;
 pub mod capture;
 #[cfg(feature = "ebpf")]
@@ -22,6 +24,7 @@ pub mod ebpf_capture;
 pub mod toolapi;
 pub mod tools;
 pub mod pipeline;
+pub mod plan;
 pub mod rollup;
 pub mod rules;
 pub mod runtime;

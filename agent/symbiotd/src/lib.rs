@@ -4,6 +4,8 @@ pub mod redact;
 pub mod queue;
 pub mod cliout;
 pub mod config;
+pub mod dnsevent;
+pub mod netevent;
 pub mod normalize;
 pub mod store;
 pub mod registry;

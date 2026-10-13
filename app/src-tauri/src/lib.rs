@@ -14,6 +14,7 @@
 //! What IS here is the part Tauri cannot decide: closing means two different
 //! things (behaviour 5), and hiding needs somewhere to come back from.
 
+pub mod ai;
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem},

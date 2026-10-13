@@ -1,0 +1,57 @@
+# What Symbiot does
+
+Symbiot watches what the programs on your Linux machine actually do — what
+they run, what they connect to, what they read — and tells you when something
+looks wrong, in plain language.
+
+It runs entirely on your machine. Nothing is sent anywhere unless you turn on
+a cloud AI model, and the app says so in the corner of the window when you
+have.
+
+## The two parts
+
+**The Agent** (`symbiotd`) is a background service. It watches the kernel,
+decides what matters, and keeps the history in an encrypted database on your
+disk.
+
+**The App** is the window you look at. It shows you what the Agent found and
+is the only thing that can change anything.
+
+## What it watches
+
+- **Programs starting and stopping** — what ran, what started it, with what
+  arguments, and whether it crashed.
+- **Network connections** — which program talked to which address, in which
+  direction, how much data, and whether that destination is new for that
+  program.
+- **DNS lookups** — what names were looked up, by which program, and what they
+  resolved to.
+
+## What it tells you
+
+An alert says three things, in this order:
+
+1. **What happened** — "update-helper connected to a server in Moldova."
+2. **Why it matters** — "This program has never talked to that country
+   before."
+3. **What to do** — "Block it if you do not recognise it, or mark it
+   expected."
+
+The technical detail is underneath, not instead.
+
+## What it will not do
+
+- **It will not change anything without asking.** Every action that touches
+  your machine shows you exactly what it will do and waits for you to confirm.
+  This is not a setting you can turn off.
+- **It will not act on its own conclusions.** The AI suggests; you decide. If
+  you have no AI model configured, everything else works the same.
+- **It will not send your data anywhere by default.** Cloud AI is off for
+  every role until you turn it on, and when you do it tells you exactly what
+  would leave.
+
+## What it does not cover yet
+
+See `../packaging/KNOWN-LIMITATIONS.md`. The short version: encrypted QUIC
+traffic is seen but not inspected, no geographic database ships so the map has
+no country names, and the buttons that change things are not connected yet.

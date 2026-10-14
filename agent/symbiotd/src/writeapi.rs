@@ -219,15 +219,26 @@ impl WriteState {
 pub struct WriteError {
     pub message: String,
     pub code: &'static str,
+    /// The step the failure is about, when there is one.
+    ///
+    /// `action-schema.md` §6.1: a denied step rejects the plan "with the
+    /// denied step named", because the requester has to route around it. An
+    /// error that says only "denied" leaves them guessing which of twenty
+    /// steps to change, so the id travels in the error's `data`.
+    pub step: Option<String>,
 }
 
 fn invalid(message: impl Into<String>) -> WriteError {
-    WriteError { message: message.into(), code: "INVALID_ARGS" }
+    WriteError { message: message.into(), code: "INVALID_ARGS", step: None }
 }
 
 impl From<PlanError> for WriteError {
     fn from(e: PlanError) -> Self {
-        WriteError { message: e.to_string(), code: e.code() }
+        WriteError {
+            message: e.to_string(),
+            code: e.code(),
+            step: e.step().map(str::to_string),
+        }
     }
 }
 
@@ -318,7 +329,7 @@ fn held<'a>(st: &'a mut WriteState, params: &Value) -> Result<&'a mut Held, Writ
     let id = params["plan"].as_str().unwrap_or("");
     st.plans
         .get_mut(id)
-        .ok_or(WriteError { message: format!("no plan {id}"), code: "NOT_FOUND" })
+        .ok_or(WriteError { message: format!("no plan {id}"), code: "NOT_FOUND", step: None })
 }
 
 /// `actions.confirm`: a human agrees to a step, and the step then runs.
@@ -507,6 +518,12 @@ pub fn audit_query(st: &WriteState, params: &Value) -> Value {
         "chain": {
             "ok": matches!(v, crate::audit::VerifyResult::Ok),
             "broken_at": st.audit.broken_id(v),
+            // Which half failed: the record's content, or its back-link.
+            // Different incidents, different responses.
+            "reason": st.audit.break_kind(v),
+            // Records VERIFIED, which is not the same as records held: the
+            // App shows a tick only when something was actually checked.
+            "checked": st.audit.checked(v),
             "records": st.audit.len(),
         },
     })
@@ -558,6 +575,7 @@ fn perform(
             let rec = dests.set_verdict(&key, v, actor, now).ok_or(WriteError {
                 message: format!("no destination {ip}"),
                 code: "NOT_FOUND",
+                step: None,
             })?;
             Ok(json!({
                 "destination": rec,
@@ -575,7 +593,7 @@ fn perform(
             let direction = args["direction"].as_str().unwrap_or("both");
             let secs = args["duration_secs"].as_u64();
             let outcome = response::block_ip(ip, direction, secs, env, dry_run)
-                .map_err(|r| WriteError { message: r.to_string(), code: r.code() })?;
+                .map_err(|r| WriteError { message: r.to_string(), code: r.code(), step: None })?;
             let mut v = outcome.to_json();
             // The honest part. `block_ip` computes an `nft` change set; it
             // does not run it, and running it needs root. Reporting a block
@@ -597,7 +615,7 @@ fn perform(
             let ip = args["ip"].as_str().ok_or_else(|| invalid("ip is required"))?;
             let direction = args["direction"].as_str().unwrap_or("both");
             let outcome = response::unblock_ip(ip, direction, dry_run)
-                .map_err(|r| WriteError { message: r.to_string(), code: r.code() })?;
+                .map_err(|r| WriteError { message: r.to_string(), code: r.code(), step: None })?;
             let mut v = outcome.to_json();
             v["applied"] = json!(false);
             v["not_applied_because"] = json!("the firewall is changed by the \
@@ -612,10 +630,12 @@ fn perform(
                       machine itself with `symbiotd pair --revoke`"
                 .into(),
             code: "UNAVAILABLE",
+            step: None,
         }),
         other => Err(WriteError {
             message: format!("{other} is not a write tool this Agent performs"),
             code: "NOT_FOUND",
+            step: None,
         }),
     }
 }

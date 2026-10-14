@@ -75,6 +75,36 @@ export class BridgeAgentClient implements AgentClient {
     return this.current;
   }
 
+  /**
+   * One JSON-RPC method, through the bridge's `/rpc` route.
+   *
+   * Not part of `AgentClient`: that interface carries `tools.call` and the
+   * event query, and the `actions.*` / `audit.query` methods in
+   * `tool-api.md` §1 are not on it. This is the transport
+   * `createActionsAgent` needs, kept on the dev client because the shipped
+   * App reaches the same methods through Tauri.
+   *
+   * It rejects with the Agent's OWN error object (`{code, message, step?}`),
+   * not an `Error`: the difference between DENIED_BY_ACTOR and NOT_FOUND is
+   * what the confirm flow branches on, and a thrown string loses it.
+   */
+  rpc = async (method: string, params: object): Promise<unknown> => {
+    const r = await fetch(`${this.base}/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method, params }),
+    });
+    if (!r.ok) {
+      throw { code: "INTERNAL", message: `the bridge answered ${r.status}` };
+    }
+    const body = (await r.json()) as {
+      result?: unknown;
+      error?: { code: string; message: string; step?: string };
+    };
+    if (body.error) throw body.error;
+    return body.result;
+  };
+
   onStatus(cb: (s: AgentStatus) => void): () => void {
     this.statusCbs.add(cb);
     return () => this.statusCbs.delete(cb);

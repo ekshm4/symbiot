@@ -4,6 +4,7 @@ import { App } from "./App";
 import { createTauriWindowApi, isTauri } from "./tauri/windowApi";
 import { FakeAgentClient } from "./testkit/fakeAgent";
 import { BridgeAgentClient } from "./dev/bridgeAgent";
+import { createActionsAgent } from "./features/actions/socketAgent";
 import "./ui/tokens.css";
 import "./app.css";
 
@@ -38,16 +39,39 @@ const agent = new FakeAgentClient("dev", {
 // tools/dev/bridge.mjs. Without it, the testkit fake, so `npm run dev` works
 // with nothing else running.
 const bridge = import.meta.env.VITE_SYMBIOT_BRIDGE as string | undefined;
-const client = bridge ? new BridgeAgentClient(bridge) : agent;
+const bridgeClient = bridge ? new BridgeAgentClient(bridge) : null;
+const client = bridgeClient ?? agent;
+
+// The confirm flow, over the bridge's `/rpc`. Only with a bridge: the fake
+// serves no `actions.*`, and an adapter over it would be a confirm dialog
+// confirming nothing.
+//
+// The bridge declares `operator:dev-bridge`, so a plan can be PROPOSED here
+// and the confirmation itself is refused by the Agent (DENIED_BY_ACTOR).
+// That is the correct behaviour and the reason this is usable for checking
+// the flow without being a way around consent.
+const actions = bridgeClient
+  ? createActionsAgent(bridgeClient.rpc, {
+      id: bridgeClient.id,
+      hostname: bridgeClient.info.hostname,
+      role: bridgeClient.info.role,
+    })
+  : null;
+
 if (bridge) {
   // eslint-disable-next-line no-console
-  console.info(`[symbiot] using the dev bridge at ${bridge} (read-only)`);
+  console.info(
+    `[symbiot] using the dev bridge at ${bridge}: reads are live, a plan can ` +
+      `be proposed, and confirming is refused because the bridge is an ` +
+      `operator and not a human`,
+  );
 }
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App
       agent={client}
+      actions={actions}
       // The real window only exists inside the Tauri webview. In a browser
       // this stays undefined and App falls back to createFakeWindowApi, so
       // the title bar renders and its buttons visibly do nothing — which is

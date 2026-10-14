@@ -454,7 +454,11 @@ export function GlobePanels({
                   onClick={() =>
                     actionUi.proposeTool({
                       tool: "destinations.set_verdict",
-                      args: { id: selected.id, verdict: "known_good" },
+                      // `ip` and an enum value from `destination-cache`, not
+                      // `id` / "known_good": those were the shapes this
+                      // screen invented while nothing was on the other end
+                      // of the port, and the Agent's schema rejects them.
+                      args: { ip: selected.ip, verdict: "ok" },
                       describe: `Mark ${selected.domain ?? selected.ip} not a problem`,
                       // behaviour 5 says human only: the proposal records who
                       // asked, and the confirm screen refuses an AI-originated

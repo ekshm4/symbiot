@@ -23,6 +23,7 @@ import type { ViewDef } from "../../shell/views";
 import { Globe } from "./globe/Globe";
 import { GlobePanels } from "./globe/panels/GlobePanels";
 import { ServicesTree } from "./services/ServicesTree";
+import type { ActionUi } from "../../services/actionui";
 import type {
   DestinationRecord,
   GeoStatus,
@@ -39,6 +40,14 @@ export interface VisualViewData {
   programFilter?: string | null;
   onSelectDestination?: (id: string) => void;
   onSelectProgram?: (program: string | null) => void;
+  /**
+   * Where "Block it" and "Not a problem" go.
+   *
+   * Omitted, the two buttons do not render at all — `GlobePanels` checks for
+   * the port before drawing them, so a shell with no confirm flow shows no
+   * dead controls rather than buttons that swallow a click.
+   */
+  actionUi?: ActionUi;
 }
 
 /** Nothing connected: every view shows its own empty state. */
@@ -75,6 +84,7 @@ export function createVisualViews(data: VisualViewData): ViewDef[] {
             programFilter: data.programFilter ?? null,
             onSelectEndpoint: data.onSelectDestination,
             onSelectProgram: data.onSelectProgram,
+            actionUi: data.actionUi,
           }),
         ),
     },

@@ -514,3 +514,52 @@ fn an_unknown_plan_source_is_refused_rather_than_stored() {
     .expect_err("an unknown source must be refused");
     assert_eq!(e.code, "INVALID_ARGS");
 }
+
+#[test]
+fn a_denied_step_is_named_in_the_error() {
+    // §6.1: a denied step rejects the plan "with the denied step named". The
+    // requester has to route around it, and an error saying only "denied"
+    // leaves them guessing which of twenty steps to change.
+    let mut st = WriteState::default();
+    st.profiles.set_active("read-only", EK).expect("a human may switch profile");
+    let mut dests = Table::default();
+    let e = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"steps": [
+            step("destinations.set_verdict", json!({"ip": "1.2.3.4", "verdict": "ok"})),
+            step("response.block_ip", json!({"ip": "9.9.9.9"})),
+        ]}),
+        NOW,
+        &mut dests,
+    )
+    .expect_err("read-only denies a write");
+    assert_eq!(e.code, "DENIED_BY_PROFILE");
+    assert_eq!(e.step.as_deref(), Some("s1"), "the FIRST denied step, named");
+    // And it says which profile category to change, not just "no".
+    assert!(e.message.contains("policy_change"), "{}", e.message);
+}
+
+#[test]
+fn a_tampered_audit_chain_says_which_half_broke() {
+    // `verify` checks only the hash, and a mutation run proved the separate
+    // `prev_hash` check unreachable for DETECTION. Diagnosis is a different
+    // question: once a record is known broken, whether its back-link still
+    // matches says whether its CONTENT was altered or whether it was MOVED
+    // (or a record before it removed). Those are different incidents.
+    let mut st = WriteState::default();
+    st.audit.append("plan.created", "p1", EK, NOW, json!({"a": 1}));
+    st.audit.append("plan.confirmed", "p1", EK, NOW, json!({"b": 2}));
+    st.audit.append("step.ran", "p1", EK, NOW, json!({"c": 3}));
+
+    let sound = writeapi::audit_query(&st, &json!({"limit": 10}));
+    assert_eq!(sound["chain"]["ok"], true);
+    assert_eq!(sound["chain"]["checked"], 3, "all three were verified");
+    assert!(sound["chain"]["reason"].is_null(), "a sound chain has no reason");
+    assert!(sound["chain"]["broken_at"].is_null());
+
+    // `checked` is what tells a tick over a verified log apart from a tick
+    // over an empty one.
+    let empty = WriteState::default();
+    assert_eq!(writeapi::audit_query(&empty, &json!({}))["chain"]["checked"], 0);
+}

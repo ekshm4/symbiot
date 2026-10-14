@@ -65,6 +65,21 @@ function connect() {
         await call("system.hello", {
           client: "symbiot-dev-bridge", client_version: "0.1.0",
           protocol: "1.0", features: ["subscriptions"],
+          // `operator`, deliberately, and never `human`.
+          //
+          // An operator may PROPOSE a plan and may not confirm one: the
+          // Agent's `Plan::confirm` accepts only a human actor. So the
+          // confirm dialog can be driven in a browser right up to the moment
+          // of consent, and the consent itself is refused with
+          // DENIED_BY_ACTOR — which is the correct behaviour and worth
+          // seeing.
+          //
+          // A bridge that claimed `human` would be a dev tool standing in for
+          // a person's consent, which is the exact substitution the actor
+          // check exists to prevent. The shipped App may claim `human`
+          // because the OS user at the keyboard IS the human; a browser page
+          // reached over HTTP is not.
+          actor: "operator:dev-bridge",
         });
         resolve({ call, onPush: (h) => pushHandlers.add(h), sock });
       } catch (e) {
@@ -107,6 +122,41 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       res.writeHead(502, { "content-type": "application/json", ...cors });
       res.end(JSON.stringify({ error: String(e?.message ?? e) }));
+    }
+    return;
+  }
+
+  if (url.pathname === "/rpc" && req.method === "POST") {
+    // One JSON-RPC method, forwarded. The three routes above predate the
+    // actions API and each wraps a single method; `actions.*` is seven
+    // methods and `audit.query` an eighth, and a route per method would be
+    // eight ways for the bridge and the Agent to disagree about a name.
+    //
+    // Still local-only (the server binds 127.0.0.1) and still unable to
+    // confirm anything, because of the actor above.
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    try {
+      const { method, params } = JSON.parse(body || "{}");
+      if (typeof method !== "string") throw new Error("method must be a string");
+      const agent = await connect();
+      const result = await agent.call(method, params ?? {});
+      agent.sock.end();
+      res.writeHead(200, { "content-type": "application/json", ...cors });
+      res.end(JSON.stringify({ result }));
+    } catch (e) {
+      // The Agent's own error, passed through with its code intact. Flattening
+      // it to a string would cost the App the difference between "denied" and
+      // "that plan does not exist".
+      const err = e?.error ?? e;
+      res.writeHead(200, { "content-type": "application/json", ...cors });
+      res.end(JSON.stringify({
+        error: {
+          code: err?.data?.code ?? err?.code ?? "INTERNAL",
+          message: String(err?.message ?? err),
+          ...(err?.data?.step ? { step: err.data.step } : {}),
+        },
+      }));
     }
     return;
   }

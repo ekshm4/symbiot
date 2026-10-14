@@ -214,6 +214,7 @@ fn write_call(
         other => Err(crate::writeapi::WriteError {
             message: format!("{other} is not an actions method"),
             code: "NOT_FOUND",
+            step: None,
         }),
     };
     p.destinations = dests;
@@ -228,7 +229,14 @@ fn write_call(
                 "NOT_FOUND" => -32601,
                 _ => -32000,
             };
-            err(id, num, &e.message, e.code)
+            match e.step {
+                // The step id travels with the code, so a client told
+                // "denied" also knows WHICH step to change.
+                Some(step) => json!({"jsonrpc":"2.0","id":id,
+                    "error":{"code":num,"message":e.message,
+                             "data":{"code":e.code,"step":step}}}),
+                None => err(id, num, &e.message, e.code),
+            }
         }
     }
 }

@@ -163,6 +163,49 @@ impl AuditLog {
         VerifyResult::Ok
     }
 
+    /// WHICH half of the chain failed, for a reader who has to act on it.
+    ///
+    /// `verify` deliberately checks only the hash: the stored `prev_hash`
+    /// field is part of what the hash covers, so checking it separately is
+    /// unreachable for DETECTION — a mutation run proved that by deleting the
+    /// extra check with no test failing.
+    ///
+    /// It is not redundant for DIAGNOSIS, which is a different question. Once
+    /// a record is known broken, comparing its `prev_hash` against the hash
+    /// it should follow says whether the record's own content was altered
+    /// ("content") or whether it was moved, or a record before it removed
+    /// ("link"). Those are different incidents and they call for different
+    /// responses, so `ChainStatus.reason` in the App carries the answer
+    /// rather than leaving a reader to work it out from two hashes.
+    pub fn break_kind(&self, v: VerifyResult) -> Option<&'static str> {
+        let VerifyResult::Broken { index } = v else { return None };
+        let r = self.records.get(index)?;
+        let expected = if index == 0 {
+            self.pruned_to.clone().unwrap_or_else(|| GENESIS.to_string())
+        } else {
+            self.records[index - 1]["hash"].as_str().unwrap_or_default().to_string()
+        };
+        Some(if r["prev_hash"].as_str().unwrap_or_default() == expected {
+            "content"
+        } else {
+            "link"
+        })
+    }
+
+    /// How many records verified before the first break — every record when
+    /// the chain is sound.
+    ///
+    /// The App needs it to tell "every record verified" apart from "there
+    /// were no records". A tick shown over an empty log proves nothing, and a
+    /// verifier whose only answer is a tick is worse than none: it is a false
+    /// assurance about the one log that exists to be evidence.
+    pub fn checked(&self, v: VerifyResult) -> usize {
+        match v {
+            VerifyResult::Ok => self.records.len(),
+            VerifyResult::Broken { index } => index,
+        }
+    }
+
     pub fn broken_id(&self, v: VerifyResult) -> Option<String> {
         match v {
             VerifyResult::Ok => None,

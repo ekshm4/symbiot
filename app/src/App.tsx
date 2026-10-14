@@ -12,17 +12,29 @@ import { createViewRegistry } from "./shell/views";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
 import { createVisualViews } from "./features/visual/views";
 import { useVisualData } from "./features/visual/useVisualData";
+import { useActionRunner } from "./features/actions/ActionRunner";
 import type { AiChunk, AiExplainer } from "./features/user-layer/types";
 import { Tabs, ViewHost } from "./shell/Tabs";
 import { StatusBar } from "./features/status-bar/StatusBar";
 import { EventStreamView } from "./features/event-stream/EventStreamView";
 import { EmptyState } from "./ui/components";
 import type { AgentClient, AgentStatus } from "./contracts/types";
+import type { ActionsAgent } from "./features/actions/types";
 
 export interface AppProps {
   agent: AgentClient | null;
   windowApi?: WindowApi;
   closeToTray?: boolean;
+  /**
+   * The `actions.*` side of the Agent, for the confirm flow.
+   *
+   * Separate from `agent` because `AgentClient` carries only `tools.call`
+   * and cannot reach a top-level JSON-RPC method. Null is a supported state,
+   * not a missing dependency: the proposing buttons still render and say the
+   * flow is not connected, which is what a user can act on — unlike a click
+   * that does nothing.
+   */
+  actions?: ActionsAgent | null;
 }
 
 /**
@@ -40,7 +52,7 @@ function UserLayerNow({ agent, ai }: { agent: AgentClient | null; ai: AiExplaine
   return <UserLayerView agent={agent} nowMs={now} ai={ai} />;
 }
 
-export function App({ agent, windowApi, closeToTray = false }: AppProps) {
+export function App({ agent, windowApi, closeToTray = false, actions = null }: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
   const [activeId, setActiveId] = useState("stream");
@@ -73,6 +85,12 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
 
   // Live data for the Globe and the Services Tree.
   const visual = useVisualData(agent);
+
+  // The other end of `ActionUi`: proposal -> plan -> confirm dialog ->
+  // outcome. With no `actions` client the runner still mounts and reports
+  // that nothing is connected when a button is pressed, which is the honest
+  // failure — a user learns why instead of watching a click do nothing.
+  const action = useActionRunner(actions);
 
   const registry = useMemo(() => {
     const r = createViewRegistry();
@@ -110,10 +128,10 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
     // `system_map.get_process_tree` and `geo.status` still do not exist, so
     // the tree stays empty and the Globe keeps its honest "no GeoIP database"
     // banner. A fake would teach the screens a shape nobody agreed.
-    r.registerAll(createVisualViews(visual.data));
+    r.registerAll(createVisualViews({ ...visual.data, actionUi: action.ui }));
 
     return r;
-  }, [agent, noModel, visual.data]);
+  }, [agent, noModel, visual.data, action.ui]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 
@@ -140,6 +158,9 @@ export function App({ agent, windowApi, closeToTray = false }: AppProps) {
         }}
       >
         <ViewHost registry={registry} activeId={activeId} onSelect={setActiveId} />
+        {/* The confirm dialog, the denial and the outcome all land here:
+            inside `main`, so they sit with the screen that proposed. */}
+        {action.overlay}
         {proposed ? (
           // Step 1 has no ActionUI yet, so a proposal is SHOWN rather than
           // silently dropped. The App never performs the write itself.

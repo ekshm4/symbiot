@@ -22,7 +22,21 @@ pub const MAX_MSG: usize = 4 * 1024 * 1024;
 /// Behaviour 7: up to 20 concurrent clients.
 pub const MAX_CLIENTS: usize = 20;
 /// Behaviour 6's local set: what a local client may declare itself to be.
+/// The actor KINDS a local client may claim.
+///
+/// The check below compares the kind, not the whole string: an actor is
+/// `human` or `human:ek`, and matching the whole string refused every
+/// IDENTIFIED human — so an App that said which person was asking could not
+/// connect at all, while an anonymous one could. That is backwards, and it
+/// made the audit trail impossible to fill: every record would say "human",
+/// which is not an audit trail. `profiles::human_only` had the identical bug
+/// and was fixed; this was the same mistake one layer out.
 pub const LOCAL_ACTORS: [&str; 4] = ["human", "copilot", "operator", "coding_agent"];
+
+/// The part before the colon, which is what every rule in this Agent gates on.
+pub fn actor_kind(actor: &str) -> &str {
+    actor.split(':').next().unwrap_or(actor)
+}
 
 /// `SO_PEERCRED`, for behaviour 2.
 #[repr(C)]
@@ -156,6 +170,63 @@ pub struct Services {
     /// Events fanned out to live subscribers.
     pub live: Arc<Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>>,
     pub pipeline: Arc<Mutex<PipelineState>>,
+    /// The write path: profiles, the plans in flight, and the audit chain.
+    /// One mutex rather than four, because every write touches all of them
+    /// and a plan half-recorded in the audit is worse than a slower lock.
+    pub write: Arc<Mutex<crate::writeapi::WriteState>>,
+}
+
+/// Run one write-path method.
+///
+/// The actor is the one the client declared at `system.hello` and the server
+/// already checked it may claim. An anonymous client gets `copilot`, the only
+/// actor kind that may not write at all — so a client that never said who it
+/// is cannot change anything, which is the safe default rather than an error
+/// that invites a retry with a louder claim.
+fn write_call(
+    svc: &Arc<Services>,
+    actor: Option<&str>,
+    method: &str,
+    params: &Value,
+    id: Value,
+) -> Value {
+    let actor = actor.unwrap_or("copilot:anonymous");
+    let now = crate::normalize::now_rfc3339();
+    let mut st = svc.write.lock().expect("write");
+    let r = match method {
+        "plan.create" => crate::writeapi::create(&mut st, actor, params, &now),
+        "plan.confirm" => crate::writeapi::confirm(&mut st, actor, params, &now),
+        "plan.get" => crate::writeapi::get(&mut st, params),
+        "plan.execute" => {
+            // The destinations table is borrowed for the duration of the run
+            // because `destinations.set_verdict` writes to it. Taking it out
+            // and putting it back keeps the two locks from nesting in two
+            // different orders in two places, which is how a deadlock gets
+            // in.
+            let mut p = svc.pipeline.lock().expect("pipeline");
+            let mut dests = std::mem::take(&mut p.destinations);
+            let out = crate::writeapi::execute(&mut st, actor, params, &now, &mut dests);
+            p.destinations = dests;
+            out
+        }
+        other => Err(crate::writeapi::WriteError {
+            message: format!("{other} is not a write method"),
+            code: "NOT_FOUND",
+        }),
+    };
+    match r {
+        Ok(v) => ok(id, v),
+        Err(e) => {
+            // The code carries the meaning; the numeric code follows the
+            // shape tool-api.md already uses for each.
+            let num = match e.code {
+                "INVALID_ARGS" => -32602,
+                "NOT_FOUND" => -32601,
+                _ => -32000,
+            };
+            err(id, num, &e.message, e.code)
+        }
+    }
 }
 
 fn err(id: Value, code: i64, message: &str, data_code: &str) -> Value {
@@ -476,7 +547,7 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
 
         // Behaviour 6: a declared actor must be one a local client may claim.
         if let Some(a) = params.get("actor").and_then(|a| a.as_str()) {
-            if !LOCAL_ACTORS.contains(&a) {
+            if !LOCAL_ACTORS.contains(&actor_kind(a)) {
                 answer!(err(id.clone(), -32000,
                     &format!("a local client may not act as \"{a}\""), "DENIED_BY_ACTOR"));
             }
@@ -558,10 +629,18 @@ fn dispatch(
                              d["effect"].as_str().unwrap_or("write")),
                     "NEEDS_PLAN",
                 ),
-                _ => err(id, -32601,
-                         "the plan lifecycle is not in increment 0", "NOT_FOUND"),
+                // A write arrives with the plan that authorised it. The
+                // plan is where the gate was decided, so this is a lookup,
+                // not a second decision.
+                _ => {
+                    let p = params.get("plan").cloned().unwrap_or(json!({}));
+                    let plan_id = p.as_str().map(|s| json!({"plan": s})).unwrap_or(p);
+                    write_call(svc, actor, "plan.execute", &plan_id, id)
+                }
             }
         }
+        "plan.create" | "plan.confirm" | "plan.execute" | "plan.get" =>
+            write_call(svc, actor, method, params, id),
         "events.query" => {
             let limit = params["limit"].as_u64().unwrap_or(200);
             if limit == 0 || limit > 1000 {

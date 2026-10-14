@@ -60,6 +60,9 @@ fn start(tag: &str) -> Running {
         version: "0.1.0".into(),
         live: Arc::new(Mutex::new(Vec::new())),
         pipeline: Arc::new(Mutex::new(seeded_pipeline())),
+        // Not privileged: these tests run as an ordinary user, which is also
+        // the case the write path has to be honest about.
+        write: Arc::new(Mutex::new(symbiotd::writeapi::WriteState::default())),
     };
     let path = dir.join("sock");
     let (listener, _warning) = bind(&path).expect("bind");
@@ -682,4 +685,136 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
                               "params":{"limit":0}}));
     let bad = read_line(&c).expect("a reply");
     assert_eq!(bad["error"]["data"]["code"], "INVALID_ARGS", "{bad}");
+}
+
+// ------------------------------------------------- the write path, over the wire
+//
+// `writeapi.rs` has its own suite for the rules. These are the ones that only
+// exist once the lifecycle is reachable through the socket: the actor the
+// client declared is the actor that gates the write, and a write without a
+// plan is refused at the door.
+
+/// `system.hello` naming WHICH human is asking.
+fn hello_as(s: &mut UnixStream, actor: &str) -> Value {
+    send_line(s, &json!({"jsonrpc":"2.0","id":0,"method":"system.hello",
+                         "params":{"protocol":"1.0","actor":actor}}));
+    read_line(s).expect("a hello reply")
+}
+
+fn rpc(s: &mut UnixStream, id: i64, method: &str, params: Value) -> Value {
+    send_line(s, &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+    read_line(s).unwrap_or_else(|| panic!("a reply to {method}"))
+}
+
+#[test]
+fn an_identified_human_may_connect() {
+    // The bug this pins: `LOCAL_ACTORS` compared the WHOLE actor string, so
+    // "human" was accepted and "human:ek" was refused — an App that said
+    // which person was asking could not connect, while an anonymous one
+    // could. Every audit record would then read "human", which is not an
+    // audit trail. `profiles::human_only` had the identical bug.
+    let r = start("actorkind");
+    let mut c = connect(&r);
+    let reply = hello_as(&mut c, "human:ek");
+    assert_eq!(reply["result"]["role"], "owner", "human:ek must be allowed: {reply}");
+
+    // The kind still has to be one a local client may claim.
+    let mut c2 = connect(&r);
+    let bad = hello_as(&mut c2, "remote_operator:somebody");
+    assert_eq!(bad["error"]["data"]["code"], "DENIED_BY_ACTOR",
+               "a kind outside the local list is still refused: {bad}");
+}
+
+#[test]
+fn a_write_without_a_plan_is_refused_at_the_door() {
+    let r = start("needsplan");
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+    let reply = call(&mut c, 1, "destinations.set_verdict",
+                     json!({"ip": "9.9.9.9", "verdict": "flagged"}));
+    assert_eq!(reply["error"]["data"]["code"], "NEEDS_PLAN", "{reply}");
+}
+
+#[test]
+fn the_whole_lifecycle_runs_over_the_socket_and_changes_the_cache() {
+    let r = start("lifecycle");
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+
+    // 9.9.9.9 is in the seeded pipeline, so there is something to mark. It
+    // arrives `flagged` from its own signals (`verdict_source: computed`), so
+    // the plan sets `watch` — a value the cache would never compute for it,
+    // which makes the change observable instead of coincidental.
+    let created = rpc(&mut c, 1, "plan.create", json!({"steps": [
+        {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "watch"}}
+    ]}));
+    let plan = created["result"]["id"].as_str().expect("a plan id").to_string();
+    assert_eq!(created["result"]["state"], "proposed");
+    assert_eq!(created["result"]["steps"][0]["gate"], "confirm",
+               "a write under the default profile waits for a human");
+
+    // Executing before confirming runs nothing. This is P3 over the wire.
+    let early = rpc(&mut c, 2, "plan.execute", json!({"plan": plan}));
+    assert_eq!(early["result"]["ran"].as_array().unwrap().len(), 0, "{early}");
+    let still = call(&mut c, 3, "destinations.get", json!({"ip": "9.9.9.9"}));
+    assert_eq!(still["result"]["destination"]["verdict"], "flagged",
+               "unchanged, and still the COMPUTED verdict: {still}");
+    assert_eq!(still["result"]["destination"]["verdict_source"], "computed");
+
+    rpc(&mut c, 4, "plan.confirm", json!({"plan": plan}));
+    let ran = rpc(&mut c, 5, "plan.execute", json!({"plan": plan}));
+    assert_eq!(ran["result"]["ran"][0]["ok"], true, "{ran}");
+
+    let after = call(&mut c, 6, "destinations.get", json!({"ip": "9.9.9.9"}));
+    assert_eq!(after["result"]["destination"]["verdict"], "watch",
+               "the write must be visible to the next reader: {after}");
+    // A human's verdict overrides the computed one, and the record says so —
+    // otherwise the next recomputation would quietly undo the user's call.
+    assert_eq!(after["result"]["destination"]["verdict_source"], "human");
+    // The change is in the destination's history, with who made it.
+    let h = &after["result"]["destination"]["history"][0];
+    assert_eq!(h["actor"], "human:ek", "the history must name the person: {h}");
+    assert_eq!(h["from"], "flagged");
+    assert_eq!(h["to"], "watch");
+}
+
+#[test]
+fn a_block_over_the_socket_says_it_was_not_applied() {
+    // The daemon in this test is not root, which is the case the result has
+    // to be honest about. "Blocked" when nothing was blocked is the one
+    // answer a user cannot check for themselves.
+    let r = start("blockhonest");
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+
+    let created = rpc(&mut c, 1, "plan.create", json!({"steps": [
+        {"tool": "response.block_ip", "args": {"ip": "9.9.9.9"}}
+    ]}));
+    let plan = created["result"]["id"].as_str().expect("a plan id").to_string();
+    assert_eq!(created["result"]["steps"][0]["effect"], "destructive");
+
+    rpc(&mut c, 2, "plan.confirm", json!({"plan": plan}));
+    let ran = rpc(&mut c, 3, "plan.execute", json!({"plan": plan}));
+    assert_eq!(ran["result"]["ran"][0]["ok"], true, "the step ran: {ran}");
+    assert_eq!(ran["result"]["ran"][0]["applied"], false, "but nothing was applied");
+
+    let got = rpc(&mut c, 4, "plan.get", json!({"plan": plan}));
+    let res = &got["result"]["results"]["s1"];
+    assert!(res["not_applied_because"].as_str().unwrap().contains("privilege"),
+            "the reason must name the privilege: {res}");
+    // And it still carries the rule it would add, for whatever does have it.
+    assert!(res["changes"][0]["command"].as_str().unwrap().contains("nft"));
+}
+
+#[test]
+fn a_client_that_never_said_who_it_is_cannot_write() {
+    // No `actor` in hello: the server treats it as a copilot, the one kind
+    // that may not write at all. Silence is not a licence.
+    let r = start("anonwrite");
+    let mut c = connect(&r);
+    hello(&mut c);
+    let reply = rpc(&mut c, 1, "plan.create", json!({"steps": [
+        {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "ok"}}
+    ]}));
+    assert_eq!(reply["error"]["data"]["code"], "DENIED_BY_ACTOR", "{reply}");
 }

@@ -17,6 +17,7 @@ import type { AgentClient } from "../../contracts/types";
 import type {
   DestinationRecord,
   GeoStatus,
+  ProcessNode,
   ProcessRollup,
   Verdict,
 } from "./types";
@@ -44,6 +45,15 @@ interface AgentRollup {
   connections?: { open?: number; total?: number };
   verdicts?: { ok?: number; watch?: number; flagged?: number };
   line?: string;
+}
+
+/** One node of `system_map.get_process_tree` as the Agent serves it. */
+interface AgentProcess {
+  pid?: number;
+  name?: string;
+  description?: string;
+  cpu_percent?: number;
+  children?: AgentProcess[];
 }
 
 const VERDICTS: Verdict[] = ["ok", "watch", "flagged"];
@@ -147,6 +157,46 @@ export function toRollups(rows: readonly AgentRollup[]): ProcessRollup[] {
 }
 
 /**
+ * Map the Agent's process tree onto the view's nodes, attaching each
+ * process's network rollup by pid.
+ *
+ * `alert` stays absent at every level. The Agent sends no alerts — there is
+ * no detector in v1 — and the Services Tree's flag ("⚠ MALICIOUS ·
+ * QUARANTINE", "⚠ ANOMALY") is the one marking that has to mean something.
+ * A guessed flag on a busy process would teach the user to ignore the real
+ * one the first time it appears.
+ *
+ * A node with no sockets gets `rollup: null`, not a zero row: "this program
+ * made no connections" and "this program has nothing to report" look the same
+ * on screen, and only the first is something the Agent actually observed.
+ */
+export function toTree(
+  rows: readonly AgentProcess[],
+  rollups: readonly ProcessRollup[],
+): ProcessNode[] {
+  // A pid can carry several rollup rows (one per executable identity after a
+  // re-exec), so the first match wins rather than the last — `snapshot` is
+  // ordered busiest first, and the busiest identity is the one worth showing.
+  const byPid = new Map<number, ProcessRollup>();
+  for (const r of rollups) {
+    if (r.pid !== null && !byPid.has(r.pid)) byPid.set(r.pid, r);
+  }
+
+  const map = (n: AgentProcess): ProcessNode => ({
+    pid: typeof n.pid === "number" ? n.pid : 0,
+    name: n.name || "unknown",
+    description: n.description ?? "",
+    // A missing CPU figure is 0, not omitted: the field is required by the
+    // view, and 0 is the honest reading of "nothing was reported".
+    cpuPercent: typeof n.cpu_percent === "number" ? n.cpu_percent : 0,
+    children: (n.children ?? []).map(map),
+    rollup: (typeof n.pid === "number" ? byPid.get(n.pid) : undefined) ?? null,
+  });
+
+  return rows.map(map);
+}
+
+/**
  * Read the Agent once and build the view data.
  *
  * A failed tool call does not fail the whole load: a machine where
@@ -167,9 +217,10 @@ export async function loadVisualData(
     }
   };
 
-  const [dests, rollups] = await Promise.all([
+  const [dests, rollups, procs] = await Promise.all([
     safe<AgentDestination>("destinations.list", { limit: 200 }),
     safe<AgentRollup>("network.process_rollup", {}),
+    safe<AgentProcess>("system_map.get_process_tree", {}),
   ]);
 
   const mapped = toDestinations(dests, nowMs);
@@ -181,5 +232,6 @@ export async function loadVisualData(
     home: null,
   };
 
-  return { destinations: mapped, geo, rollups: toRollups(rollups), tree: [] };
+  const rolled = toRollups(rollups);
+  return { destinations: mapped, geo, rollups: rolled, tree: toTree(procs, rolled) };
 }

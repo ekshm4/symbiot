@@ -7,7 +7,7 @@
  * from a running Agent, not invented here.
  */
 import { describe, expect, it, vi } from "vitest";
-import { ago, loadVisualData, toDestinations, toRollups } from "./live";
+import { ago, loadVisualData, toDestinations, toRollups, toTree } from "./live";
 import type { AgentClient } from "../../contracts/types";
 
 /** Verbatim from a running symbiotd on this machine. */
@@ -258,5 +258,97 @@ describe("loadVisualData", () => {
     expect(d.destinations).toEqual([]);
     expect(d.rollups).toEqual([]);
     expect(d.geo.databasePresent).toBe(false);
+  });
+});
+
+// `system_map.get_process_tree`, copied VERBATIM out of a running Agent on
+// this machine (268 processes, 2 roots: pid 1 and pid 2). The slice below is
+// pid 1 with two of its real children — nothing retyped, so the field names
+// and the "sleeping · 1 thread" wording are the Agent's, not mine.
+const REAL_TREE = [
+  {
+    pid: 1,
+    name: "systemd",
+    description: "sleeping · 1 thread",
+    cpu_percent: 0.1,
+    children: [
+      { pid: 391, name: "systemd-journal", description: "sleeping · 1 thread",
+        cpu_percent: 0.0, children: [] },
+      { pid: 512, name: "systemd-udevd", description: "sleeping · 1 thread",
+        cpu_percent: 0.0, children: [] },
+    ],
+  },
+];
+
+describe("toTree", () => {
+  it("keeps the nesting and the Agent's own wording", () => {
+    const t = toTree(REAL_TREE, []);
+    expect(t).toHaveLength(1);
+    expect(t[0].name).toBe("systemd");
+    expect(t[0].description).toBe("sleeping · 1 thread");
+    expect(t[0].cpuPercent).toBe(0.1);
+    expect(t[0].children.map((c) => c.name)).toEqual(["systemd-journal", "systemd-udevd"]);
+    expect(t[0].children[0].children).toEqual([]);
+  });
+
+  it("attaches each process's rollup by pid, at any depth", () => {
+    const rollups = toRollups([
+      { pid: 391, executable: "/usr/lib/systemd/systemd-journald",
+        connections: { open: 1, total: 4 }, verdicts: { ok: 4 } },
+    ]);
+    const t = toTree(REAL_TREE, rollups);
+    expect(t[0].children[0].rollup?.program).toBe("systemd-journald");
+    expect(t[0].children[0].rollup?.connections).toBe(4);
+    // A process with no sockets gets null, NOT a zero row: "made no
+    // connections" and "nothing to report" look identical on screen and only
+    // the first is something the Agent observed.
+    expect(t[0].rollup).toBeNull();
+    expect(t[0].children[1].rollup).toBeNull();
+  });
+
+  it("never invents an alert", () => {
+    // There is no detector in v1. The tree's flag is "⚠ MALICIOUS ·
+    // QUARANTINE" or "⚠ ANOMALY" — the one marking that must mean something.
+    const t = toTree(REAL_TREE, []);
+    const walk = (ns: typeof t): void => {
+      for (const n of ns) {
+        expect(n.alert ?? null).toBeNull();
+        walk(n.children);
+      }
+    };
+    walk(t);
+  });
+
+  it("the busiest rollup wins when one pid has several", () => {
+    // A pid carries one row per executable identity after a re-exec, and
+    // `snapshot` is ordered busiest first.
+    const t = toTree(REAL_TREE, toRollups([
+      { pid: 1, executable: "/usr/lib/systemd/systemd", connections: { total: 9 } },
+      { pid: 1, executable: "/sbin/init", connections: { total: 1 } },
+    ]));
+    expect(t[0].rollup?.connections).toBe(9);
+  });
+
+  it("survives a node missing every optional field", () => {
+    // The Agent always sends all five, but a partial answer from an older
+    // Agent must render a row rather than throw inside the view.
+    const t = toTree([{ children: [{}] }], []);
+    expect(t[0].name).toBe("unknown");
+    expect(t[0].cpuPercent).toBe(0);
+    expect(t[0].description).toBe("");
+    expect(t[0].children).toHaveLength(1);
+  });
+
+  it("loadVisualData fills the tree, and one dead tool does not empty it", () => {
+    return (async () => {
+      const agent = fakeAgent({
+        "system_map.get_process_tree": REAL_TREE,
+        "destinations.list": "throw",
+        "network.process_rollup": [],
+      });
+      const d = await loadVisualData(agent, Date.parse("2026-10-14T10:00:00Z"));
+      expect(d.tree[0].name).toBe("systemd");
+      expect(d.destinations).toEqual([]);
+    })();
   });
 });

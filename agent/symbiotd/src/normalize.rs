@@ -461,3 +461,30 @@ pub fn truncate_to_fit(event: &mut Value) -> bool {
 
     true
 }
+
+/// Now, as the RFC 3339 string every record in this Agent is stamped with.
+///
+/// Hand-rolled civil-from-days rather than a date crate: the Agent has no
+/// time dependency and this is the only place it needs one. It lived in
+/// `bin/symbiotd.rs` until the write path needed the same clock — two copies
+/// would be two clocks that can disagree about one event.
+pub fn now_rfc3339() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let d = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock");
+    let secs = d.as_secs() as i64;
+    let us = d.subsec_micros();
+    let days = secs / 86_400;
+    let rem = secs % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let dd = doy - (153 * mp + 2) / 5 + 1;
+    let mm = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yy = if mm <= 2 { y + 1 } else { y };
+    format!("{yy:04}-{mm:02}-{dd:02}T{:02}:{:02}:{:02}.{us:06}Z",
+            rem / 3600, (rem % 3600) / 60, rem % 60)
+}

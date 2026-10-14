@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use symbiotd::normalize;
 use symbiotd::{
     capture::Source,
     config,
@@ -32,26 +33,6 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 extern "C" {
     fn getuid() -> u32;
-}
-
-fn now_rfc3339() -> String {
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock");
-    let secs = d.as_secs() as i64;
-    let us = d.subsec_micros();
-    let days = secs / 86_400;
-    let rem = secs % 86_400;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let dd = doy - (153 * mp + 2) / 5 + 1;
-    let mm = if mp < 10 { mp + 3 } else { mp - 9 };
-    let yy = if mm <= 2 { y + 1 } else { y };
-    format!("{yy:04}-{mm:02}-{dd:02}T{:02}:{:02}:{:02}.{us:06}Z",
-            rem / 3600, (rem % 3600) / 60, rem % 60)
 }
 
 fn arg(args: &[String], key: &str) -> Option<String> {
@@ -219,7 +200,7 @@ fn main() {
     });
 
     // behaviour 8: agent/start.
-    emit(&queue, &normalizer, runtime::start_event(VERSION, &kernel_release(), &now_rfc3339()));
+    emit(&queue, &normalizer, runtime::start_event(VERSION, &kernel_release(), &normalize::now_rfc3339()));
 
     let descriptors = symbiotd::tools::load();
     let registry = ToolRegistry::new(descriptors);
@@ -311,7 +292,7 @@ fn main() {
                 }
                 // Capture, through the redactor (P6: redact before write).
                 if !health.state().eq(&symbiotd::health::CaptureState::Paused) {
-                    for mut e in capture.poll(&now_rfc3339()) {
+                    for mut e in capture.poll(&normalize::now_rfc3339()) {
                         if let Some(args) = e["process"]["args"].as_array() {
                             let owned: Vec<String> = args
                                 .iter()
@@ -335,8 +316,8 @@ fn main() {
                     // Network, from /proc/net. Emitted through the same queue
                     // and pipeline as process events, so nothing downstream
                     // needs to know where they came from.
-                    for e in netsource.poll(&now_rfc3339()) {
-                        observe_network(&pipeline_for_capture, &e, &now_rfc3339());
+                    for e in netsource.poll(&normalize::now_rfc3339()) {
+                        observe_network(&pipeline_for_capture, &e, &normalize::now_rfc3339());
                         let cat = e["event"]["category"].as_str().unwrap_or("").to_string();
                         let ty = e["event"]["type"].as_str().unwrap_or("").to_string();
                         queue.emit(&cat, &ty, e);
@@ -347,7 +328,7 @@ fn main() {
                 // `pipeline::pump` so the ordering is testable. It used to be
                 // inline here, where nothing could reach it.
                 let st = symbiotd::pipeline::pump(
-                    &queue, &normalizer, &store, &live, Some(&health), &now_rfc3339(),
+                    &queue, &normalizer, &store, &live, Some(&health), &normalize::now_rfc3339(),
                 );
                 if let Some(e) = st.store_error {
                     eprintln!("symbiotd: store: {e}");
@@ -384,6 +365,14 @@ fn main() {
         version: VERSION.to_string(),
         live: live.clone(),
         pipeline: pipeline_state.clone(),
+        write: {
+            // `privileged` is read from the REAL uid, not from a config flag:
+            // a daemon that believes it can change the firewall when it
+            // cannot would report a block that never happened.
+            let mut w = symbiotd::writeapi::WriteState::default();
+            w.privileged = unsafe { getuid() } == 0;
+            Arc::new(Mutex::new(w))
+        },
     });
 
     // Accepting blocks; the signal handler sets `stopping` and closing the
@@ -409,7 +398,7 @@ fn main() {
     // ---- behaviour 5: reverse-order shutdown within 5 s.
     stopping.store(true, Ordering::Relaxed);
     emit(&queue, &normalizer,
-         runtime::end_event(VERSION, &kernel_release(), started.elapsed(), &now_rfc3339()));
+         runtime::end_event(VERSION, &kernel_release(), started.elapsed(), &normalize::now_rfc3339()));
     let t = Instant::now();
     for stage in runtime::shutdown_order() {
         eprintln!("symbiotd: stopping {}", stage.name());

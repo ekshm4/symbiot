@@ -45,6 +45,59 @@ fn read_tool(
     })
 }
 
+/// A write descriptor.
+///
+/// `effect` is what `toolapi` reads to refuse the call without a plan, and
+/// `writeapi::write_facts` is what the planner reads to gate it. The two must
+/// agree about every tool, and `write_effects_match_the_planner` asserts they
+/// do — a tool declared `write` here and `destructive` there would be gated
+/// one way and refused another.
+fn write_tool(
+    name: &str,
+    title: &str,
+    description: &str,
+    technical: &str,
+    // One of `action-schema.md` §3's FIXED set. The registry disables a tool
+    // whose category is not in it, which is what caught the two I invented.
+    category: &str,
+    effect: &str,
+    // The tool that undoes this one. The registry refuses a reversible write
+    // without it, which is the right refusal: "reversible" with no named undo
+    // is a promise with nothing behind it.
+    undo_tool: &str,
+    input_schema: Value,
+) -> Value {
+    json!({
+        "name": name,
+        "title": title,
+        "description": description,
+        "technical": technical,
+        "input_schema": input_schema,
+        "output_schema": obj(json!({"applied": {"type": "boolean"}}), json!([])),
+        "effect": effect,
+        "category": category,
+        "reversible": !undo_tool.is_empty(),
+        "undo_tool": undo_tool,
+        // A verdict set twice is the same verdict; a block applied twice is
+        // the same block. Both are idempotent, which is what lets a client
+        // retry a call whose reply it never saw.
+        "idempotent": true,
+        "timeout_ms": 5_000,
+        // Only a human may ask for a write over the socket. An operator or a
+        // coding agent CAN, but `actor_gate` makes it confirm, and
+        // `Plan::confirm` then refuses them the confirmation — so the
+        // narrower list here is the honest one.
+        "actors": ["human", "remote_human", "operator", "coding_agent"],
+        "remote": true,
+        // From the planner's own table, so the descriptor and the planner
+        // cannot disagree about whether a preview is possible.
+        "dry_run": crate::writeapi::write_facts(name)
+            .map(|f| f.supports_dry_run)
+            .unwrap_or(false),
+        "since": "0.1.0",
+    })
+}
+
 fn obj(props: Value, required: Value) -> Value {
     json!({"type": "object", "properties": props,
            "required": required, "additionalProperties": false})
@@ -147,6 +200,66 @@ pub fn shipped() -> Vec<Value> {
                     "cpu_basis": {"type": "string"},
                 }),
                 json!(["items"]),
+            ),
+        ),
+        // ---- writes. Each one needs a plan; see `writeapi`.
+        write_tool(
+            "destinations.set_verdict",
+            "Set a destination's verdict",
+            "Marks a place this machine talks to as fine, worth watching, or a problem.",
+            "destination-cache. The verdict is a note on the cache, not a \
+             firewall change: it changes what Symbiot SHOWS, not what the \
+             machine does. Undone by setting the previous verdict back, which \
+             the result carries.",
+            "policy_change",
+            "write",
+            // Itself, with the previous verdict — which the result carries,
+            // so the undo restores what was there and not a default.
+            "destinations.set_verdict",
+            obj(
+                json!({
+                    "ip": {"type": "string", "maxLength": 64},
+                    "verdict": {"type": "string", "enum": ["ok", "watch", "flagged"]},
+                }),
+                json!(["ip", "verdict"]),
+            ),
+        ),
+        write_tool(
+            "response.block_ip",
+            "Block an address",
+            "Stops this machine talking to an address.",
+            "response-tools behaviour 1. DESTRUCTIVE, so it is `confirm` under \
+             every profile including a custom one. Refuses loopback, this \
+             machine's resolver, the default gateway and a paired App's \
+             address — each of those is a way to lock the owner out. The \
+             result reports whether the rule was APPLIED: computing the nft \
+             change set needs no privilege, running it does.",
+            "network_block",
+            "destructive",
+            "response.unblock_ip",
+            obj(
+                json!({
+                    "ip": {"type": "string", "maxLength": 64},
+                    "direction": {"type": "string", "enum": ["in", "out", "both"]},
+                    "duration_secs": {"type": "integer", "minimum": 1, "maximum": 2_592_000},
+                }),
+                json!(["ip"]),
+            ),
+        ),
+        write_tool(
+            "response.unblock_ip",
+            "Unblock an address",
+            "Lets this machine talk to an address again.",
+            "response-tools behaviour 1's undo.",
+            "network_unblock",
+            "write",
+            "response.block_ip",
+            obj(
+                json!({
+                    "ip": {"type": "string", "maxLength": 64},
+                    "direction": {"type": "string", "enum": ["in", "out", "both"]},
+                }),
+                json!(["ip"]),
             ),
         ),
     ]

@@ -499,3 +499,107 @@ fn an_unreadable_row_is_skipped_rather_than_fatal() {
     assert!(back.get("alert-000001").is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---------------------------------------------------------------- audit chain
+
+#[test]
+fn the_audit_chain_still_verifies_after_being_read_back() {
+    // This is what `verify` is FOR. Records written by `append` in one
+    // process cannot be broken; a chain is only worth checking once it has
+    // come back from disk, and if serialisation reorders or alters a single
+    // byte the chain breaks — which is indistinguishable from tampering.
+    let (dir, st) = store("audit");
+    let mut log = symbiotd::audit::AuditLog::from_records(Vec::new(), None);
+    for i in 0..12 {
+        log.append("plan.created", &format!("plan-{i:04}"), "human:ek", NOW,
+                   json!({"steps": i, "nested": {"a": [1, 2, {"b": "c"}]}}));
+    }
+    assert!(matches!(log.verify(), symbiotd::audit::VerifyResult::Ok));
+    log.save(&st.module("audit")).expect("save");
+
+    let back = symbiotd::audit::AuditLog::load(&st.module("audit"));
+    assert_eq!(back.len(), 12, "every record came back");
+    assert!(matches!(back.verify(), symbiotd::audit::VerifyResult::Ok),
+            "the chain must verify after a round trip through the store");
+    // In ORDER: each hash covers the one before it, and the keys are
+    // zero-padded precisely so "10" does not sort before "9".
+    for (i, r) in back.records().iter().enumerate() {
+        assert_eq!(r["subject"], format!("plan-{i:04}"), "record {i} is out of order");
+    }
+    assert_eq!(back.last_hash(), log.last_hash());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn saving_twice_appends_rather_than_rewriting() {
+    // A hash chain is append-only. The second save must write only the rows
+    // that are not there yet — and the chain must still verify, which it
+    // would not if an earlier row had been rewritten with a new hash.
+    let (dir, st) = store("append");
+    let mut log = symbiotd::audit::AuditLog::from_records(Vec::new(), None);
+    log.append("plan.created", "p1", "human:ek", NOW, json!({}));
+    log.save(&st.module("audit")).expect("save");
+    assert_eq!(st.module("audit").keys().unwrap().len(), 1);
+
+    log.append("plan.confirmed", "p1", "human:ek", NOW, json!({}));
+    log.append("step.ran", "p1", "human:ek", NOW, json!({}));
+    log.save(&st.module("audit")).expect("save again");
+
+    let back = symbiotd::audit::AuditLog::load(&st.module("audit"));
+    assert_eq!(back.len(), 3);
+    assert!(matches!(back.verify(), symbiotd::audit::VerifyResult::Ok));
+    assert_eq!(back.records()[0]["kind"], "plan.created");
+    assert_eq!(back.records()[2]["kind"], "step.ran");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_hole_in_the_stored_chain_stops_the_load_instead_of_closing_over_it() {
+    // Skipping an unreadable row would renumber everything after it and
+    // report a chain that verifies — the one answer this must never give
+    // about a log with a hole in it. The records up to the hole are
+    // returned, so what IS vouched for is still vouched for.
+    let (dir, st) = store("hole");
+    let mut log = symbiotd::audit::AuditLog::from_records(Vec::new(), None);
+    for i in 0..5 {
+        log.append("plan.created", &format!("p{i}"), "human:ek", NOW, json!({}));
+    }
+    log.save(&st.module("audit")).expect("save");
+    // Corrupt the third row the way a partial write would.
+    st.module("audit").put("00000002", &json!({"kind": "plan.created"})).expect("put");
+
+    let back = symbiotd::audit::AuditLog::load(&st.module("audit"));
+    assert_eq!(back.len(), 2, "the load stops at the hole");
+    assert!(matches!(back.verify(), symbiotd::audit::VerifyResult::Ok),
+            "and what came back is a sound chain, not a half one claiming to be whole");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_tampered_row_is_caught_on_the_way_back_in() {
+    // Someone edits the database. The chain has to notice, name the first
+    // broken record, and say which half failed.
+    let (dir, st) = store("tamper");
+    let mut log = symbiotd::audit::AuditLog::from_records(Vec::new(), None);
+    for i in 0..4 {
+        log.append("step.ran", &format!("p{i}"), "human:ek", NOW, json!({"i": i}));
+    }
+    log.save(&st.module("audit")).expect("save");
+
+    // Change what a record SAYS, keeping its hash — the edit a tamperer
+    // would actually make.
+    let mut r2: Value = st.module("audit").get("00000002").unwrap().unwrap();
+    r2["actor"] = json!("human:someone-else");
+    st.module("audit").put("00000002", &r2).expect("put");
+
+    let back = symbiotd::audit::AuditLog::load(&st.module("audit"));
+    assert_eq!(back.len(), 4, "the row still parses, so it still loads");
+    let v = back.verify();
+    assert!(!matches!(v, symbiotd::audit::VerifyResult::Ok), "the edit must be caught");
+    assert_eq!(back.checked(v), 2, "two records verified before the break");
+    // The back-link still matches, so this is a CONTENT break: that record
+    // was altered, rather than the chain being cut. Different incidents.
+    assert_eq!(back.break_kind(v), Some("content"));
+    assert_eq!(back.broken_id(v).as_deref(), r2["id"].as_str());
+    let _ = std::fs::remove_dir_all(&dir);
+}

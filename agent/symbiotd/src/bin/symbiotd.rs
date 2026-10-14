@@ -262,7 +262,34 @@ fn main() {
         // restart is worse than losing the alert: the user dealt with it, and
         // it comes back demanding to be dealt with again, which is how a list
         // stops being trusted.
-        w.alerts = symbiotd::alert::Alerts::load(&store.lock().expect("store").module("alerts"));
+        {
+            let guard = store.lock().expect("store");
+            w.alerts = symbiotd::alert::Alerts::load(&guard.module("alerts"));
+            // The audit chain, read back and CHECKED. A chain that no longer
+            // verifies is the one thing this Agent must not keep quiet
+            // about: the log exists to be evidence, and evidence nobody
+            // flagged as broken is worse than none.
+            w.audit = symbiotd::audit::AuditLog::load(&guard.module("audit"));
+            let v = w.audit.verify();
+            match v {
+                symbiotd::audit::VerifyResult::Ok if !w.audit.is_empty() => {
+                    eprintln!("symbiotd: {} audit records restored, chain verifies",
+                              w.audit.len());
+                }
+                symbiotd::audit::VerifyResult::Ok => {}
+                symbiotd::audit::VerifyResult::Broken { .. } => {
+                    eprintln!(
+                        "symbiotd: WARNING the audit chain does NOT verify: {} of {} \
+                         records check out, the break is at {} ({}). The log has been \
+                         altered since it was written.",
+                        w.audit.checked(v),
+                        w.audit.len(),
+                        w.audit.broken_id(v).unwrap_or_else(|| "?".into()),
+                        w.audit.break_kind(v).unwrap_or("?"),
+                    );
+                }
+            }
+        }
         w.alert_store = Some(store.clone());
         if !w.alerts.is_empty() {
             eprintln!("symbiotd: {} alerts restored", w.alerts.len());
@@ -410,6 +437,19 @@ fn main() {
                 // Published outside the lock: a subscriber's filter is its
                 // own work and holding the write lock through it would stall
                 // every triage click for the duration.
+                // The audit chain is appended to by every write the socket
+                // serves, so it is flushed on the pipeline's turn rather
+                // than inside each call: `save` only writes the rows that
+                // are not there yet, so a turn with nothing new costs one
+                // `keys()`.
+                {
+                    let w = write_for_rules.lock().expect("write");
+                    let guard = store.lock().expect("store");
+                    if let Err(e) = w.audit.save(&guard.module("audit")) {
+                        eprintln!("symbiotd: could not save the audit log: {e}");
+                    }
+                }
+
                 if !st.alerts.is_empty() {
                     // Persisted before publishing, for the same reason events
                     // are stored before being published: a subscriber told

@@ -91,12 +91,17 @@ change the machine, and the difference matters:
   at the top of `agent/symbiotd/rules/default.yaml` for which and why. What
   does ship fires on real activity: a program run from /tmp, a program run
   from a hidden folder outside $HOME, and a port opened to the network.
-- **Alerts persist; the audit log does not.** Alerts are written to the
-  encrypted store, so the inbox and every triage decision survive a restart.
-  The audit chain is still in memory, so the record of WHO acknowledged
-  something is lost on restart even though the acknowledgement itself is
-  kept — the alert's own `history` keeps the actor, which is the part a
-  reader needs, but `audit.query` starts empty.
+- **Alerts and the audit chain both persist.** Both are written to the
+  encrypted store, so the inbox, every triage decision and the hash-chained
+  record of who made it survive a restart. The chain is VERIFIED on load and
+  the Agent says so either way: "chain verifies", or a warning naming how
+  many records checked out, where the break is and which half failed. A log
+  that no longer verifies is the one thing it must not keep quiet about.
+- **Retention does not prune either yet.** Events have a retention pass;
+  alerts and audit records grow until the disk does. The audit log is
+  append-only by design (`tool-api.md` §1: "read-only; no delete/edit method
+  exists") and pruning it needs the segment markers `audit.rs` already
+  supports but nothing calls.
 - **The inbox polls.** There is no `alerts.subscribe`, so the App asks
   `alerts.query` every few seconds. An ACT NOW alert can be one interval old
   before its desktop notification fires.

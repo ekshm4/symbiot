@@ -104,6 +104,58 @@ impl AuditLog {
         &self.records
     }
 
+    /// Write the chain to the encrypted store.
+    ///
+    /// One row per record, keyed by `nnnnnnnn` so `keys()` returns them in
+    /// chain order — the ORDER is load-bearing here in a way it is not for
+    /// alerts. Each record's hash covers the one before it, so reading them
+    /// back in the wrong order breaks the chain, and a broken chain is
+    /// indistinguishable from tampering. Zero-padded for that reason: `10`
+    /// sorts before `9` as a string.
+    ///
+    /// Append-only, and that is the point of a hash chain: this writes the
+    /// rows that are not there yet and never rewrites one. `audit.query`
+    /// serves reads and `tool-api.md` §1 says it plainly — "read-only; no
+    /// delete/edit method exists".
+    pub fn save(&self, store: &crate::store::ModuleStore<'_>) -> Result<(), crate::store::StoreError> {
+        let have = store.keys().unwrap_or_default().len();
+        // `pruned_to` is a key, not a record, so it is not part of the count.
+        let have = have.saturating_sub(usize::from(self.pruned_to.is_some()));
+        for (i, r) in self.records.iter().enumerate().skip(have) {
+            store.put(&format!("{i:08}"), r)?;
+        }
+        if let Some(h) = &self.pruned_to {
+            store.put("pruned_to", &serde_json::json!(h))?;
+        }
+        Ok(())
+    }
+
+    /// Read the chain back.
+    ///
+    /// A row that no longer parses STOPS the load rather than being skipped.
+    /// Skipping one would renumber everything after it and report a chain
+    /// that verifies — which is the one answer this must never give about a
+    /// log with a hole in it. The records up to the hole are returned, and
+    /// `verify` then has a chain it can actually vouch for.
+    pub fn load(store: &crate::store::ModuleStore<'_>) -> Self {
+        let mut records = Vec::new();
+        let mut pruned_to = None;
+        let mut keys = store.keys().unwrap_or_default();
+        keys.sort();
+        for k in keys {
+            if k == "pruned_to" {
+                pruned_to = store.get(&k).ok().flatten().and_then(|v| v.as_str().map(String::from));
+                continue;
+            }
+            match store.get(&k) {
+                Ok(Some(r)) if r["hash"].is_string() => records.push(r),
+                // A hole, not a bad apple. Stop here.
+                _ => break,
+            }
+        }
+        Self { records, pruned_to }
+    }
+
     pub fn len(&self) -> usize {
         self.records.len()
     }

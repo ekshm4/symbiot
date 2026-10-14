@@ -82,9 +82,22 @@ change the machine, and the difference matters:
   `ps`'s `%CPU` column reports. One read of `/proc` cannot produce a live
   sample, and the answer carries `cpu_basis: "lifetime_average"` so the
   number is not mistaken for "right now".
-- **No anomaly or malware detection.** The Services Tree has a flag for it
-  and the Agent never sets one. A guessed flag would teach the user to
-  distrust the real one the first time it appeared.
+- **No ML detection.** Alerts come from rules only (`detector.type: "rule"`).
+  The anomaly model is a later increment, so `ml.score` is never present and
+  the Services Tree's own malware flag is never set — a guessed flag would
+  teach the user to distrust the real one the first time it appeared.
+- **Three rules ship**, and that is a floor rather than a set: the ones that
+  would be most useful need data this build does not capture. See the comment
+  at the top of `agent/symbiotd/rules/default.yaml` for which and why. What
+  does ship fires on real activity: a program run from /tmp, a program run
+  from a hidden folder outside $HOME, and a port opened to the network.
+- **The alerts list is in memory and does not survive a restart.** Events are
+  stored and encrypted; alerts are not yet. A restart therefore clears the
+  inbox, and a finding you had acknowledged comes back as new if the rule
+  fires again. The events behind it are still in the store.
+- **The inbox polls.** There is no `alerts.subscribe`, so the App asks
+  `alerts.query` every few seconds. An ACT NOW alert can be one interval old
+  before its desktop notification fires.
 
 ## Enrichment and data
 

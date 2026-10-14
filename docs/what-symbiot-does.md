@@ -56,6 +56,12 @@ See `../packaging/KNOWN-LIMITATIONS.md`. The short version: encrypted QUIC
 traffic is seen but not inspected, and no geographic database ships, so the map
 has no country names.
 
+Alerts come from rules, and three ship — a program run from /tmp, a program
+run from a hidden folder outside your home directory, and a port opened to
+your network. They fire on real activity. The ones that would be most useful
+need data this build does not capture yet (no DNS, no geographic lookups), and
+the inbox is held in memory, so a restart clears it.
+
 The buttons that change things are connected now, with one honest exception.
 "Mark it expected" really does mark it, and revoking a paired device really
 revokes it. **"Block it" does not yet block**: it works out the firewall rule,

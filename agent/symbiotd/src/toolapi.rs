@@ -749,6 +749,10 @@ fn dispatch(
         // Reads /proc directly rather than through `Services`: there is no
         // per-call state to hold, and threading a proc root through every
         // construction site would be a field that only a test ever sets.
+        "rules.list" => {
+            let st = svc.write.lock().expect("write");
+            ok(id, st.rules.to_json())
+        }
         "pairing.list_clients" => {
             let st = svc.write.lock().expect("write");
             let items: Vec<Value> = st
@@ -857,6 +861,10 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
         // Reads /proc directly rather than through `Services`: there is no
         // per-call state to hold, and threading a proc root through every
         // construction site would be a field that only a test ever sets.
+        "rules.list" => {
+            let st = svc.write.lock().expect("write");
+            ok(id, st.rules.to_json())
+        }
         "pairing.list_clients" => {
             let st = svc.write.lock().expect("write");
             let items: Vec<Value> = st

@@ -7,7 +7,8 @@ import { BridgeAgentClient } from "./dev/bridgeAgent";
 import { createActionsAgent } from "./features/actions/socketAgent";
 import { queryAlerts } from "./features/user-layer";
 import {
-  DEMO_DESTINATIONS, DEMO_MACHINE, DEMO_ROLLUPS, DEMO_TREE, demoAlerts,
+  DEMO_AUDIT, DEMO_DESTINATIONS, DEMO_MACHINE, DEMO_ROLLUPS, DEMO_RULES,
+  DEMO_TREE, demoAlerts,
 } from "./testkit/demo";
 import "./ui/tokens.css";
 import "./app.css";
@@ -92,6 +93,12 @@ createRoot(document.getElementById("root")!).render(
       // (RFC 5737 / RFC 3849) that routes nowhere, so nothing here can be
       // mistaken for this machine's own traffic.
       machineName={bridgeClient ? undefined : DEMO_MACHINE}
+      demoAudit={
+        bridgeClient
+          ? undefined
+          : { records: DEMO_AUDIT, chain: { ok: true, checked: DEMO_AUDIT.length } }
+      }
+      demoRules={bridgeClient ? undefined : DEMO_RULES}
       demoVisual={
         bridgeClient
           ? undefined

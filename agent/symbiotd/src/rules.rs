@@ -257,6 +257,7 @@ pub fn get_path<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
 }
 
 /// Behaviour 2's index: category -> rules, plus the rules that match any.
+#[derive(Default)]
 pub struct RuleSet {
     by_category: HashMap<String, Vec<usize>>,
     any_category: Vec<usize>,
@@ -297,6 +298,60 @@ impl RuleSet {
 
     pub fn enabled_count(&self) -> usize {
         self.rules.iter().filter(|r| r.enabled).count()
+    }
+
+    /// What `rules.list` answers — behaviour 1's "show the ones that did not
+    /// load, with their error".
+    ///
+    /// A rule that failed to parse is listed BESIDE the ones that work, not
+    /// omitted: a file that half-loads is the worst outcome, because the
+    /// Agent starts, the list looks normal, and the rule the user was relying
+    /// on is simply not there. Here it is visible, with the reason.
+    ///
+    /// The `match` condition is deliberately NOT serialised. It is the one
+    /// field that cannot be rendered as a sentence, and a screen showing a
+    /// nested boolean tree teaches nobody anything — the plain summary the
+    /// rule writes is what a reader needs, and `mode` plus `category` say
+    /// what it does.
+    pub fn to_json(&self) -> Value {
+        let mut items: Vec<Value> = self
+            .rules
+            .iter()
+            .map(|r| {
+                serde_json::json!({
+                    "id": r.id,
+                    "enabled": r.enabled,
+                    "mode": match r.mode {
+                        Mode::Alert => "alert",
+                        Mode::LabelCandidate => "label_candidate",
+                    },
+                    "category": r.category,
+                    "severity": r.output.severity,
+                    "alert_category": r.output.category,
+                    "confidence": r.output.confidence,
+                    // The sentence a user would read if this rule fired. It is
+                    // the template, unfilled — which is the honest thing to
+                    // show for a rule that has not fired.
+                    "what": r.output.summary.get("what"),
+                    "suppressed": self.suppressed.get(&r.id).copied().unwrap_or(0),
+                    "created_by": r.created_by,
+                    "error": Value::Null,
+                })
+            })
+            .collect();
+        items.extend(self.disabled.iter().map(|d| {
+            serde_json::json!({
+                "id": d.id,
+                "enabled": false,
+                "mode": Value::Null,
+                "error": d.error,
+            })
+        }));
+        serde_json::json!({
+            "items": items,
+            "enabled": self.enabled_count(),
+            "disabled": self.disabled.len(),
+        })
     }
 }
 

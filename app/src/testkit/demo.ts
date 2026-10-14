@@ -19,6 +19,8 @@
 // It is only reached when there is no bridge. With a bridge the App shows the
 // real Agent and none of this is loaded.
 
+import type { AuditRecord } from "../features/actions/types";
+import type { RuleRow } from "../features/rules/RulesView";
 import type { Alert } from "../features/user-layer/types";
 import type { DestinationRecord, ProcessNode, ProcessRollup } from "../features/visual/types";
 
@@ -182,4 +184,60 @@ export const DEMO_TREE: readonly ProcessNode[] = [
       node(4120, "curl", "sleeping · 1 thread", 0.0),
     ]),
   ]),
+];
+
+// ---------------------------------------------------------------- audit
+
+/**
+ * A short audit trail, in the order the Agent writes one: a plan created, a
+ * human confirming it, the step running. It is the shape that makes the
+ * screen judgeable — one row of each kind — not a tour of every outcome.
+ */
+export const DEMO_AUDIT: readonly AuditRecord[] = [
+  {
+    id: "d-a3", at: "2026-10-14T20:03:40.000Z",
+    actor: { type: "human" as const, id: "human:you", display: "You" },
+    kind: "ToolCall", subject: "plan-0002",
+    input: {}, outcome: { kind: "ok" as const }, detail: {},
+    prev_hash: "b".repeat(64), hash: "c".repeat(64),
+  },
+  {
+    id: "d-a2", at: "2026-10-14T20:03:12.000Z",
+    actor: { type: "human" as const, id: "human:you", display: "You" },
+    kind: "Confirm", subject: "plan-0002",
+    input: {}, outcome: { kind: "ok" as const }, detail: {},
+    prev_hash: "a".repeat(64), hash: "b".repeat(64),
+  },
+  {
+    id: "d-a1", at: "2026-10-14T20:01:40.000Z",
+    actor: { type: "operator" as const, id: "operator:dev-bridge", display: "dev-bridge" },
+    kind: "PlanChange", subject: "plan-0002",
+    input: {}, outcome: { kind: "denied" as const, code: "DENIED_BY_ACTOR" }, detail: {},
+    prev_hash: "0".repeat(64), hash: "a".repeat(64),
+  },
+];
+
+// ---------------------------------------------------------------- rules
+
+/** The three rules that actually ship, as `rules.list` returns them. */
+export const DEMO_RULES: readonly RuleRow[] = [
+  {
+    id: "program-ran-from-tmp", enabled: true, mode: "alert", category: "process",
+    severity: 3, alert_category: "malware", confidence: "medium",
+    what: "{process.name} ran from /tmp, a folder anything can write to.",
+    suppressed: 0, created_by: null, error: null,
+  },
+  {
+    id: "program-ran-from-a-hidden-system-directory", enabled: true, mode: "alert",
+    category: "process", severity: 3, alert_category: "persistence",
+    confidence: "medium",
+    what: "{process.name} ran from a hidden folder in a system directory.",
+    suppressed: 0, created_by: null, error: null,
+  },
+  {
+    id: "new-listening-port", enabled: true, mode: "alert", category: "network",
+    severity: 3, alert_category: "misconfiguration", confidence: "medium",
+    what: "Port {source.port} is open to other machines (program: {process.name}).",
+    suppressed: 2, created_by: null, error: null,
+  },
 ];

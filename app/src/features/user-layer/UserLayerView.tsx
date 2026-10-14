@@ -16,6 +16,7 @@ import { useAlertFeed } from "./alerts/feed";
 import { selectCountsByRisk, selectOpenAlerts } from "./alerts/slice";
 import { DetailsPanel } from "./details/DetailsPanel";
 import { OverallStatus } from "./risk/OverallStatus";
+import { PageHeader } from "../../ui/page";
 import type { Alert, AiExplainer, DesktopNotifier, SuggestedAction, ViewMode } from "./types";
 import { mkEventOnlyAlert } from "./details/eventAlert";
 
@@ -90,8 +91,16 @@ export function UserLayerView({
       data-testid="user-layer"
       style={{ display: "grid", gridTemplateColumns: open ? "1fr 420px" : "1fr", height: "100%" }}
     >
-      <div style={{ display: "grid", gap: "var(--sp-4)", padding: "var(--sp-4)", overflow: "auto" }}>
-        <OverallStatus counts={selectCountsByRisk(state)} />
+      <div style={{ display: "grid", gap: "var(--sp-4)", padding: "var(--sp-6)",
+                    overflow: "auto", alignContent: "start", maxWidth: "84rem" }}>
+        {/* The page header every screen in the redesign shares. This one had
+            none at all: a main screen with no title is one a user lands on
+            from a link or a badge with nothing telling them where they are. */}
+        <PageHeader
+          title="Alerts"
+          description="What needs you, and what to do about it. Nothing here acts on its own."
+          aside={<OverallStatus counts={selectCountsByRisk(state)} />}
+        />
         {unsupported ? (
           // Not the inbox's empty state: "no alerts" would tell the user this
           // machine is clear when in fact nothing is looking.

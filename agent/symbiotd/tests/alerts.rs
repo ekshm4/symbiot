@@ -656,3 +656,51 @@ fn pruning_below_the_cap_does_nothing_at_all() {
     assert!(log.prune_to(3, NOW).is_none(), "exactly at the cap is not over it");
     assert_eq!(log.len(), 3, "and nothing was appended");
 }
+
+#[test]
+fn rules_list_shows_the_ones_that_failed_to_load_too() {
+    // Behaviour 1. A file that half-loads is the worst outcome: the Agent
+    // starts, the list looks normal, and the rule the user was relying on is
+    // simply not there. Listed WITH its error, it is visibly missing.
+    let yaml = std::fs::read_to_string("rules/default.yaml").expect("rules");
+    let (ok, _) = parse_rules(&yaml, "default.yaml");
+    let broken = symbiotd::rules::DisabledRule {
+        id: "r-broken".into(),
+        error: "match: unknown operator \"maybe\"".into(),
+    };
+    let set = symbiotd::rules::RuleSet::new(ok, vec![broken]);
+
+    let v = set.to_json();
+    assert_eq!(v["enabled"], 3);
+    assert_eq!(v["disabled"], 1);
+    let items = v["items"].as_array().expect("items");
+    assert_eq!(items.len(), 4, "three that loaded and one that did not");
+
+    let failed = items.iter().find(|i| i["id"] == "r-broken").expect("the broken one");
+    assert_eq!(failed["enabled"], false);
+    assert!(failed["error"].as_str().unwrap().contains("unknown operator"),
+            "the REASON travels with it, or the row says only that something is wrong");
+
+    // A working rule carries what a reader needs: what it would say, how bad,
+    // and what kind of thing it is.
+    let tmp = items.iter().find(|i| i["id"] == "program-ran-from-tmp").expect("the tmp rule");
+    assert_eq!(tmp["enabled"], true);
+    assert_eq!(tmp["mode"], "alert");
+    assert_eq!(tmp["severity"], 3);
+    assert_eq!(tmp["alert_category"], "malware");
+    assert!(tmp["what"].as_str().unwrap().contains("/tmp"));
+    assert!(tmp["error"].is_null());
+    // The match condition is NOT in it: a nested boolean tree on screen
+    // teaches nobody anything.
+    assert!(tmp["match"].is_null());
+}
+
+#[test]
+fn an_empty_ruleset_answers_none_rather_than_panicking() {
+    // `RuleSet::default()` is what `WriteState` starts with before the daemon
+    // hands over the loaded set, and what `mem::take` leaves behind for the
+    // length of a pump turn. Either way it has to answer.
+    let v = symbiotd::rules::RuleSet::default().to_json();
+    assert_eq!(v["enabled"], 0);
+    assert_eq!(v["items"].as_array().unwrap().len(), 0);
+}

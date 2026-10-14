@@ -20,11 +20,17 @@ import { TopBar } from "./shell/TopBar";
 import { Sidebar } from "./shell/Sidebar";
 import { createFakeWindowApi, type WindowApi } from "./shell/windowApi";
 import { createViewRegistry } from "./shell/views";
+import { createNavigator, initialView } from "./shell/Navigator";
+import { useNavigatorShortcuts } from "./shell/shortcuts";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
 import type { Alert } from "./features/user-layer/types";
 import { createVisualViews, type VisualViewData } from "./features/visual/views";
 import { useVisualData } from "./features/visual/useVisualData";
 import { useActionRunner } from "./features/actions/ActionRunner";
+import { AuditView } from "./features/audit/AuditView";
+import { RulesView } from "./features/rules/RulesView";
+import { useRulesData } from "./features/rules/useRulesData";
+import { useAuditData } from "./features/audit/useAuditData";
 import { HomeView } from "./features/home/HomeView";
 import { useHomeData } from "./features/home/useHomeData";
 import type { AiChunk, AiExplainer } from "./features/user-layer/types";
@@ -33,7 +39,8 @@ import { StatusBar } from "./features/status-bar/StatusBar";
 import { EventStreamView } from "./features/event-stream/EventStreamView";
 import { EmptyState } from "./ui/components";
 import type { AgentClient, AgentStatus } from "./contracts/types";
-import type { ActionsAgent } from "./features/actions/types";
+import type { ActionsAgent, AuditRecord, ChainStatus } from "./features/actions/types";
+import type { RuleRow } from "./features/rules/RulesView";
 
 export interface AppProps {
   agent: AgentClient | null;
@@ -61,6 +68,9 @@ export interface AppProps {
   pollAlerts?: () => Promise<readonly Alert[]>;
   /** Shown in the top bar's machine pill. */
   machineName?: string;
+  /** Demo rows for the two screens that read through their own hooks. */
+  demoAudit?: { records: readonly AuditRecord[]; chain: ChainStatus };
+  demoRules?: readonly RuleRow[];
   /**
    * Stand-in data for the Globe and the Services Tree.
    *
@@ -96,7 +106,7 @@ function UserLayerNow({
 
 export function App({
   agent, windowApi, closeToTray = false, actions = null, pollAlerts,
-  machineName, demoVisual,
+  machineName, demoVisual, demoAudit, demoRules,
 }: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   // One service for the window: the status bar's Dark and Pro toggles both
@@ -112,8 +122,25 @@ export function App({
     [],
   );
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
-  const [activeId, setActiveId] = useState("home");
   const [collapsed, setCollapsed] = useState(false);
+
+  // `Navigator` rather than a `useState`, which is what this was.
+  //
+  // It is the spec'd service (navigation-and-tabs behaviour 5): it records
+  // history, so Alt+← and Alt+→ work, and it carries deep-link params, which
+  // is how one screen opens another AT something — "show me this address on
+  // the globe" rather than "show me the globe". It was built, tested and
+  // reached by nothing.
+  //
+  // `initialView` seeds it from the window's hash, so a view is linkable.
+  const nav = useMemo(
+    () => createNavigator({ initial: { viewId: initialView() } }),
+    [],
+  );
+  const [target, setTarget] = useState(() => nav.current());
+  useEffect(() => nav.onChange(setTarget), [nav]);
+  useNavigatorShortcuts({ nav });
+  const activeId = target.viewId;
 
   useEffect(() => {
     if (!agent) {
@@ -161,10 +188,24 @@ export function App({
   // failure — a user learns why instead of watching a click do nothing.
   const action = useActionRunner(actions);
 
+  const liveAudit = useAuditData(actions);
+  const liveRules = useRulesData(agent);
+  // Same rule as the visual demo: the caller decides it is a demo run, and
+  // the stand-in applies only while nothing real has arrived.
+  const audit = demoAudit && liveAudit.records.length === 0
+    ? { ...demoAudit, error: null }
+    : liveAudit;
+  const rules = demoRules && liveRules.rules.length === 0
+    ? { rules: demoRules, error: null }
+    : liveRules;
+
   // What the Home screen counts, and what the sidebar badges.
   const home = useHomeData(agent, { status, visual: visual.data, pollAlerts });
 
-  const goto = useCallback((id: string) => setActiveId(id), []);
+  const goto = useCallback(
+    (id: string, params?: Record<string, string>) => nav.go(id, params),
+    [nav],
+  );
 
   const registry = useMemo(() => {
     const r = createViewRegistry();
@@ -203,6 +244,26 @@ export function App({
         ),
     });
 
+    r.register({
+      id: "rules",
+      title: "Rules",
+      area: "main",
+      order: 55,
+      section: "Act",
+      render: () => <RulesView rules={rules.rules} error={rules.error} />,
+    });
+
+    r.register({
+      id: "audit",
+      title: "Audit log",
+      area: "main",
+      order: 60,
+      section: "Act",
+      render: () => (
+        <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
+      ),
+    });
+
     // ACT — what needs the user.
     r.registerAll(
       userLayerViews(() => (
@@ -215,7 +276,7 @@ export function App({
     );
 
     return r;
-  }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto]);
+  }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto, audit, rules]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 

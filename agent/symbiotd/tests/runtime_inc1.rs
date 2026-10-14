@@ -129,17 +129,14 @@ fn sighup_reload() {
     }
     assert_eq!(unsafe { kill(child.id() as i32, 1) }, 0, "SIGHUP failed");
 
-    // The reload runs on the pipeline loop's next turn — but "the next turn"
-    // is not 800 ms when the rest of the suite is running beside it. This
-    // waited a fixed 800 ms and failed the moment the box got busy, which is
-    // the classic fixed-sleep timing test: it passes alone and fails in CI,
-    // and the failure says nothing about the product.
-    //
-    // A longer window only costs time when the behaviour is actually broken.
-    std::thread::sleep(std::time::Duration::from_secs(5));
+    // Wait for the LINE, not for a guess at how long the box will take.
+    let err = wait_for_stderr(
+        &mut child,
+        "SIGHUP reloaded config",
+        std::time::Duration::from_secs(20),
+    );
     let _ = unsafe { kill(child.id() as i32, 15) };
-    let out = child.wait_with_output().expect("wait");
-    let err = String::from_utf8_lossy(&out.stderr);
+    let _ = child.wait();
 
     assert!(
         err.contains("SIGHUP reloaded config"),
@@ -179,13 +176,22 @@ fn sighup_with_a_broken_config_keeps_the_running_one() {
         fn kill(pid: i32, sig: i32) -> i32;
     }
     unsafe { kill(child.id() as i32, 1) };
-    std::thread::sleep(std::time::Duration::from_millis(800));
+    // Wait for the refusal, not for a guess at how long the box will take.
+    let err = wait_for_stderr(
+        &mut child,
+        "keeping the running config",
+        std::time::Duration::from_secs(20),
+    );
 
-    // Still alive, and it said why rather than failing silently.
-    assert!(child.try_wait().expect("try_wait").is_none(), "the Agent exited on a bad reload");
+    // Still alive, and it said why rather than failing silently. The exit
+    // status is in the message because "the Agent exited" is not a diagnosis:
+    // exit 3 is another symbiotd holding the lock, a signal means something
+    // outside the test killed it, and a panic is the bug this asserts against.
+    if let Some(st) = child.try_wait().expect("try_wait") {
+        panic!("the Agent exited on a bad reload with {st}\nstderr:\n{err}");
+    }
     let _ = unsafe { kill(child.id() as i32, 15) };
-    let out = child.wait_with_output().expect("wait");
-    let err = String::from_utf8_lossy(&out.stderr);
+    let _ = child.wait();
     assert!(err.contains("keeping the running config"), "{err}");
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -203,4 +209,53 @@ fn the_rate_limit_is_live_settable() {
     q.set_rate_limit(0);
     assert_eq!(q.rate_limit(), 1);
     let _ = q.emit("process", "start", json!({"@timestamp": "t"}));
+}
+
+/// Read a child's piped stderr until `needle` appears, or `deadline` passes.
+///
+/// A fixed sleep was the wrong instrument here and cost three diagnosis
+/// cycles: 800 ms, then 5 s, each passing alone and failing under the full
+/// suite, where twenty-odd test binaries compete and the daemon may not be
+/// scheduled for seconds. The failure then said nothing about the product.
+///
+/// Waiting for the LINE is both faster when it works — it returns the moment
+/// the daemon logs, usually under a second — and bounded when it does not.
+/// The reader runs on its own thread because the pipe must keep being drained
+/// or the child blocks writing to a full buffer.
+fn wait_for_stderr(
+    child: &mut std::process::Child,
+    needle: &str,
+    deadline: std::time::Duration,
+) -> String {
+    use std::io::Read;
+    use std::sync::{Arc, Mutex};
+
+    let mut pipe = child.stderr.take().expect("stderr was piped");
+    let buf = Arc::new(Mutex::new(String::new()));
+    let sink = buf.clone();
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        while let Ok(n) = pipe.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            sink.lock()
+                .expect("stderr buffer")
+                .push_str(&String::from_utf8_lossy(&chunk[..n]));
+        }
+    });
+
+    let start = std::time::Instant::now();
+    loop {
+        {
+            let got = buf.lock().expect("stderr buffer");
+            if got.contains(needle) {
+                return got.clone();
+            }
+        }
+        if start.elapsed() >= deadline {
+            return buf.lock().expect("stderr buffer").clone();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }

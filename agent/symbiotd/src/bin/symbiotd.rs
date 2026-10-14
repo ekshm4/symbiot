@@ -332,6 +332,10 @@ fn main() {
         eprintln!("symbiotd: {} rules loaded", set.enabled_count());
         set
     };
+    // One home for the ruleset: the detect pass matches against it and
+    // `rules.list` serves it, and two copies would be two answers to "which
+    // rules are running".
+    write_state.lock().expect("write").rules = ruleset;
 
     let stopping = Arc::new(AtomicBool::new(false));
     // Behaviour 6: SIGHUP reloads config without a restart.
@@ -434,15 +438,24 @@ fn main() {
                     // empty — and no rule that ships uses a `lists.*` field,
                     // which is checked by a test rather than assumed.
                     let lists = std::collections::HashMap::new();
+                    // Taken out for the turn and put back, like the other
+                    // fields: `w` is borrowed mutably for `w.alerts`, so the
+                    // ruleset cannot also be borrowed from it.
+                    let rules = std::mem::take(&mut w.rules);
                     let det = symbiotd::pipeline::Detection {
-                        rules: &ruleset,
+                        rules: &rules,
                         lists: &lists,
                         alerts: &mut w.alerts,
                         agent_id: &agent_id_for_alerts,
                     };
-                    symbiotd::pipeline::pump(
+                    let st = symbiotd::pipeline::pump(
                         &queue, &normalizer, &store, &live, Some(&health), &now, Some(det),
-                    )
+                    );
+                    // PUT IT BACK. Taken and not returned, the second turn
+                    // would match against an empty ruleset and `rules.list`
+                    // would answer "none" — on an Agent that loaded three.
+                    w.rules = rules;
+                    st
                 };
                 // Published outside the lock: a subscriber's filter is its
                 // own work and holding the write lock through it would stall

@@ -273,6 +273,27 @@ pub fn shipped() -> Vec<Value> {
             obj(json!({}), json!([])),
         ),
         read_tool(
+            "rules.list",
+            "Detection rules",
+            "Shows the rules that decide what becomes an alert.",
+            "rules-engine behaviour 1. Rules that FAILED to load are listed \
+             beside the working ones with their error, because a file that \
+             half-loads is the worst outcome: the Agent starts, the list \
+             looks normal, and the rule the user relied on is not there. The \
+             `match` condition is not serialised — a nested boolean tree \
+             teaches nobody anything, and the rule's own plain summary is \
+             what a reader needs.",
+            obj(json!({}), json!([])),
+            obj(
+                json!({
+                    "items": {"type": "array"},
+                    "enabled": {"type": "integer"},
+                    "disabled": {"type": "integer"},
+                }),
+                json!(["items"]),
+            ),
+        ),
+        read_tool(
             "pairing.list_clients",
             "Paired devices",
             "Shows the devices that have been paired with this machine.",

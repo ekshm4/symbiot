@@ -215,6 +215,13 @@ pub struct WriteState {
     /// and when there is nowhere to write, the caller is told rather than
     /// being given a success that will not survive.
     pub alert_store: Option<std::sync::Arc<std::sync::Mutex<crate::store::EventStore>>>,
+    /// The rules this Agent loaded.
+    ///
+    /// Here rather than beside the pipeline because BOTH sides need it: the
+    /// detect pass matches against it on every batch, and `rules.list` reads
+    /// it over the socket. Two copies would be two answers to "which rules
+    /// are running".
+    pub rules: crate::rules::RuleSet,
 }
 
 impl Default for WriteState {
@@ -230,6 +237,7 @@ impl Default for WriteState {
             capture: None,
             alerts: crate::alert::Alerts::default(),
             alert_store: None,
+            rules: crate::rules::RuleSet::new(Vec::new(), Vec::new()),
         }
     }
 }

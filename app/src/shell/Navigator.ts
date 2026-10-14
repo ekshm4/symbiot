@@ -81,3 +81,21 @@ export function createNavigator({ initial, limit = 100 }: NavigatorOptions): Nav
     },
   };
 }
+
+/**
+ * The view the window should open on, from `#view=<id>`.
+ *
+ * A deep link is what makes a screen referenceable — in a bug report, in a
+ * note to yourself, in a command palette result. The hash rather than the
+ * path because the App is a file:// bundle inside Tauri, where a path means
+ * nothing.
+ *
+ * An unknown id is not rejected here: the shell already falls back to its
+ * first view when the active id matches nothing, and duplicating that
+ * decision in two places is how the two come to disagree.
+ */
+export function initialView(fallback = "home", hash?: string): string {
+  const h = hash ?? (typeof location === "undefined" ? "" : location.hash);
+  const m = /[#&]view=([A-Za-z0-9_-]+)/.exec(h);
+  return m ? m[1] : fallback;
+}

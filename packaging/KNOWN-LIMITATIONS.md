@@ -25,21 +25,72 @@ non-empty; keeping it honest is a human job.
 - **Loopback traffic is off by default.** On a developer machine it is most
   of the traffic; `capture.network.include_loopback` turns it on.
 
+## Writes: what lands, and what only gets recorded
+
+The plan lifecycle is served (`actions.plan`, `actions.confirm`,
+`actions.get`, `actions.list`, `actions.cancel`, `actions.retry_step`,
+`actions.skip_step`, `audit.query`), and `tools/dev/check_tools.py` passes:
+every tool the App calls in production is served. Two of those writes do not
+change the machine, and the difference matters:
+
+- **`response.block_ip` does NOT apply the block.** It computes the `nft`
+  change set, records it, and returns `applied: false` with the reason —
+  running the rule needs privilege the daemon does not have in this build,
+  and there is no privileged helper yet. The App shows this as a warning, not
+  as "Done". A security tool reporting a block that did not happen is the one
+  answer a user cannot check for themselves, so it says which it was
+  (`writeapi.rs: a_block_reports_that_it_was_not_applied`, and the same over
+  the socket).
+- **`response.unblock_ip`** has the same limit, for the same reason.
+- **`destinations.set_verdict` and `pairing.revoke_client` are real.** The
+  verdict lands in the cache with the previous value as its undo and the
+  person's name in the destination's history; the revocation removes the
+  client immediately and writes a pairing audit record. Neither needs
+  privilege.
+- **Nothing runs without its gate.** Under the default profile
+  (`routine-maintenance`) every write waits for a human, submitting a plan
+  runs nothing, and the Agent refuses a confirmation from any actor that is
+  not `human` or `remote_human` — including the dev bridge, which connects as
+  `operator:dev-bridge` precisely so it cannot stand in for consent.
+- **`actions.pause` and `actions.resume` are not implemented.** They are in
+  `tool-api.md` §1; the App's client throws a named error rather than
+  returning the plan unchanged, which would look like a pause that silently
+  did not happen.
+- **No live plan updates.** There is no `actions.subscribe`, so the App learns
+  a plan's new state from the reply to its own confirm. One App sees its own
+  work; a second App watching the same plan does not update until it asks.
+
 ## Not yet built
 
-- **Write and destructive tools are not served.** The Agent serves six read
-  tools. The App already has UI for `destinations.set_verdict`,
-  `response.block_ip` and `pairing.revoke_client`, and those three buttons
-  cannot work until the plan lifecycle (PLAN → CONFIRM → EXECUTE) lands.
-  `tools/dev/check_tools.py` names them and fails while they dangle.
 - **`capture.pause` has no caller.** The pause state is correct and shared
-  between the reporter and the queue, but no tool sets it yet, for the same
-  reason: it is a write.
+  between the reporter and the queue, but no tool sets it yet.
 - **`lookups.update` is not registered.** Atomic list replacement works and
-  is tested; exposing it needs the plan lifecycle.
+  is tested; exposing it needs increment 2's list management.
+- **Pairing cannot happen, and would not survive a restart.** Remote access
+  needs a TLS stack that is not available offline (no `rustls`, no `rcgen`),
+  so no client can pair. The client list is also held in memory: once pairing
+  works, a restart would silently unpair every device. `pairing.list_clients`
+  returns an empty list and says both things in its answer, because an empty
+  list otherwise reads as "nothing is paired".
+- **The process tree's CPU figure is a lifetime average**, not an
+  instantaneous sample — `(utime+stime)/(uptime-starttime)`, which is what
+  `ps`'s `%CPU` column reports. One read of `/proc` cannot produce a live
+  sample, and the answer carries `cpu_basis: "lifetime_average"` so the
+  number is not mistaken for "right now".
+- **No anomaly or malware detection.** The Services Tree has a flag for it
+  and the Agent never sets one. A guessed flag would teach the user to
+  distrust the real one the first time it appeared.
 
 ## Enrichment and data
 
+- **Network capture is a `/proc` poller, not a kernel probe.** `ebpf-network`
+  wants probes on connect/accept/close. This build polls `/proc/net/{tcp,udp}`,
+  which has two honest limits: a connection that opens and closes between two
+  polls is never seen, and process attribution needs `/proc/<pid>/fd`, which a
+  non-root user can only read for its own processes. Every event it emits
+  carries `symbiot.capture_method: "proc_poll"` so nothing downstream mistakes
+  it for probe data, and unattributed flows are counted rather than hidden.
+  Byte counts and durations are absent, not zero.
 - **No GeoIP database ships.** With no `.mmdb` in `/var/lib/symbiot/geo/`,
   `destination.geo.*` and `destination.as.*` are absent and `system.status`
   reports `geo: unavailable`. Fields are left absent rather than blank, so

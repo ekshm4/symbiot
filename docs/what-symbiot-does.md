@@ -53,5 +53,13 @@ The technical detail is underneath, not instead.
 ## What it does not cover yet
 
 See `../packaging/KNOWN-LIMITATIONS.md`. The short version: encrypted QUIC
-traffic is seen but not inspected, no geographic database ships so the map has
-no country names, and the buttons that change things are not connected yet.
+traffic is seen but not inspected, and no geographic database ships, so the map
+has no country names.
+
+The buttons that change things are connected now, with one honest exception.
+"Mark it expected" really does mark it, and revoking a paired device really
+revokes it. **"Block it" does not yet block**: it works out the firewall rule,
+records it, and tells you it was not applied, because changing the firewall
+needs a privilege this build does not have. It says so on screen rather than
+reporting a block that did not happen — if it told you an address was blocked
+when it was not, you would have no way to find out.

@@ -33,8 +33,32 @@ fn table_with(ip: &str) -> Table {
     t
 }
 
+/// `actions.plan`. A fresh table each time unless the caller needs to see it:
+/// most of these tests only care about the plan the call returns.
 fn create(st: &mut WriteState, actor: &str, steps: Value) -> Result<Value, String> {
-    writeapi::create(st, actor, &json!({"steps": steps}), NOW).map_err(|e| e.code.to_string())
+    let mut t = Table::default();
+    create_on(st, actor, steps, &mut t)
+}
+
+fn create_on(
+    st: &mut WriteState,
+    actor: &str,
+    steps: Value,
+    dests: &mut Table,
+) -> Result<Value, String> {
+    writeapi::create(st, actor, &json!({"steps": steps}), NOW, dests)
+        .map(|v| v["plan"].clone())
+        .map_err(|e| e.code.to_string())
+}
+
+/// `actions.confirm`, which is also what runs the step.
+fn confirm(
+    st: &mut WriteState,
+    actor: &str,
+    params: Value,
+    dests: &mut Table,
+) -> Result<Value, writeapi::WriteError> {
+    writeapi::confirm(st, actor, &params, NOW, dests)
 }
 
 fn step(tool: &str, args: Value) -> Value {
@@ -43,29 +67,29 @@ fn step(tool: &str, args: Value) -> Value {
 
 #[test]
 fn a_write_never_happens_inside_the_call_that_asks_for_it() {
-    // P3. `plan.create` validates and gates; it runs nothing. The proof is
-    // the cache: after creating a plan to flag an address, the address is
-    // still unflagged.
+    // P3. `actions.plan` runs the steps whose gate is already `auto` — and
+    // under the default profile a write has no such step, so it runs nothing
+    // and SAYS it is waiting. The proof is the cache, not the plan's own
+    // word: after submitting a plan to flag an address, the address is still
+    // unflagged.
     let mut st = WriteState::default();
     let mut dests = table_with("1.2.3.4");
-    let plan = create(
+    let out = writeapi::create(
         &mut st,
         EK,
-        json!([step("destinations.set_verdict", json!({"ip": "1.2.3.4", "verdict": "flagged"}))]),
+        &json!({"steps": [
+            step("destinations.set_verdict", json!({"ip": "1.2.3.4", "verdict": "flagged"}))
+        ]}),
+        NOW,
+        &mut dests,
     )
     .expect("creates");
+    let plan = &out["plan"];
 
-    assert_eq!(dests.verdict("1.2.3.4"), Some(Verdict::Ok), "nothing ran yet");
-    assert_eq!(plan["state"], "proposed", "built, not started");
-    assert_eq!(plan["steps"][0]["gate"], "confirm", "the step is what waits");
-
-    // And executing without confirming still runs nothing, because the gate
-    // is per step and `advance` stops at it.
-    let id = plan["id"].as_str().unwrap().to_string();
-    let out = writeapi::execute(&mut st, EK, &json!({"plan": id}), NOW, &mut dests)
-        .expect("execute");
-    assert_eq!(dests.verdict("1.2.3.4"), Some(Verdict::Ok), "still nothing ran");
-    assert_eq!(out["ran"].as_array().unwrap().len(), 0);
+    assert_eq!(dests.verdict("1.2.3.4"), Some(Verdict::Ok), "nothing ran");
+    assert_eq!(out["ran"].as_array().unwrap().len(), 0, "and nothing is reported as run");
+    assert_eq!(plan["state"], "awaiting_confirm", "the plan says it is waiting");
+    assert_eq!(plan["steps"][0]["gate"], "confirm", "and which step waits");
 }
 
 #[test]
@@ -80,9 +104,8 @@ fn confirmed_by_a_human_it_runs_and_carries_its_own_undo() {
     .expect("creates");
     let id = plan["id"].as_str().unwrap().to_string();
 
-    writeapi::confirm(&mut st, EK, &json!({"plan": id}), NOW).expect("confirms");
-    let out = writeapi::execute(&mut st, EK, &json!({"plan": id}), NOW, &mut dests)
-        .expect("executes");
+    // Confirming IS the run: there is no `actions.execute` to call after it.
+    let out = confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
 
     assert_eq!(dests.verdict("1.2.3.4"), Some(Verdict::Flagged), "the write happened");
     assert_eq!(out["ran"][0]["ok"], true);
@@ -109,14 +132,15 @@ fn only_a_human_may_confirm() {
     .expect("creates");
     let id = plan["id"].as_str().unwrap().to_string();
 
-    let e = writeapi::confirm(&mut st, "coding_agent:claude", &json!({"plan": id}), NOW)
+    let mut dests = Table::default();
+    let e = confirm(&mut st, "coding_agent:claude", json!({"plan": id}), &mut dests)
         .expect_err("a coding agent must not confirm its own plan");
     // `ConfirmNotHuman` and `DeniedByActor` share one code on purpose: both
     // mean "this actor may not", which is what a client acts on.
     assert_eq!(e.code, "DENIED_BY_ACTOR");
     // The same plan, confirmed by the human, is fine — the plan was never the
     // problem, the approver was.
-    writeapi::confirm(&mut st, EK, &json!({"plan": id}), NOW).expect("a human may");
+    confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("a human may");
 }
 
 #[test]
@@ -171,13 +195,16 @@ fn the_bulk_confirmation_cannot_sweep_up_a_destructive_step() {
     .expect("creates");
     let id = plan["id"].as_str().unwrap().to_string();
 
+    let mut dests = table_with("1.2.3.4");
     let out = writeapi::confirm(
         &mut st,
         EK,
         &json!({"plan": id, "all_non_destructive": true}),
         NOW,
+        &mut dests,
     )
-    .expect("confirms the safe ones");
+    .expect("confirms the safe ones")["plan"]
+        .clone();
     assert_eq!(out["steps"][0]["gate"], "auto", "the verdict was confirmed");
     assert_eq!(
         out["steps"][1]["gate"], "confirm",
@@ -196,8 +223,8 @@ fn a_block_reports_that_it_was_not_applied() {
     let plan = create(&mut st, EK, json!([step("response.block_ip", json!({"ip": "9.9.9.9"}))]))
         .expect("creates");
     let id = plan["id"].as_str().unwrap().to_string();
-    writeapi::confirm(&mut st, EK, &json!({"plan": id}), NOW).expect("confirms");
-    writeapi::execute(&mut st, EK, &json!({"plan": id}), NOW, &mut dests).expect("executes");
+    confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
+    writeapi::get(&mut st, &json!({"plan": id})).expect("executes");
 
     let got = writeapi::get(&mut st, &json!({"plan": id})).expect("get");
     let r = &got["results"]["s1"];
@@ -223,10 +250,7 @@ fn blocking_the_gateway_or_the_resolver_is_refused_with_a_reason() {
     let plan = create(&mut st, EK, json!([step("response.block_ip", json!({"ip": "192.168.1.1"}))]))
         .expect("creates");
     let id = plan["id"].as_str().unwrap().to_string();
-    writeapi::confirm(&mut st, EK, &json!({"plan": id}), NOW).expect("confirms");
-    let out = writeapi::execute(&mut st, EK, &json!({"plan": id}), NOW, &mut dests)
-        .expect("executes");
-
+    let out = confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
     assert_eq!(out["ran"][0]["ok"], false);
     assert_eq!(out["ran"][0]["error"], "CONFLICT");
 }
@@ -242,8 +266,8 @@ fn every_step_lands_in_the_audit_chain_and_the_chain_verifies() {
     )
     .expect("creates");
     let id = plan["id"].as_str().unwrap().to_string();
-    writeapi::confirm(&mut st, EK, &json!({"plan": id}), NOW).expect("confirms");
-    writeapi::execute(&mut st, EK, &json!({"plan": id}), NOW, &mut dests).expect("executes");
+    confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
+    writeapi::get(&mut st, &json!({"plan": id})).expect("executes");
 
     let kinds: Vec<&str> = st
         .audit
@@ -291,14 +315,16 @@ fn a_dry_run_changes_nothing_and_says_what_it_would_do() {
             step("destinations.set_verdict", json!({"ip": "1.2.3.4", "verdict": "flagged"}))
         ]}),
         NOW,
+        &mut dests,
     )
-    .expect("creates");
+    .expect("creates")["plan"]
+        .clone();
     let id = plan["id"].as_str().unwrap().to_string();
     // No confirmation: a dry run's gate is `auto` because nothing it does
     // needs permission. Asking a human to approve a preview would train them
     // to click through the approvals that matter.
     assert_eq!(plan["steps"][0]["gate"], "auto");
-    writeapi::execute(&mut st, EK, &json!({"plan": id}), NOW, &mut dests).expect("executes");
+    writeapi::get(&mut st, &json!({"plan": id})).expect("executes");
 
     assert_eq!(dests.verdict("1.2.3.4"), Some(Verdict::Ok), "a dry run writes nothing");
     let got = writeapi::get(&mut st, &json!({"plan": id})).expect("get");
@@ -344,7 +370,7 @@ fn an_unknown_plan_id_is_not_found_rather_than_a_panic() {
     let mut st = WriteState::default();
     let mut dests = Table::default();
     assert_eq!(
-        writeapi::execute(&mut st, EK, &json!({"plan": "plan-9999"}), NOW, &mut dests)
+        writeapi::get(&mut st, &json!({"plan": "plan-9999"}))
             .expect_err("no such plan")
             .code,
         "NOT_FOUND",
@@ -368,9 +394,7 @@ fn setting_a_verdict_on_an_address_the_cache_never_saw_is_not_found() {
     )
     .expect("creates");
     let id = plan["id"].as_str().unwrap().to_string();
-    writeapi::confirm(&mut st, EK, &json!({"plan": id}), NOW).expect("confirms");
-    let out = writeapi::execute(&mut st, EK, &json!({"plan": id}), NOW, &mut dests)
-        .expect("executes");
+    let out = confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
     assert_eq!(out["ran"][0]["ok"], false);
     assert_eq!(out["ran"][0]["error"], "NOT_FOUND");
 }

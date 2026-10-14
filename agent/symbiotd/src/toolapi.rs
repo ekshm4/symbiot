@@ -193,31 +193,35 @@ fn write_call(
     let actor = actor.unwrap_or("copilot:anonymous");
     let now = crate::normalize::now_rfc3339();
     let mut st = svc.write.lock().expect("write");
+
+    // The destinations table is taken out of the pipeline for the duration of
+    // the call, because `destinations.set_verdict` writes to it. Taking it out
+    // and putting it back in ONE place keeps the two locks from nesting in
+    // two different orders, which is how a deadlock gets in.
+    let mut p = svc.pipeline.lock().expect("pipeline");
+    let mut dests = std::mem::take(&mut p.destinations);
+
     let r = match method {
-        "plan.create" => crate::writeapi::create(&mut st, actor, params, &now),
-        "plan.confirm" => crate::writeapi::confirm(&mut st, actor, params, &now),
-        "plan.get" => crate::writeapi::get(&mut st, params),
-        "plan.execute" => {
-            // The destinations table is borrowed for the duration of the run
-            // because `destinations.set_verdict` writes to it. Taking it out
-            // and putting it back keeps the two locks from nesting in two
-            // different orders in two places, which is how a deadlock gets
-            // in.
-            let mut p = svc.pipeline.lock().expect("pipeline");
-            let mut dests = std::mem::take(&mut p.destinations);
-            let out = crate::writeapi::execute(&mut st, actor, params, &now, &mut dests);
-            p.destinations = dests;
-            out
+        "actions.plan" => crate::writeapi::create(&mut st, actor, params, &now, &mut dests),
+        "actions.confirm" => crate::writeapi::confirm(&mut st, actor, params, &now, &mut dests),
+        "actions.cancel" => crate::writeapi::cancel(&mut st, actor, params, &now),
+        "actions.retry_step" | "actions.skip_step" => {
+            crate::writeapi::step_control(&mut st, actor, method, params, &now, &mut dests)
         }
+        "actions.get" => crate::writeapi::get(&mut st, params),
+        "actions.list" => Ok(crate::writeapi::list(&st)),
+        "audit.query" => Ok(crate::writeapi::audit_query(&st, params)),
         other => Err(crate::writeapi::WriteError {
-            message: format!("{other} is not a write method"),
+            message: format!("{other} is not an actions method"),
             code: "NOT_FOUND",
         }),
     };
+    p.destinations = dests;
+
     match r {
         Ok(v) => ok(id, v),
         Err(e) => {
-            // The code carries the meaning; the numeric code follows the
+            // The data code carries the meaning; the numeric code follows the
             // shape tool-api.md already uses for each.
             let num = match e.code {
                 "INVALID_ARGS" => -32602,
@@ -629,17 +633,23 @@ fn dispatch(
                              d["effect"].as_str().unwrap_or("write")),
                     "NEEDS_PLAN",
                 ),
-                // A write arrives with the plan that authorised it. The
-                // plan is where the gate was decided, so this is a lookup,
-                // not a second decision.
+                // A write arrives naming the plan that authorised it. The
+                // plan is where the gate was decided and where the step ran,
+                // so this returns that plan rather than running anything a
+                // second time — a tool call that re-ran a confirmed step
+                // would apply it twice.
                 _ => {
                     let p = params.get("plan").cloned().unwrap_or(json!({}));
                     let plan_id = p.as_str().map(|s| json!({"plan": s})).unwrap_or(p);
-                    write_call(svc, actor, "plan.execute", &plan_id, id)
+                    write_call(svc, actor, "actions.get", &plan_id, id)
                 }
             }
         }
-        "plan.create" | "plan.confirm" | "plan.execute" | "plan.get" =>
+        // `tool-api.md` §1's actions and audit methods. There is no
+        // `actions.execute`: `actions.plan` runs what needs no permission and
+        // `actions.confirm` runs the step it confirms.
+        "actions.plan" | "actions.confirm" | "actions.cancel" | "actions.retry_step"
+        | "actions.skip_step" | "actions.get" | "actions.list" | "audit.query" =>
             write_call(svc, actor, method, params, id),
         "events.query" => {
             let limit = params["limit"].as_u64().unwrap_or(200);

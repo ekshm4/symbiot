@@ -745,24 +745,27 @@ fn the_whole_lifecycle_runs_over_the_socket_and_changes_the_cache() {
     // arrives `flagged` from its own signals (`verdict_source: computed`), so
     // the plan sets `watch` — a value the cache would never compute for it,
     // which makes the change observable instead of coincidental.
-    let created = rpc(&mut c, 1, "plan.create", json!({"steps": [
+    let created = rpc(&mut c, 1, "actions.plan", json!({"steps": [
         {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "watch"}}
     ]}));
-    let plan = created["result"]["id"].as_str().expect("a plan id").to_string();
-    assert_eq!(created["result"]["state"], "proposed");
-    assert_eq!(created["result"]["steps"][0]["gate"], "confirm",
+    let plan = created["result"]["plan"]["id"].as_str().expect("a plan id").to_string();
+    assert_eq!(created["result"]["plan"]["state"], "awaiting_confirm",
+               "the plan reports that it is waiting, rather than leaving the \
+                client to work it out from the gates");
+    assert_eq!(created["result"]["plan"]["steps"][0]["gate"], "confirm",
                "a write under the default profile waits for a human");
 
-    // Executing before confirming runs nothing. This is P3 over the wire.
-    let early = rpc(&mut c, 2, "plan.execute", json!({"plan": plan}));
-    assert_eq!(early["result"]["ran"].as_array().unwrap().len(), 0, "{early}");
+    // Submitting runs nothing, because the one step is gated. This is P3
+    // over the wire: there is no `actions.execute` a client could call to
+    // skip the confirmation, and submitting does not double as one.
+    assert_eq!(created["result"]["ran"].as_array().unwrap().len(), 0, "{created}");
     let still = call(&mut c, 3, "destinations.get", json!({"ip": "9.9.9.9"}));
     assert_eq!(still["result"]["destination"]["verdict"], "flagged",
                "unchanged, and still the COMPUTED verdict: {still}");
     assert_eq!(still["result"]["destination"]["verdict_source"], "computed");
 
-    rpc(&mut c, 4, "plan.confirm", json!({"plan": plan}));
-    let ran = rpc(&mut c, 5, "plan.execute", json!({"plan": plan}));
+    // Confirming is what runs it.
+    let ran = rpc(&mut c, 4, "actions.confirm", json!({"plan": plan}));
     assert_eq!(ran["result"]["ran"][0]["ok"], true, "{ran}");
 
     let after = call(&mut c, 6, "destinations.get", json!({"ip": "9.9.9.9"}));
@@ -787,18 +790,17 @@ fn a_block_over_the_socket_says_it_was_not_applied() {
     let mut c = connect(&r);
     hello_as(&mut c, "human:ek");
 
-    let created = rpc(&mut c, 1, "plan.create", json!({"steps": [
+    let created = rpc(&mut c, 1, "actions.plan", json!({"steps": [
         {"tool": "response.block_ip", "args": {"ip": "9.9.9.9"}}
     ]}));
-    let plan = created["result"]["id"].as_str().expect("a plan id").to_string();
-    assert_eq!(created["result"]["steps"][0]["effect"], "destructive");
+    let plan = created["result"]["plan"]["id"].as_str().expect("a plan id").to_string();
+    assert_eq!(created["result"]["plan"]["steps"][0]["effect"], "destructive");
 
-    rpc(&mut c, 2, "plan.confirm", json!({"plan": plan}));
-    let ran = rpc(&mut c, 3, "plan.execute", json!({"plan": plan}));
+    let ran = rpc(&mut c, 2, "actions.confirm", json!({"plan": plan}));
     assert_eq!(ran["result"]["ran"][0]["ok"], true, "the step ran: {ran}");
     assert_eq!(ran["result"]["ran"][0]["applied"], false, "but nothing was applied");
 
-    let got = rpc(&mut c, 4, "plan.get", json!({"plan": plan}));
+    let got = rpc(&mut c, 3, "actions.get", json!({"plan": plan}));
     let res = &got["result"]["results"]["s1"];
     assert!(res["not_applied_because"].as_str().unwrap().contains("privilege"),
             "the reason must name the privilege: {res}");
@@ -813,7 +815,7 @@ fn a_client_that_never_said_who_it_is_cannot_write() {
     let r = start("anonwrite");
     let mut c = connect(&r);
     hello(&mut c);
-    let reply = rpc(&mut c, 1, "plan.create", json!({"steps": [
+    let reply = rpc(&mut c, 1, "actions.plan", json!({"steps": [
         {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "ok"}}
     ]}));
     assert_eq!(reply["error"]["data"]["code"], "DENIED_BY_ACTOR", "{reply}");

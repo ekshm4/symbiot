@@ -1,5 +1,12 @@
-//! The write path over the socket — `plan.create`, `plan.confirm`,
-//! `plan.execute`, and the tools they run.
+//! The write path over the socket — `actions.plan`, `actions.confirm`,
+//! `actions.get` and friends, and the tools they run.
+//!
+//! The method names are `tool-api.md` §1's, and that list has no
+//! `actions.execute`: submitting a plan runs the steps whose gate is already
+//! `auto`, and CONFIRMING a step is what runs that one. There is no separate
+//! "now do it" call, which is the right shape — a confirm that did not run
+//! the step would leave the user wondering whether anything happened, and an
+//! execute that ran unconfirmed steps would be P3 with extra steps.
 //!
 //! `toolapi.rs` answered every write with "the plan lifecycle is not in
 //! increment 0". Three buttons in the App called straight through it:
@@ -178,16 +185,22 @@ impl From<PlanError> for WriteError {
     }
 }
 
-/// `plan.create`: validate and gate, run NOTHING.
+/// `actions.plan`: validate, gate, and run as far as the gates already allow.
 ///
-/// The returned plan carries each step's gate, so the App can show the
-/// confirmation for exactly the steps that need one instead of asking about
-/// all of them or none.
+/// A step gated `auto` runs here — "auto" means the profile, the effect and
+/// the actor all permit it without asking, so stopping to ask anyway would
+/// train the user to click through the asks that matter. A step gated
+/// `confirm` runs nothing and waits, which under the default profile
+/// (`routine-maintenance`) is every write.
+///
+/// The returned plan carries each step's gate, so the App can ask about
+/// exactly the steps that need it instead of all of them or none.
 pub fn create(
     st: &mut WriteState,
     actor: &str,
     params: &Value,
     now: &str,
+    dests: &mut Table,
 ) -> Result<Value, WriteError> {
     let steps = params["steps"]
         .as_array()
@@ -213,7 +226,6 @@ pub fn create(
     let id = st.new_id();
     let dry_run = params["dry_run"].as_bool().unwrap_or(false);
     let plan = Plan::build(&id, actor, &requests, &write_facts, st.profiles.active(), dry_run)?;
-    let out = plan.to_json();
     st.audit.append(
         "plan.created",
         &id,
@@ -222,9 +234,11 @@ pub fn create(
         json!({"steps": plan.steps.len(), "dry_run": dry_run,
                "profile": st.profiles.active_name()}),
     );
-    st.plans.insert(id, Held { plan, results: HashMap::new() });
+    st.plans.insert(id.clone(), Held { plan, results: HashMap::new() });
     st.evict();
-    Ok(out)
+    // Then run what needs no permission. `advance` is what stops at the first
+    // gate, so this cannot run a step that was waiting for a human.
+    run(st, actor, &id, now, dests)
 }
 
 fn held<'a>(st: &'a mut WriteState, params: &Value) -> Result<&'a mut Held, WriteError> {
@@ -234,7 +248,7 @@ fn held<'a>(st: &'a mut WriteState, params: &Value) -> Result<&'a mut Held, Writ
         .ok_or(WriteError { message: format!("no plan {id}"), code: "NOT_FOUND" })
 }
 
-/// `plan.confirm`: a human agrees to a step.
+/// `actions.confirm`: a human agrees to a step, and the step then runs.
 ///
 /// `Plan::confirm` is what refuses a non-human actor, and `--all-non-destructive`
 /// is what refuses to sweep a destructive step up with the rest. Neither rule
@@ -244,6 +258,7 @@ pub fn confirm(
     actor: &str,
     params: &Value,
     now: &str,
+    dests: &mut Table,
 ) -> Result<Value, WriteError> {
     // Read before the mutable borrow of the plan, because the audit append
     // below needs the state too.
@@ -252,7 +267,6 @@ pub fn confirm(
     let all = params["all_non_destructive"].as_bool().unwrap_or(false);
     let step = params["step"].as_str();
     let confirmed = h.plan.confirm(actor, step, all)?;
-    let out = h.plan.to_json();
     let plan_id = h.plan.id.clone();
     st.audit.append(
         "plan.confirmed",
@@ -261,25 +275,26 @@ pub fn confirm(
         now,
         json!({"steps": confirmed, "profile": profile}),
     );
-    Ok(out)
+    // The confirmation and the run are one act. A confirm that only changed a
+    // gate would leave the user unsure whether anything happened.
+    run(st, actor, &plan_id, now, dests)
 }
 
-/// `plan.execute`: advance the plan as far as its gates allow.
+/// Advance a plan as far as its gates allow, and record what ran.
 ///
-/// Stops at the first step still awaiting a confirmation rather than skipping
-/// it, so "execute" on a plan with an unconfirmed destructive step does the
-/// safe steps and then waits — which is `advance`'s own behaviour, not a
-/// decision made here.
-pub fn execute(
+/// Not a socket method: `tool-api.md` has no `actions.execute`. It is reached
+/// from `actions.plan` and `actions.confirm`, which are the two moments a
+/// plan may legitimately move.
+fn run(
     st: &mut WriteState,
     actor: &str,
-    params: &Value,
+    plan_id: &str,
     now: &str,
     dests: &mut Table,
 ) -> Result<Value, WriteError> {
     let privileged = st.privileged;
     let env = st.env.clone();
-    let h = held(st, params)?;
+    let h = held(st, &json!({"plan": plan_id}))?;
     let dry_run = h.plan.dry_run;
 
     // Collected during the run and appended to the audit afterwards: the
@@ -340,6 +355,88 @@ pub fn execute(
         );
     }
     Ok(json!({"plan": out, "changes": step_states, "ran": done}))
+}
+
+/// `actions.cancel`: stop a plan. Never traps the user in a plan they started.
+pub fn cancel(
+    st: &mut WriteState,
+    actor: &str,
+    params: &Value,
+    now: &str,
+) -> Result<Value, WriteError> {
+    let h = held(st, params)?;
+    h.plan.cancel();
+    let out = h.plan.to_json();
+    let plan_id = h.plan.id.clone();
+    st.audit.append("plan.cancelled", &plan_id, actor, now, json!({}));
+    Ok(out)
+}
+
+/// `actions.retry_step` / `actions.skip_step`: behaviour 8's continuations.
+///
+/// Retrying re-runs immediately, because a retry with no run is a button that
+/// appears to do nothing. Skipping does not, since the point is to move past
+/// the step — the next `actions.confirm` carries the plan on.
+pub fn step_control(
+    st: &mut WriteState,
+    actor: &str,
+    method: &str,
+    params: &Value,
+    now: &str,
+    dests: &mut Table,
+) -> Result<Value, WriteError> {
+    let step = params["step"]
+        .as_str()
+        .ok_or_else(|| invalid("step is required"))?
+        .to_string();
+    let h = held(st, params)?;
+    let plan_id = h.plan.id.clone();
+    match method {
+        "actions.retry_step" => {
+            h.plan.retry_step(&step)?;
+            st.audit.append("step.retried", &plan_id, actor, now, json!({"step": step}));
+            run(st, actor, &plan_id, now, dests)
+        }
+        _ => {
+            h.plan.skip_step(&step)?;
+            let out = h.plan.to_json();
+            st.audit.append("step.skipped", &plan_id, actor, now, json!({"step": step}));
+            Ok(json!({"plan": out, "changes": [], "ran": []}))
+        }
+    }
+}
+
+/// `actions.list`: every plan this Agent is holding, newest id last.
+pub fn list(st: &WriteState) -> Value {
+    let mut ids: Vec<&String> = st.plans.keys().collect();
+    ids.sort();
+    json!({"items": ids.iter().map(|i| st.plans[*i].plan.to_json()).collect::<Vec<_>>()})
+}
+
+/// `audit.query`: the hash-chained log, and whether it still verifies.
+///
+/// The chain status travels WITH the records on purpose. A reader shown the
+/// log without it cannot tell a sound log from a tampered one, and that is
+/// the only thing the chain is for.
+pub fn audit_query(st: &WriteState, params: &Value) -> Value {
+    let limit = params["limit"].as_u64().unwrap_or(200).min(1000) as usize;
+    let items = st.audit.query(
+        params["since"].as_str(),
+        params["until"].as_str(),
+        params["actor"].as_str(),
+        params["kind"].as_str(),
+        params["subject"].as_str(),
+        limit,
+    );
+    let v = st.audit.verify();
+    json!({
+        "items": items,
+        "chain": {
+            "ok": matches!(v, crate::audit::VerifyResult::Ok),
+            "broken_at": st.audit.broken_id(v),
+            "records": st.audit.len(),
+        },
+    })
 }
 
 /// `plan.get`: the plan as it stands, plus what each finished step returned.

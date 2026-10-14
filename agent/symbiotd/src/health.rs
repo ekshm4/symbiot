@@ -152,6 +152,16 @@ impl Health {
         }
     }
 
+    /// Whether capture is paused right now.
+    ///
+    /// `set_paused` already returns nothing and swallows the previous value,
+    /// so a caller that needs to know whether its own call CHANGED anything
+    /// has to read first. `capture.pause` does, because pressing pause twice
+    /// should not report success twice.
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
     /// The current state epoch. A connection compares this with the one it
     /// last sent and pushes when they differ.
     /// Hand the ONE pause flag to the queue. Called once at startup; after

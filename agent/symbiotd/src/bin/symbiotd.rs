@@ -371,6 +371,9 @@ fn main() {
             // cannot would report a block that never happened.
             let mut w = symbiotd::writeapi::WriteState::default();
             w.privileged = unsafe { getuid() } == 0;
+            // The same `Health` the reporter and the queue share, so
+            // `capture.pause` moves the one flag rather than a copy.
+            w.capture = Some(health.clone());
             Arc::new(Mutex::new(w))
         },
     });

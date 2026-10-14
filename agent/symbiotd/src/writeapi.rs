@@ -45,6 +45,7 @@ use std::time::Duration;
 use crate::audit::AuditLog;
 use crate::destinations::Table;
 use crate::plan::{self, Effect, Plan, PlanError, StepRequest, ToolFacts, ToolOutcome};
+use crate::health::Health;
 use crate::pairing::Pairing;
 use crate::profiles::{Gate, ProfileSet};
 use crate::response::{self, Environment};
@@ -83,6 +84,14 @@ pub fn write_facts(name: &str) -> Option<ToolFacts> {
         // a preview of "this device loses access" tells the user nothing the
         // description has not already said.
         "pairing.revoke_client" => ("device_change", Effect::Destructive, false, false),
+        // Pausing blinds the tool, so it is `capture_change` — which
+        // `routine-maintenance` DENIES. That is deliberate: the default
+        // profile does not let anything stop the watching, and a user who
+        // means it switches profile. Resuming is the same category, because
+        // a one-way gate would let a rule pause capture and nothing put it
+        // back.
+        "capture.pause" => ("capture_change", Effect::Write, true, true),
+        "capture.resume" => ("capture_change", Effect::Write, true, true),
         _ => return None,
     };
     Some(ToolFacts {
@@ -141,6 +150,12 @@ fn describe(tool: &str, args: &Value) -> String {
             "take away the access of the paired device {}",
             args["client_id"].as_str().unwrap_or("named in this step"),
         ),
+        // Says what stops, not just "pause capture": a user agreeing to this
+        // is agreeing to stop seeing what the machine does.
+        "capture.pause" => "stop recording what this machine does — nothing is \
+                            watched until capture is resumed"
+            .to_string(),
+        "capture.resume" => "start recording what this machine does again".to_string(),
         other => crate::plan::describe_generic(other, args),
     }
 }
@@ -180,6 +195,12 @@ pub struct WriteState {
     /// revoke path is wired now so it is not written for the first time on
     /// the day someone needs to cut a device off.
     pub pairing: Pairing,
+    /// The live capture state, so `capture.pause` can actually pause.
+    ///
+    /// `Option` because a unit test has no daemon: `None` means this process
+    /// has no capture to pause, and the tool says that rather than reporting
+    /// a pause nobody performed.
+    pub capture: Option<std::sync::Arc<Health>>,
 }
 
 impl Default for WriteState {
@@ -192,6 +213,7 @@ impl Default for WriteState {
             env: Environment::default(),
             privileged: false,
             pairing: Pairing::default(),
+            capture: None,
         }
     }
 }
@@ -397,6 +419,10 @@ fn run(
     // `st.plans` mutably, so the invoker cannot reach another field of `st`
     // while it runs — the same reason the destinations table is passed in.
     let mut pairing = std::mem::take(&mut st.pairing);
+    // Cloned rather than taken: `Health` is behind an `Arc` and shared with
+    // the capture thread, so taking it would leave the daemon's own state
+    // somewhere else for the duration of the run.
+    let capture = st.capture.clone();
     let h = held(st, &json!({"plan": plan_id}))?;
     let dry_run = h.plan.dry_run;
 
@@ -416,6 +442,7 @@ fn run(
             dry_run: dry || dry_run,
             dests,
             pairing: &mut pairing,
+            capture: capture.as_deref(),
             env: &env,
             privileged,
         });
@@ -584,6 +611,7 @@ struct PerformArgs<'a> {
     dry_run: bool,
     dests: &'a mut Table,
     pairing: &'a mut Pairing,
+    capture: Option<&'a Health>,
     env: &'a Environment,
     privileged: bool,
 }
@@ -595,7 +623,7 @@ struct PerformArgs<'a> {
 /// the plan has already decided it may run.
 fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
     let PerformArgs {
-        tool, args, actor, now, dry_run, dests, pairing, env, privileged,
+        tool, args, actor, now, dry_run, dests, pairing, capture, env, privileged,
     } = p;
     match tool {
         "destinations.set_verdict" => {
@@ -690,6 +718,32 @@ fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
                 // machine, by someone with root.
                 "undo": Value::Null,
                 "audit": crate::pairing::revocation_audit(&client, actor, now),
+            }))
+        }
+        "capture.pause" | "capture.resume" => {
+            let pause = tool == "capture.pause";
+            if dry_run {
+                return Ok(json!({
+                    "would": if pause { "stop recording" } else { "start recording" },
+                    "applied": false, "dry_run": true,
+                }));
+            }
+            let h = capture.ok_or(WriteError {
+                message: "this process has no capture to change".into(),
+                code: "MODULE_DISABLED",
+                step: None,
+            })?;
+            let was = h.is_paused();
+            h.set_paused(pause);
+            Ok(json!({
+                "paused": pause,
+                "applied": true,
+                // Re-pausing an already-paused Agent is reported rather than
+                // hidden: the step succeeded and changed nothing, and a user
+                // who pressed pause twice should not be told it worked twice.
+                "changed": was != pause,
+                "undo": {"tool": if pause { "capture.resume" } else { "capture.pause" },
+                         "args": {}},
             }))
         }
         other => Err(WriteError {

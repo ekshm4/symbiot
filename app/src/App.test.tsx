@@ -28,11 +28,74 @@ describe("the increment 0 shell", () => {
   });
 
   it("proposes a capture change rather than performing one", async () => {
+    // The proposal now goes through the real confirm flow, so what the user
+    // sees is the flow's own answer instead of a placeholder line. With no
+    // `actions` client there is nothing to plan WITH, and the runner says so
+    // — which is the honest outcome and is still, importantly, not an
+    // execution: nothing was asked of the Agent.
     const agent = new FakeAgentClient("a", {});
     render(<App agent={agent} windowApi={createFakeWindowApi()} />);
     await userEvent.click(screen.getByRole("button", { name: "Pause capture" }));
-    // Shown, not silently dropped, and not executed.
-    expect(screen.getByTestId("proposal").textContent).toContain("capture.pause");
+    expect(screen.getByTestId("action-error").textContent).toContain(
+      "No Agent is connected",
+    );
+    agent.dispose();
+  });
+
+  it("with an actions client, pausing opens the confirm dialog", async () => {
+    // The same click, with the write path present. The point of the test is
+    // the ORDER: a dialog, not a pause.
+    const agent = new FakeAgentClient("a", {});
+    let planned: unknown = null;
+    const actions = {
+      id: "a",
+      info: { hostname: "h", role: "owner" as const },
+      plan: async (draft: unknown) => {
+        planned = draft;
+        return {
+          ok: true as const,
+          plan: {
+            id: "plan-1", title: "Pause recording", goal: "",
+            created: "2026-10-14T10:00:00Z",
+            requested_by: { type: "human" as const, id: "human:ek", display: "ek" },
+            source: "user_request" as const, profile: "full-control",
+            state: "proposed" as const, agent_id: "a",
+            steps: [{
+              id: "s1", index: 1, tool: "capture.pause", args: {},
+              description: "stop recording what this machine does",
+              technical: "capture.pause {}",
+              category: "capture_change" as const, effect: "write" as const,
+              reversible: true, gate: "confirm" as const,
+              state: "awaiting_confirm" as const,
+            }],
+          },
+        };
+      },
+      confirm: async () => { throw new Error("not reached"); },
+      cancel: async () => { throw new Error("x"); },
+      pause: async () => { throw new Error("x"); },
+      resume: async () => { throw new Error("x"); },
+      retryStep: async () => { throw new Error("x"); },
+      skipStep: async () => { throw new Error("x"); },
+      get: async () => null,
+      subscribePlans: () => () => {},
+      dryRun: async () => ({ ok: false as const,
+        error: { code: "CONFLICT" as const, message: "x", retryable: false } }),
+      auditQuery: async () => ({ items: [], cursor: null }),
+      auditVerify: async () => ({ ok: true as const, checked: 0 }),
+    };
+    render(
+      <App agent={agent} actions={actions} windowApi={createFakeWindowApi()} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Pause capture" }));
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByText(/stop recording/)).toBeTruthy();
+    expect((planned as { steps: { tool: string }[] }).steps[0].tool).toBe(
+      "capture.pause",
+    );
+    // The pill still says CAPTURING: nothing has been paused.
+    expect(screen.getByText("CAPTURING")).toBeInTheDocument();
     agent.dispose();
   });
 

@@ -246,6 +246,32 @@ pub fn shipped() -> Vec<Value> {
                 json!(["ip"]),
             ),
         ),
+        write_tool(
+            "capture.pause",
+            "Pause recording",
+            "Stops recording what this machine does.",
+            "capture-core. `capture_change`, which the default profile \
+             (routine-maintenance) DENIES — nothing stops the watching \
+             without the user switching profile deliberately. The pause flag \
+             is shared with the event queue, so a paused Agent both reports \
+             paused and stops emitting; it used to be two flags that could \
+             disagree.",
+            "capture_change",
+            "write",
+            "capture.resume",
+            obj(json!({}), json!([])),
+        ),
+        write_tool(
+            "capture.resume",
+            "Resume recording",
+            "Starts recording what this machine does again.",
+            "capture-core. Also `capture_change`: a one-way gate would let \
+             something pause capture with nothing able to put it back.",
+            "capture_change",
+            "write",
+            "capture.pause",
+            obj(json!({}), json!([])),
+        ),
         read_tool(
             "pairing.list_clients",
             "Paired devices",

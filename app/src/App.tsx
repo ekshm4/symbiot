@@ -56,7 +56,8 @@ export function App({ agent, windowApi, closeToTray = false, actions = null }: A
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
   const [activeId, setActiveId] = useState("stream");
-  const [proposed, setProposed] = useState<string | null>(null);
+  // Removed with the proposal line below: the status bar's pause now goes
+  // through the real confirm flow, so there is nothing to hold.
 
   useEffect(() => {
     if (!agent) {
@@ -161,19 +162,22 @@ export function App({ agent, windowApi, closeToTray = false, actions = null }: A
         {/* The confirm dialog, the denial and the outcome all land here:
             inside `main`, so they sit with the screen that proposed. */}
         {action.overlay}
-        {proposed ? (
-          // Step 1 has no ActionUI yet, so a proposal is SHOWN rather than
-          // silently dropped. The App never performs the write itself.
-          <p className="t-meta" data-testid="proposal"
-             style={{ color: "var(--warn)", padding: "0 var(--sp-4)" }}>
-            proposed: {proposed} — confirmation UI arrives with the action layer
-          </p>
-        ) : null}
       </main>
       <StatusBar
         status={status}
         reconnect={agent ? null : "no Agent configured"}
-        onProposeCapture={agent ? (next) => setProposed(`capture.${next}`) : undefined}
+        onProposeCapture={
+          agent
+            ? (next) =>
+                action.ui.proposeTool({
+                  tool: `capture.${next}`,
+                  args: {},
+                  describe:
+                    next === "pause" ? "Pause recording" : "Resume recording",
+                  proposedBy: "user",
+                })
+            : undefined
+        }
       />
     </div>
   );

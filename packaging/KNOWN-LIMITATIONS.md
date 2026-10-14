@@ -62,8 +62,13 @@ change the machine, and the difference matters:
 
 ## Not yet built
 
-- **`capture.pause` has no caller.** The pause state is correct and shared
-  between the reporter and the queue, but no tool sets it yet.
+- **Pausing capture is denied by the default profile.** `capture.pause` and
+  `capture.resume` are served and real — they move the one flag the reporter
+  and the queue share — but their category is `capture_change`, which
+  `routine-maintenance` denies. That is deliberate: nothing stops the
+  watching unless the user switches to `full-control` on purpose. The status
+  bar shows the refusal and names the category, so it is clear what to
+  change.
 - **`lookups.update` is not registered.** Atomic list replacement works and
   is tested; exposing it needs increment 2's list management.
 - **Pairing cannot happen, and would not survive a restart.** Remote access

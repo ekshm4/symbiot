@@ -657,3 +657,83 @@ fn the_description_names_the_device_being_cut_off() {
     assert!(d.contains(&id), "the device has to be named: {d}");
     assert!(d.contains("take away"), "{d}");
 }
+
+// ---------------------------------------------------------------- capture
+
+#[test]
+fn pausing_capture_is_denied_by_the_default_profile() {
+    // Deliberate, not an oversight: `routine-maintenance` denies
+    // `capture_change`, so nothing stops the watching unless the user
+    // switches profile on purpose. The refusal names the category, so the
+    // status bar can say WHICH setting to change.
+    let mut st = WriteState::default();
+    let mut dests = Table::default();
+    let e = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"steps": [step("capture.pause", json!({}))]}),
+        NOW,
+        &mut dests,
+    )
+    .expect_err("the default profile must deny it");
+    assert_eq!(e.code, "DENIED_BY_PROFILE");
+    assert!(e.message.contains("capture_change"), "{}", e.message);
+}
+
+#[test]
+fn with_full_control_a_human_can_pause_and_it_really_pauses() {
+    let mut st = WriteState::default();
+    st.profiles.set_active("full-control", EK).expect("a human may switch");
+    let health = std::sync::Arc::new(symbiotd::health::Health::new("0.1.0"));
+    st.capture = Some(health.clone());
+    let mut dests = Table::default();
+
+    let out = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"steps": [step("capture.pause", json!({}))]}),
+        NOW,
+        &mut dests,
+    )
+    .expect("creates");
+    let id = out["plan"]["id"].as_str().unwrap().to_string();
+    assert_eq!(out["plan"]["steps"][0]["gate"], "confirm", "still a human's call");
+    assert!(!health.is_paused(), "nothing happened yet");
+
+    let ran = confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
+    assert_eq!(ran["ran"][0]["ok"], true);
+    assert!(health.is_paused(), "the ONE shared flag moved");
+
+    // Pausing again succeeds and reports that it changed nothing. Someone who
+    // presses pause twice should not be told it worked twice.
+    let again = writeapi::create(
+        &mut st, EK, &json!({"steps": [step("capture.pause", json!({}))]}), NOW, &mut dests,
+    )
+    .expect("creates");
+    let id2 = again["plan"]["id"].as_str().unwrap().to_string();
+    confirm(&mut st, EK, json!({"plan": id2}), &mut dests).expect("confirms");
+    let got = writeapi::get(&mut st, &json!({"plan": id2})).expect("get");
+    assert_eq!(got["results"]["s1"]["changed"], false);
+
+    // And the undo is the other tool, so the status bar's Resume is a real
+    // undo and not a second, unrelated action.
+    assert_eq!(got["results"]["s1"]["undo"]["tool"], "capture.resume");
+}
+
+#[test]
+fn a_process_with_no_capture_says_so_instead_of_reporting_a_pause() {
+    // A unit test, the CLI, anything that is not the daemon: there is no
+    // capture thread to pause, and claiming otherwise would have the status
+    // bar show "paused" for a process that never recorded anything.
+    let mut st = WriteState::default();
+    st.profiles.set_active("full-control", EK).expect("switch");
+    let mut dests = Table::default();
+    let out = writeapi::create(
+        &mut st, EK, &json!({"steps": [step("capture.pause", json!({}))]}), NOW, &mut dests,
+    )
+    .expect("creates");
+    let id = out["plan"]["id"].as_str().unwrap().to_string();
+    let ran = confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
+    assert_eq!(ran["ran"][0]["ok"], false);
+    assert_eq!(ran["ran"][0]["error"], "MODULE_DISABLED");
+}

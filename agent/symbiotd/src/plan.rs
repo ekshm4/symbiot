@@ -234,11 +234,14 @@ impl std::fmt::Display for PlanError {
             ),
             PlanError::DeniedByProfile { step, category } => write!(
                 f,
-                "DENIED_BY_PROFILE: step {step} is {category}, which the active profile denies"
+                // No code prefix: `code()` carries it, and the App renders
+                // the two together — the prefix made every denial read
+                // "DENIED_BY_PROFILE: … (DENIED_BY_PROFILE)".
+                "step {step} is {category}, which the active profile denies"
             ),
             PlanError::DeniedByActor { step, actor } => write!(
                 f,
-                "DENIED_BY_ACTOR: step {step} may not be requested by {actor}"
+                "step {step} may not be requested by {actor}"
             ),
             PlanError::DraftCannotStart => write!(
                 f,
@@ -246,7 +249,7 @@ impl std::fmt::Display for PlanError {
             ),
             PlanError::ConfirmNotHuman(a) => write!(
                 f,
-                "DENIED_BY_ACTOR: only a human may confirm a step, not {a}"
+                "only a human may confirm a step, not {a}"
             ),
             PlanError::NotAwaitingConfirm => write!(f, "nothing is waiting for confirmation"),
             PlanError::NoSuchStep(s) => write!(f, "no step {s}"),

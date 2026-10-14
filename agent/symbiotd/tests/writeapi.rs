@@ -563,3 +563,97 @@ fn a_tampered_audit_chain_says_which_half_broke() {
     let empty = WriteState::default();
     assert_eq!(writeapi::audit_query(&empty, &json!({}))["chain"]["checked"], 0);
 }
+
+// ---------------------------------------------------------------- pairing
+
+/// A `WriteState` with one paired client, through `redeem` rather than by
+/// reaching into the map — so the record is the shape a real pairing makes.
+fn with_paired_client(st: &mut WriteState) -> String {
+    let code = st
+        .pairing
+        .begin(symbiotd::pairing::Role::Viewer, &[7u8; 16], 1_000)
+        .expect("a code");
+    let c = st
+        .pairing
+        .redeem(&code, "ek's laptop", Some("ab".repeat(32).as_str()), 1_010, NOW)
+        .expect("pairs");
+    c.id
+}
+
+#[test]
+fn revoking_a_device_is_destructive_and_has_no_undo() {
+    // Revocation removes the client from the trusted map rather than flagging
+    // it — a flag is something a later code path can forget to check — so
+    // there is nothing to undo. Re-pairing means a new code, typed on this
+    // machine, by someone with root. The descriptor must not claim otherwise.
+    let mut st = WriteState::default();
+    let id = with_paired_client(&mut st);
+    let mut dests = Table::default();
+
+    let out = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"steps": [step("pairing.revoke_client", json!({"client_id": id}))]}),
+        NOW,
+        &mut dests,
+    )
+    .expect("creates");
+    let plan_id = out["plan"]["id"].as_str().unwrap().to_string();
+    assert_eq!(out["plan"]["steps"][0]["effect"], "destructive");
+    assert_eq!(out["plan"]["steps"][0]["reversible"], false);
+    assert_eq!(out["plan"]["steps"][0]["gate"], "confirm", "P2 has no exception");
+    assert_eq!(st.pairing.list().len(), 1, "nothing happened yet");
+
+    let ran = confirm(&mut st, EK, json!({"plan": plan_id}), &mut dests).expect("confirms");
+    assert_eq!(ran["ran"][0]["ok"], true);
+    assert_eq!(ran["ran"][0]["applied"], true, "this one really does apply");
+    assert!(st.pairing.list().is_empty(), "the client is GONE, not flagged");
+
+    let got = writeapi::get(&mut st, &json!({"plan": plan_id})).expect("get");
+    let r = &got["results"]["s1"];
+    assert!(r["undo"].is_null(), "there is no undo for a revocation");
+    assert_eq!(r["revoked"]["name"], "ek's laptop");
+    // The audit record travels with the result, so the revocation is
+    // recorded as a pairing event and not only as "a step ran".
+    assert_eq!(r["audit"]["kind"], "pairing");
+    assert_eq!(r["audit"]["details"]["action"], "revoked");
+    assert_eq!(r["audit"]["actor"], EK);
+}
+
+#[test]
+fn revoking_a_device_that_is_not_paired_says_so() {
+    let mut st = WriteState::default();
+    let mut dests = Table::default();
+    let out = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"steps": [step("pairing.revoke_client", json!({"client_id": "client-99"}))]}),
+        NOW,
+        &mut dests,
+    )
+    .expect("creates");
+    let plan_id = out["plan"]["id"].as_str().unwrap().to_string();
+    let ran = confirm(&mut st, EK, json!({"plan": plan_id}), &mut dests).expect("confirms");
+    assert_eq!(ran["ran"][0]["ok"], false);
+    // `AuthError::UnknownClient`'s own code, which is the generic NOT_FOUND
+    // rather than a pairing-specific one. The message names the id.
+    assert_eq!(ran["ran"][0]["error"], "NOT_FOUND");
+}
+
+#[test]
+fn the_description_names_the_device_being_cut_off() {
+    let mut st = WriteState::default();
+    let id = with_paired_client(&mut st);
+    let mut dests = Table::default();
+    let out = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"steps": [step("pairing.revoke_client", json!({"client_id": id.clone()}))]}),
+        NOW,
+        &mut dests,
+    )
+    .expect("creates");
+    let d = out["plan"]["steps"][0]["description"].as_str().unwrap();
+    assert!(d.contains(&id), "the device has to be named: {d}");
+    assert!(d.contains("take away"), "{d}");
+}

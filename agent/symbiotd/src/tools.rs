@@ -246,6 +246,37 @@ pub fn shipped() -> Vec<Value> {
                 json!(["ip"]),
             ),
         ),
+        read_tool(
+            "pairing.list_clients",
+            "Paired devices",
+            "Shows the devices that have been paired with this machine.",
+            "auth-and-pairing behaviour 5. The list is held IN MEMORY in this \
+             build, so it does not survive a restart — and nothing can pair \
+             yet in the first place, because remote access needs TLS this \
+             build does not have. An empty list is therefore the truth, not a \
+             failure to read.",
+            obj(json!({}), json!([])),
+            obj(json!({"items": {"type": "array"}}), json!(["items"])),
+        ),
+        write_tool(
+            "pairing.revoke_client",
+            "Revoke a device",
+            "Takes away a paired device's access to this machine.",
+            "auth-and-pairing behaviour 5. DESTRUCTIVE and NOT reversible: \
+             revocation removes the client from the trusted map rather than \
+             flagging it, because a flag is something a later code path can \
+             forget to check. Re-pairing means a new code, typed on this \
+             machine, by someone with root.",
+            "device_change",
+            "destructive",
+            // No undo tool: see above. `write_tool` reads `reversible` from
+            // this being empty, so the two cannot disagree.
+            "",
+            obj(
+                json!({"client_id": {"type": "string", "maxLength": 128}}),
+                json!(["client_id"]),
+            ),
+        ),
         write_tool(
             "response.unblock_ip",
             "Unblock an address",

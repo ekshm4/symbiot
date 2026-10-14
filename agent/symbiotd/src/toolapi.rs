@@ -729,6 +729,34 @@ fn dispatch(
         // Reads /proc directly rather than through `Services`: there is no
         // per-call state to hold, and threading a proc root through every
         // construction site would be a field that only a test ever sets.
+        "pairing.list_clients" => {
+            let st = svc.write.lock().expect("write");
+            let items: Vec<Value> = st
+                .pairing
+                .list()
+                .into_iter()
+                .map(|c| json!({
+                    "id": c.id,
+                    // REMOTE, both of them: the peer's own display name and
+                    // its certificate fingerprint. The App renders the name
+                    // as plain text and never puts either into the `symbiot
+                    // pair` command it tells a user to paste into a root
+                    // shell (P5).
+                    "name": c.name,
+                    "role": c.role.as_str(),
+                    "fingerprint": c.fingerprint,
+                    "paired_at": c.paired_at,
+                    "last_seen": c.last_seen,
+                }))
+                .collect();
+            ok(id, json!({
+                "items": items,
+                // Said out loud, because an empty list has two very different
+                // meanings and only one of them is true here.
+                "note": "pairing needs TLS, which this build does not have, and \
+                         the list is held in memory and does not survive a restart",
+            }))
+        }
         "system_map.get_process_tree" => {
             ok(id, crate::proctree::tree(std::path::Path::new("/proc")))
         }
@@ -809,6 +837,34 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
         // Reads /proc directly rather than through `Services`: there is no
         // per-call state to hold, and threading a proc root through every
         // construction site would be a field that only a test ever sets.
+        "pairing.list_clients" => {
+            let st = svc.write.lock().expect("write");
+            let items: Vec<Value> = st
+                .pairing
+                .list()
+                .into_iter()
+                .map(|c| json!({
+                    "id": c.id,
+                    // REMOTE, both of them: the peer's own display name and
+                    // its certificate fingerprint. The App renders the name
+                    // as plain text and never puts either into the `symbiot
+                    // pair` command it tells a user to paste into a root
+                    // shell (P5).
+                    "name": c.name,
+                    "role": c.role.as_str(),
+                    "fingerprint": c.fingerprint,
+                    "paired_at": c.paired_at,
+                    "last_seen": c.last_seen,
+                }))
+                .collect();
+            ok(id, json!({
+                "items": items,
+                // Said out loud, because an empty list has two very different
+                // meanings and only one of them is true here.
+                "note": "pairing needs TLS, which this build does not have, and \
+                         the list is held in memory and does not survive a restart",
+            }))
+        }
         "system_map.get_process_tree" => {
             ok(id, crate::proctree::tree(std::path::Path::new("/proc")))
         }

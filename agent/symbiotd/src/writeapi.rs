@@ -45,6 +45,7 @@ use std::time::Duration;
 use crate::audit::AuditLog;
 use crate::destinations::Table;
 use crate::plan::{self, Effect, Plan, PlanError, StepRequest, ToolFacts, ToolOutcome};
+use crate::pairing::Pairing;
 use crate::profiles::{Gate, ProfileSet};
 use crate::response::{self, Environment};
 
@@ -77,8 +78,10 @@ pub fn write_facts(name: &str) -> Option<ToolFacts> {
         "response.unblock_ip" => ("network_unblock", Effect::Write, true, true),
         // Revoking takes a device's access away. Destructive, and the device
         // cannot undo it from its own side — which is the point.
-        // Not previewable: the tool is refused outright in this build, so
-        // there is nothing to show a preview OF.
+        // Not reversible and not previewable. Revoking is immediate and the
+        // device cannot undo it from its own side — which is the point — and
+        // a preview of "this device loses access" tells the user nothing the
+        // description has not already said.
         "pairing.revoke_client" => ("device_change", Effect::Destructive, false, false),
         _ => return None,
     };
@@ -166,6 +169,17 @@ pub struct WriteState {
     /// Whether this process can actually apply a privileged change. Set at
     /// startup from the real uid; a test sets it either way.
     pub privileged: bool,
+    /// The paired remote clients.
+    ///
+    /// IN MEMORY, and that is a real limitation rather than a shortcut: this
+    /// build has no TLS, so no client can pair in the first place, and the
+    /// list is empty on every machine it runs on. When pairing starts working
+    /// it needs a store that survives a restart, or every paired device is
+    /// silently unpaired by `systemctl restart`. The tool descriptions say
+    /// so; `pairing.list_clients` answering `[]` is the truth here, and the
+    /// revoke path is wired now so it is not written for the first time on
+    /// the day someone needs to cut a device off.
+    pub pairing: Pairing,
 }
 
 impl Default for WriteState {
@@ -177,6 +191,7 @@ impl Default for WriteState {
             next_id: 1,
             env: Environment::default(),
             privileged: false,
+            pairing: Pairing::default(),
         }
     }
 }
@@ -378,6 +393,10 @@ fn run(
 ) -> Result<Value, WriteError> {
     let privileged = st.privileged;
     let env = st.env.clone();
+    // Out of `st` for the duration, and back in below. `held()` borrows
+    // `st.plans` mutably, so the invoker cannot reach another field of `st`
+    // while it runs — the same reason the destinations table is passed in.
+    let mut pairing = std::mem::take(&mut st.pairing);
     let h = held(st, &json!({"plan": plan_id}))?;
     let dry_run = h.plan.dry_run;
 
@@ -389,7 +408,17 @@ fn run(
 
     let mut invoke = |step: &crate::plan::Step, dry: bool| -> ToolOutcome {
         let started = std::time::Instant::now();
-        let r = perform(&step.tool, &step.args, actor, now, dry || dry_run, dests, &env, privileged);
+        let r = perform(PerformArgs {
+            tool: &step.tool,
+            args: &step.args,
+            actor,
+            now,
+            dry_run: dry || dry_run,
+            dests,
+            pairing: &mut pairing,
+            env: &env,
+            privileged,
+        });
         let took = started.elapsed();
         match r {
             Ok(v) => {
@@ -419,11 +448,15 @@ fn run(
     };
 
     let changes = plan::advance(&mut h.plan, &mut plan::Run { invoke: &mut invoke });
+    // The invoker goes first: it borrows `results`, `done` and `pairing`, and
+    // every one of them is read below.
+    drop(invoke);
     let out = h.plan.to_json();
     let plan_id = h.plan.id.clone();
     for (sid, v) in results {
         h.results.insert(sid, v);
     }
+    st.pairing = pairing;
     let step_states: Vec<Value> = changes
         .into_iter()
         .map(|(id, s)| json!({"step": id, "state": s.as_str()}))
@@ -541,22 +574,29 @@ pub fn get(st: &mut WriteState, params: &Value) -> Result<Value, WriteError> {
     Ok(json!({"plan": h.plan.to_json(), "results": results}))
 }
 
+/// Everything one step needs to run. A struct rather than nine positional
+/// arguments, which is how `&mut Table` and `&mut Pairing` end up swapped.
+struct PerformArgs<'a> {
+    tool: &'a str,
+    args: &'a Value,
+    actor: &'a str,
+    now: &'a str,
+    dry_run: bool,
+    dests: &'a mut Table,
+    pairing: &'a mut Pairing,
+    env: &'a Environment,
+    privileged: bool,
+}
+
 /// Actually do the thing.
 ///
 /// This is the only function in the write path that changes anything, which is
 /// why the gate decision is nowhere near it: by the time a call arrives here
 /// the plan has already decided it may run.
-#[allow(clippy::too_many_arguments)]
-fn perform(
-    tool: &str,
-    args: &Value,
-    actor: &str,
-    now: &str,
-    dry_run: bool,
-    dests: &mut Table,
-    env: &Environment,
-    privileged: bool,
-) -> Result<Value, WriteError> {
+fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
+    let PerformArgs {
+        tool, args, actor, now, dry_run, dests, pairing, env, privileged,
+    } = p;
     match tool {
         "destinations.set_verdict" => {
             let ip = args["ip"].as_str().ok_or_else(|| invalid("ip is required"))?;
@@ -622,16 +662,36 @@ fn perform(
                 privileged helper, which this build does not ship");
             Ok(v)
         }
-        // Revoking is real and needs no privilege — the client list is the
-        // Agent's own — but the pairing store is not loaded in this process
-        // yet, so the tool refuses instead of pretending.
-        "pairing.revoke_client" => Err(WriteError {
-            message: "pairing is not served over the socket yet: revoke from the \
-                      machine itself with `symbiotd pair --revoke`"
-                .into(),
-            code: "UNAVAILABLE",
-            step: None,
-        }),
+        // Revoking needs no privilege: the client list is the Agent's own.
+        "pairing.revoke_client" => {
+            let id = args["client_id"]
+                .as_str()
+                .ok_or_else(|| invalid("client_id is required"))?;
+            if dry_run {
+                // A preview must not consult the store either way round: it
+                // says what it would do, and the store is read when it runs.
+                return Ok(json!({"would": format!("revoke the paired device {id}"),
+                                 "applied": false, "dry_run": true}));
+            }
+            let client = pairing.revoke(id).map_err(|e| WriteError {
+                message: e.to_string(),
+                code: e.code(),
+                step: None,
+            })?;
+            Ok(json!({
+                "revoked": {"id": client.id, "name": client.name,
+                            "role": client.role.as_str(),
+                            "fingerprint": client.fingerprint},
+                "applied": true,
+                // Behaviour 5: revocation removes trust immediately, and the
+                // client is GONE from the map rather than flagged — a flag is
+                // something a later code path can forget to check. So there
+                // is no undo: re-pairing means a new code, typed on the
+                // machine, by someone with root.
+                "undo": Value::Null,
+                "audit": crate::pairing::revocation_audit(&client, actor, now),
+            }))
+        }
         other => Err(WriteError {
             message: format!("{other} is not a write tool this Agent performs"),
             code: "NOT_FOUND",

@@ -192,6 +192,12 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "127.0.0.1", () => {
   console.log(
     `BRIDGE_READY ${JSON.stringify({ socket: SOCKET, port: PORT,
-      endpoints: ["/status", "/query", "/events"], readonly: true })}`,
+      endpoints: ["/status", "/query", "/events", "/rpc"],
+      // Not "readonly" any more, and not a write channel either: `/rpc`
+      // reaches the actions API as `operator:dev-bridge`, which may PROPOSE
+      // a plan and may not confirm one. Saying `readonly: true` here while
+      // serving /rpc would be the announcement lying about the surface.
+      actor: "operator:dev-bridge",
+      may_confirm: false })}`,
   );
 });

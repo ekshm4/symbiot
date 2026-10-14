@@ -31,9 +31,14 @@ export function userLayerViews(render: UserLayerViewFactory): ViewDef[] {
   return [
     {
       id: "alerts",
-      title: "ALERTS",
+      // Sentence case: the redesign labels navigation the way it labels
+      // everything else, and SHOUTING one item in a list of ten is noise.
+      title: "Alerts",
       area: "main",
-      order: 2,
+      // ACT is the sidebar's third group — what needs the user, after what
+      // the machine is doing.
+      section: "Act",
+      order: 50,
       // `requires: ["agent"]` is deliberately NOT set: the inbox's empty state
       // and the "no Agent" case are different sentences, and hiding the tab
       // when no Agent is connected would tell a worried user nothing at all.

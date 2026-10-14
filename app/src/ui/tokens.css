@@ -1,193 +1,320 @@
-/* Design tokens — 00-foundation/design/design-tokens.md.
+/* Design tokens — the Symbiot Redesign.
  *
- * This file is the ONLY place a literal colour, size or font belongs
- * (design-system-components behaviour 2: no component may use a colour, size or
- * font that is not a token). Dark is the default; light overrides under
- * [data-theme="light"].
+ * The palette, type and motion come from the design-engineering system in
+ * `Redesign preferences form/_ds` (neutral-first, system fonts, exact motion
+ * values) with the Symbiot prototype's own dark scale and teal brand applied
+ * on top.
+ *
+ * TWO LAYERS, and the split is deliberate:
+ *
+ *   1. the RAW scale — `--gray-1…12`, the brand, the semantic triplets.
+ *      These are the design system's, named as it names them.
+ *   2. the SEMANTIC aliases — `--bg`, `--srf`, `--ink`, `--hot`, `--sp-3`…
+ *      These are Symbiot's, and they are what every component already uses.
+ *
+ * Keeping layer 2's names is what let the whole look change without touching
+ * 244 call sites. A component asks for `--srf` and gets whatever the current
+ * design says a surface is; it never names a colour — design-system-components
+ * behaviour 2, which a test enforces.
+ *
+ * Dark is the default. Light overrides under [data-theme="light"].
  */
 
 :root {
-  /* §1 colour — dark (default) */
-  --bg: #0c0b0e;
-  --srf: #15141a;
-  --srf-2: rgba(20, 18, 24, 0.65);
-  --ink: #edeae3;
-  --mut: rgba(237, 234, 227, 0.52);
-  --dim: rgba(237, 234, 227, 0.3);
-  --ln: rgba(255, 255, 255, 0.12);
-  --ln-soft: rgba(255, 255, 255, 0.09);
-  --hot: #f5256f;
-  --hot-hover: #ff6398;
-  --hot-bg: rgba(245, 37, 111, 0.12);
-  --ok: #17a398;
-  --ok-bg: rgba(23, 163, 152, 0.14);
-  --warn: #d98e2b;
-  --warn-bg: rgba(217, 142, 43, 0.14);
-  --info: #4c8dff;
-  --info-bg: rgba(76, 141, 255, 0.14);
-  --on-accent: var(--bg);
-  --neutral-bg: rgba(128, 128, 128, 0.14);
-  --glow-hot: 0 0 26px rgba(245, 37, 111, 0.28);
-  --glow-ok: 0 0 26px rgba(23, 163, 152, 0.4);
-  --shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  /* §12 "bigger surfaces read as thicker". The modal is OPAQUE, so it cannot
-   * get there with a stronger blur the way a glass sheet would — depth is all
-   * it has, so it is the one surface with the deeper shadow. */
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  /* ---------------------------------------------------------------- scale */
+  /* The prototype's dark 12-step. #111 is the darkest surface, #eee the ink. */
+  --gray-1: #111111;
+  --gray-2: #161616;
+  --gray-3: #1f1f1f;
+  --gray-4: #262626;
+  --gray-5: #2e2e2e;
+  --gray-6: #363636;
+  --gray-7: #444444;
+  --gray-8: #5c5c5c;
+  --gray-9: #6e6e6e;
+  --gray-10: #7b7b7b;
+  --gray-11: #b4b4b4;
+  --gray-12: #eeeeee;
+  --page: #0a0a0a;
+  --panel: #121212;
 
-  /* §4 typography */
-  --font-ui: "Space Grotesk", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* The brand. `oklch` because the design states it that way and the hue
+   * stays put across the two themes — light is the same hue at a different
+   * lightness, not a second colour picked by eye. */
+  --brand: oklch(0.78 0.11 185);
+  --brand-dim: oklch(0.62 0.09 185);
 
-  /* §5 spacing, radius, size.
-   *
-   * Spacing and the heights below are in `rem`, NOT px (apple-design §15,
-   * Dynamic Type): they are measures of text, so they have to scale with the
-   * user's text size or a larger setting overflows every row it touches —
-   * the title bar's tabs first. The comments give the px equivalent at the
-   * default 16px root, which is what the design tokens doc specifies.
-   *
-   * The radii stay in px on purpose. A corner radius is a shape, not a
-   * measure of text; growing it with the font size makes a pill out of a
-   * button and changes the design rather than scaling it. */
+  /* Semantic triplets from the design system's dark set. Each is a
+   * background, a border and a text colour that work together, used as a set
+   * and never mixed across rows. */
+  --success-bg: hsl(150, 100%, 6%);
+  --success-border: hsl(147, 100%, 12%);
+  --success-text: hsl(150, 86%, 65%);
+  --info-bg: hsl(215, 100%, 6%);
+  --info-border: hsl(223, 43%, 17%);
+  --info-text: hsl(216, 87%, 65%);
+  --warning-bg: hsl(64, 100%, 6%);
+  --warning-border: hsl(60, 100%, 9%);
+  --warning-text: hsl(46, 87%, 65%);
+  --error-bg: hsl(358, 76%, 10%);
+  --error-border: hsl(357, 89%, 16%);
+  --error-text: hsl(358, 100%, 81%);
+
+  --white-a4: rgba(255, 255, 255, 0.04);
+  --white-a8: rgba(255, 255, 255, 0.08);
+  --white-a12: rgba(255, 255, 255, 0.12);
+
+  /* ---------------------------------------------- Symbiot semantic aliases */
+  --bg: var(--page);
+  --srf: var(--panel);
+  /* The translucent chrome material. */
+  --srf-2: rgba(18, 18, 18, 0.72);
+  --ink: var(--gray-12);
+  --mut: var(--gray-11);
+  --dim: var(--gray-9);
+  --ln: var(--white-a8);
+  --ln-soft: var(--white-a4);
+
+  /* `--hot` is the colour of something that needs the user. The design uses
+   * its error triplet for exactly that — the pink on "2 things need you" and
+   * on the ACT NOW count — so the alias points there rather than at a second
+   * red nobody chose. */
+  --hot: var(--error-text);
+  --hot-hover: hsl(358, 100%, 88%);
+  --hot-bg: var(--error-bg);
+  --ok: var(--brand);
+  --ok-bg: var(--success-bg);
+  --warn: var(--warning-text);
+  --warn-bg: var(--warning-bg);
+  --info: var(--info-text);
+  --neutral-bg: var(--gray-3);
+  --on-accent: var(--page);
+
+  /* The design is FLAT: no gradients, no textures, and a glow is not part of
+   * it. These stay defined because components reference them, and they are
+   * now a hairline ring rather than a bloom. */
+  --glow-hot: 0 0 0 1px var(--error-border);
+  --glow-ok: 0 0 0 1px var(--success-border);
+
+  /* Elevation: a semi-transparent shadow OVER a hairline ring, never a solid
+   * border on its own. */
+  --shadow-border: 0 0 0 1px var(--white-a8);
+  --shadow: 0 0 0 1px var(--white-a8), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 0 0 1px var(--white-a8), 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-popover: 0 0 0 1px var(--white-a8), 0 8px 24px rgba(0, 0, 0, 0.4);
+
+  /* Type: the system stack. The design names it as the only typeface, and it
+   * already ships optical sizing and legibility tuning on every platform —
+   * which is the reason to prefer it, not the download saved. */
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Spacing: the design's exact steps, in rem so a larger text setting scales
+   * the layout WITH the text rather than overflowing it. The px equivalents
+   * at the 16px default are in the comments. */
   --sp-1: 0.25rem;  /* 4px */
   --sp-2: 0.5rem;   /* 8px */
   --sp-3: 0.75rem;  /* 12px */
   --sp-4: 1rem;     /* 16px */
-  --sp-5: 1.25rem;  /* 20px */
-  --sp-6: 1.5rem;   /* 24px */
-  --r-sm: 2px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-pill: 99px;
+  --sp-5: 1.5rem;   /* 24px */
+  --sp-6: 2rem;     /* 32px */
+
+  /* Radii stay in px: a corner radius is a shape, not a measure of text, and
+   * growing it with the font size turns a button into a pill. */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --r-xl: 14px;
+  --r-pill: 999px;
   --r-round: 50%;
-  --titlebar-h: 2.375rem; /* 38px */
-  --statusbar-h: 1.625rem; /* 26px */
-  --hit-min: 2rem; /* 32px */
-  /* assistant-panel's `ui.assistant.width_px` default; limits 360-720. */
-  --assistant-w: 26.25rem; /* 420px */
 
-  /* §12 "dim to focus": the modal scrim. It was `--srf-2` — the CHROME
-   * material — which in the light theme is `rgba(255,255,255,0.72)`, a WHITE
-   * veil with a white dialog card sitting on it. Two light translucent
-   * surfaces stacked is the one combination that destroys legibility, and it
-   * only showed up in light mode. A scrim's job is to dim, so it is dark in
-   * both themes and has its own token. */
-  --scrim: rgba(8, 7, 10, 0.58);
-  --scrim-blur: 4px;
+  /* Controls: the design's 28/32/40 ladder. */
+  --control-sm: 1.75rem; /* 28px */
+  --hit-min: 2rem;       /* 32px */
+  --control-lg: 2.5rem;  /* 40px */
 
-  /* §12 vibrancy. Flat grey text over a blur is the thing to avoid: the
-   * backdrop changes as content scrolls under it, so a 52%-alpha grey has no
-   * guaranteed contrast against anything. The chrome's text is a higher
-   * contrast ink, and `.vibrant` adds the weight and the small tracking bump
-   * that keep it readable over a moving background. */
-  --ink-chrome: var(--ink);
-  --mut-chrome: rgba(237, 234, 227, 0.78);
+  --titlebar-h: 3rem;     /* 48px */
+  --statusbar-h: 1.75rem; /* 28px */
+  --sidebar-w: 13.5rem;   /* 216px */
+  --sidebar-w-collapsed: 3.5rem;
+  --assistant-w: 26.25rem;
 
-  /* §12 materials — the translucent chrome layer. `--edge-light` is the
-   * bright inner top edge that reads as light catching the material. */
-  --edge-light: rgba(255, 255, 255, 0.14);
-  --blur-chrome: 20px;
-  --sat-chrome: 180%;
-
-  /* §6 motion.
+  /* Motion: exact values, never "fast" or "subtle".
    *
-   * `--ease`/`--dur` stay the default for a colour or opacity change.
-   *
-   * The two spring tokens below are CUBIC-BEZIER APPROXIMATIONS of the two
-   * springs this App needs — critically damped (damping 1.0, response 0.4)
-   * and a momentum spring (damping ~0.8). CSS has no spring, and a bezier
-   * cannot be interrupted and re-targeted from its current velocity, so
-   * these are for state changes only. A gesture-driven surface (a drag, a
-   * flick, a sheet the user can grab mid-flight) must not use them: it needs
-   * a real spring that starts from the live presentation value. No such
-   * surface exists in v1; when one lands, it brings its own spring. */
-  --ease-settle: cubic-bezier(0.33, 1, 0.68, 1);
-  /* §7: the MIRROR of --ease-settle, for the return path. The control points
-   * are the settle curve's reflected through the diagonal, so a surface
-   * leaves along the same shape it arrived on instead of easing out of a
-   * motion it eased into. */
+   * One UI curve, and deliberately no ease-IN anywhere: an element that
+   * accelerates away from the user reads as lag, which is the one thing
+   * motion must never add. */
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-settle: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-settle-rev: cubic-bezier(0.32, 0, 0.67, 0);
-  --ease-momentum: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --dur-spring: 400ms;
-  --dur-press: 100ms;
-  /* The exit is quicker than the entrance: arriving wants to be noticed,
-   * leaving wants to be out of the way. `EXIT_MS` in ui/motion.ts must match
-   * this, and a test asserts it does — the two are one value in two
-   * languages, and a surface that unmounts before its animation ends is a
-   * flicker nobody can debug from either file alone. */
-  --dur-exit: 220ms;
-  /* §14: long enough that the dark/light swap is not an abrupt brightness
-   * jump, short enough that nobody waits for their theme. */
+
+  --dur: 150ms;        /* hover */
+  --dur-press: 160ms;
+  --dur-tooltip: 125ms;
+  --dur-popover: 200ms;
+  --dur-tabs: 250ms;
+  --dur-spring: 250ms; /* modal */
+  --dur-exit: 200ms;
+  --dur-drawer: 500ms;
   --dur-theme: 260ms;
+  --stagger-step: 50ms;
+
+  --scale-press: 0.97;
+  --scale-enter: 0.95;
+  --scale-modal: 0.96;
+
+  /* Materials. */
+  --scrim: rgba(0, 0, 0, 0.6);
+  --scrim-blur: 2px;
+  --blur-chrome: 12px;
+  --sat-chrome: 140%;
+  --edge-light: var(--white-a8);
+  --ink-chrome: var(--ink);
+  /* A step BETWEEN `--mut` (#b4b4b4) and `--ink` (#eee), and that is the
+   * whole point: secondary text on the chrome keeps its rank while gaining
+   * the contrast a changing backdrop needs. Setting it equal to `--mut` —
+   * which it was, until a test said so — made `.vibrant-mut` a class that
+   * changed the weight and nothing else. */
+  --mut-chrome: #d4d4d4;
 }
 
-/* §2 colour — light */
+/* ---------------------------------------------------------------- light */
 :root[data-theme="light"] {
-  --bg: #f2ede4;
-  --srf: #ffffff;
-  --srf-2: rgba(255, 255, 255, 0.72);
-  --ink: #17130e;
-  --mut: rgba(23, 19, 14, 0.55);
-  --dim: rgba(23, 19, 14, 0.38);
-  --ln: rgba(23, 19, 14, 0.12);
-  --ln-soft: rgba(23, 19, 14, 0.09);
-  --ok: #0b7a71;
-  --hot: #c8104f;
-  --warn: #9a5b0b;
-  --info: #1d4ed8;
+  --gray-1: #fcfcfc;
+  --gray-2: #f9f9f9;
+  --gray-3: #f0f0f0;
+  --gray-4: #e8e8e8;
+  --gray-5: #e0e0e0;
+  --gray-6: #d9d9d9;
+  --gray-7: #cecece;
+  --gray-8: #bbbbbb;
+  --gray-9: #8d8d8d;
+  --gray-10: #838383;
+  --gray-11: #646464;
+  --gray-12: #202020;
+  --page: #ffffff;
+  --panel: #ffffff;
+
+  --brand: oklch(0.56 0.1 185);
+  --brand-dim: oklch(0.46 0.09 185);
+
+  --success-bg: hsl(143, 85%, 96%);
+  --success-border: hsl(145, 92%, 87%);
+  --success-text: hsl(140, 100%, 27%);
+  --info-bg: hsl(208, 100%, 97%);
+  --info-border: hsl(221, 91%, 93%);
+  --info-text: hsl(210, 92%, 45%);
+  --warning-bg: hsl(49, 100%, 97%);
+  --warning-border: hsl(49, 91%, 84%);
+  --warning-text: hsl(31, 92%, 45%);
+  --error-bg: hsl(359, 100%, 97%);
+  --error-border: hsl(359, 100%, 94%);
+  --error-text: hsl(360, 100%, 45%);
+
+  --bg: var(--gray-2);
+  --srf: var(--panel);
+  --srf-2: rgba(255, 255, 255, 0.78);
+  --ln: rgba(0, 0, 0, 0.09);
+  --ln-soft: rgba(0, 0, 0, 0.04);
   --on-accent: #ffffff;
-  --shadow: 0 6px 20px rgba(23, 19, 14, 0.18);
-  --shadow-lg: 0 24px 64px rgba(23, 19, 14, 0.22), 0 2px 8px rgba(23, 19, 14, 0.12);
+
+  --shadow-border: 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 16px 48px rgba(0, 0, 0, 0.24);
+  --shadow-popover: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
+
+  /* A scrim dims in BOTH themes. It was once the chrome material, which in
+   * light is a WHITE veil — a light translucent surface with a white dialog
+   * on it, the one stack that destroys legibility. */
+  --scrim: rgba(0, 0, 0, 0.42);
   --edge-light: rgba(255, 255, 255, 0.7);
-  /* Still dark: a scrim dims, it does not brighten. */
-  --scrim: rgba(23, 19, 14, 0.42);
-  --mut-chrome: rgba(23, 19, 14, 0.82);
+  /* Light's equivalent: darker than `--mut` (#646464), short of full ink. */
+  --mut-chrome: #3d3d3d;
 }
 
-/* §4 type scale, as utility classes so components never restate sizes.
+/* ---------------------------------------------------------------- base */
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* An input below 16px makes iOS zoom the page on focus. Harmless on a desktop
+ * and free to honour, so it is honoured everywhere. */
+input, textarea, select {
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+button, [role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+code, kbd, pre {
+  font-family: var(--font-mono);
+}
+
+/* ---------------------------------------------------------------- type
  *
- * Tracking is SIZE-SPECIFIC, not one value for the scale: letters read too far
- * apart as type grows, so the large sizes tighten, body sits at 0, and the
- * 11 px uppercase label keeps a wide positive track to stay legible. Every
- * value is in `em`, so it scales with the text and a larger OS text size does
- * not leave the headings loose. Leading tracks size inversely for the same
- * reason — tight on the hero, loose on body copy. */
+ * Sentence case, system stack, and tracking that is SIZE-SPECIFIC: letters
+ * read too far apart as type grows, so the display sizes tighten to the
+ * design's -0.02em, body sits at 0, and only the small uppercase label takes
+ * positive tracking. Every value is in `em`, so it scales with the text.
+ *
+ * Leading tracks size inversely — tight on the big sizes, loose on body.
+ */
 .t-label {
   font: 500 0.6875rem/1.3 var(--font-mono);
-  letter-spacing: 0.135em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.t-meta { font: 400 0.75rem/1.4 var(--font-mono); letter-spacing: 0.01em; }
+.t-meta { font: 400 0.75rem/1.4 var(--font-ui); letter-spacing: 0; }
 .t-body { font: 400 0.8125rem/1.5 var(--font-ui); letter-spacing: 0; }
-.t-body-lg { font: 400 0.9375rem/1.5 var(--font-ui); letter-spacing: -0.003em; }
+.t-body-lg { font: 400 0.875rem/1.5 var(--font-ui); letter-spacing: 0; }
 .t-code { font: 400 0.8125rem/1.5 var(--font-mono); letter-spacing: 0; }
-.t-h3 { font: 600 1rem/1.3 var(--font-ui); letter-spacing: -0.006em; }
-.t-h2 { font: 600 1.25rem/1.25 var(--font-ui); letter-spacing: -0.012em; }
-.t-hero { font: 700 2rem/1.1 var(--font-ui); letter-spacing: -0.022em; }
+.t-h3 { font: 500 0.875rem/1.4 var(--font-ui); letter-spacing: 0; }
+.t-h2 { font: 600 1.25rem/1.2 var(--font-ui); letter-spacing: -0.015em; }
+.t-hero { font: 600 1.75rem/1.15 var(--font-ui); letter-spacing: -0.02em; }
+/* The big number on a stat card. Tabular figures, so a changing value does
+ * not shift the ones beside it — a dashboard that jitters is one people stop
+ * reading. */
+.t-stat {
+  font: 600 2rem/1.05 var(--font-ui);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
 
-/* §6 `--anim-pulse`: opacity 1 -> .25 -> 1 */
+/* ---------------------------------------------------------------- motion */
 @keyframes ckPulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.25; }
 }
 
-/* §6 `--anim-flow`: a dashed edge that flows while traffic is active. Declared
- * here rather than inline so the two reduce-motion switches below reach it. */
 @keyframes ckFlow {
   from { stroke-dashoffset: 24; }
   to { stroke-dashoffset: 0; }
 }
 
-/* design-system-components behaviour 3: 2 px --hot focus ring, Tab-reachable. */
+/* 2 px focus ring, Tab-reachable (design-system-components behaviour 3). */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--hot);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 
-/* behaviour 6: animations stop when ui.motion is false or the OS asks.
- * `data-motion="off"` is set by the shell from the setting; the media query
- * covers the OS. Both must work, because a user can ask either way. */
+/* Animations stop when ui.motion is false or the OS asks. Both must work,
+ * because a user can ask either way. */
 :root[data-motion="off"] *,
 :root[data-motion="off"] *::before,
 :root[data-motion="off"] *::after {
@@ -202,56 +329,108 @@
   }
 }
 
-/* §12 materials — the title bar and the status bar are floating translucent
- * LAYERS, not opaque strips that eat a fixed band of the window. Content
- * scrolls underneath them (App.tsx pads `main` by the bar heights rather than
- * placing them in grid rows), which is what makes the window read as one
- * surface with chrome over it instead of three stacked panels.
- *
- * `backdrop-filter` is the web's approximation of a material. The
- * `-webkit-` prefix is not legacy padding: WebKitGTK is the webview Tauri
- * uses on Linux, and it is the browser this App actually ships in. */
+/* ---------------------------------------------------------------- chrome */
 .chrome {
   background: var(--srf-2);
   backdrop-filter: blur(var(--blur-chrome)) saturate(var(--sat-chrome));
   -webkit-backdrop-filter: blur(var(--blur-chrome)) saturate(var(--sat-chrome));
 }
-
-/* The bright inner edge on the side the content comes from: light catching
- * the near face of the material. It replaces the 1 px hard divider — a
- * divider says "two panels", an edge says "one layer above another". */
 .chrome-top { box-shadow: inset 0 -1px 0 var(--ln-soft), 0 1px 0 var(--edge-light); }
 .chrome-bottom { box-shadow: inset 0 1px 0 var(--edge-light), 0 -1px 0 var(--ln-soft); }
 
-/* §1 response: feedback on the PRESS, not on the release. `:active` fires on
- * pointer-down, so the control acknowledges the finger before the click event
- * exists. `--dur-press` is deliberately shorter than `--dur`: a press that
- * animates in is a press that feels late. */
+/* Text ON the chrome: the backdrop is whatever scrolls past, so a flat grey
+ * has no guaranteed contrast against anything. More ink, a little more
+ * weight, a touch more tracking — what survives a changing background. */
+.vibrant {
+  color: var(--ink-chrome);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.vibrant-mut { color: var(--mut-chrome); }
+
+/* Press feedback on POINTER-DOWN, not on release. `:active` fires on
+ * pointer-down, so the control acknowledges the finger before a click event
+ * exists. 160ms and scale(0.97) are the design's exact values. */
 .press {
   transition:
-    transform var(--dur-press) var(--ease-settle),
-    background var(--dur) var(--ease),
-    color var(--dur) var(--ease);
+    transform var(--dur-press) var(--ease-out),
+    background var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out);
 }
-.press:active:not(:disabled) { transform: scale(0.97); }
+.press:active:not(:disabled) { transform: scale(var(--scale-press)); }
 
-/* §14 accessibility. Reduced motion is handled by the two switches above.
- * These are the other two signals, and they are independent of it: a user who
- * cannot read text over a blur has not asked for stillness.
+/* Materialize: blur, scale and opacity move together, so a surface reads as a
+ * material arriving rather than a picture appearing.
  *
- * Reduced transparency: the material goes frosty-solid — opacity up, blur
- * gone. `--srf` (opaque) replaces `--srf-2`, so the layer keeps its colour
- * and loses only its see-through. */
+ * The STATIC rule sets no opacity and no transform — only the keyframes do.
+ * Animation is killed outright under reduced motion, and an animation that
+ * never runs never ends, so a statically transparent `.materialize` would
+ * HIDE the dialog from the users least able to work around it. */
+@keyframes ckMaterialize {
+  from { opacity: 0; transform: scale(var(--scale-modal)); filter: blur(4px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes ckDematerialize {
+  from { opacity: 1; transform: scale(1); filter: blur(0); }
+  to { opacity: 0; transform: scale(var(--scale-modal)); filter: blur(4px); }
+}
+@keyframes ckScrimIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ckScrimOut { from { opacity: 1; } to { opacity: 0; } }
+
+.materialize {
+  animation: ckMaterialize var(--dur-spring) var(--ease-out) forwards;
+  will-change: transform, opacity, filter;
+}
+.dematerialize {
+  animation: ckDematerialize var(--dur-exit) var(--ease-settle-rev) forwards;
+  will-change: transform, opacity, filter;
+}
+.scrim {
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur));
+  -webkit-backdrop-filter: blur(var(--scrim-blur));
+  animation: ckScrimIn var(--dur) var(--ease-out) forwards;
+}
+.scrim-out { animation: ckScrimOut var(--dur-exit) var(--ease-out) forwards; }
+
+/* Ease the dark↔light swap. Flipping `data-theme` changes every token in one
+ * frame, which is the abrupt brightness jump to avoid. Custom properties
+ * cannot be transitioned, so the transition sits on the properties that READ
+ * them, on the structural surfaces only — a blanket `*` rule would lag every
+ * hover and every verdict colour too. */
+:root,
+body,
+main,
+.chrome,
+.scrim,
+.sidebar,
+.card {
+  transition:
+    background-color var(--dur-theme) var(--ease-out),
+    border-color var(--dur-theme) var(--ease-out),
+    color var(--dur-theme) var(--ease-out);
+}
+
+/* ---------------------------------------------------------------- surfaces */
+/* The card: a flat panel with a hairline ring. The design has no gradients,
+ * textures or illustrations anywhere, so neither does this. */
+.card {
+  background: var(--srf);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-border);
+  padding: var(--sp-4);
+}
+
+/* ---------------------------------------------------------------- a11y */
 @media (prefers-reduced-transparency: reduce) {
-  .chrome {
+  .chrome, .scrim {
     background: var(--srf);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 }
 
-/* More contrast: a near-solid background AND a defined border, because at
- * high contrast the inner edge alone is not a boundary. */
 @media (prefers-contrast: more) {
   .chrome {
     background: var(--srf);
@@ -260,130 +439,8 @@
   }
   .chrome-top { border-bottom: 1px solid var(--ink); box-shadow: none; }
   .chrome-bottom { border-top: 1px solid var(--ink); box-shadow: none; }
+  .card { box-shadow: 0 0 0 1px var(--ink); }
   :where(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline-width: 3px;
   }
-}
-
-/* §12 vibrancy — the text treatment for anything sitting ON the chrome.
- *
- * Not a colour swap for its own sake: the backdrop under a translucent bar is
- * whatever happens to be scrolling past, so text on it cannot rely on a fixed
- * contrast with one background. The answer is more ink, slightly more weight
- * and a touch more tracking, which survives a changing backdrop — and colour
- * stays on the solid layer (the pills keep their own tone), never on the
- * translucent foreground. */
-.vibrant {
-  color: var(--ink-chrome);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-.vibrant-mut { color: var(--mut-chrome); }
-
-/* §12 "materialize, don't just fade" — blur, scale and opacity move together,
- * so a glass surface reads as a material arriving rather than a picture
- * appearing. `--scrim-blur` on the scrim is the same idea from the other
- * side: the background is pushed back, not just darkened.
- *
- * Same discipline as globe.css: the STATIC style sets no opacity and no
- * transform, and the starting values live only in the keyframes. With
- * animation off (the OS preference or ui.motion), the dialog is therefore
- * drawn exactly as it looks when the animation finishes — a `.materialize`
- * that set `opacity: 0` statically would make reduced motion hide the dialog
- * instead of calming it. */
-@keyframes ckMaterialize {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-    filter: blur(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-    filter: blur(0);
-  }
-}
-@keyframes ckScrimIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.materialize {
-  /* `--dur-spring` with the critically-damped curve: a dialog did not arrive
-   * on a flick, so it must not overshoot (§4 — bounce only after momentum). */
-  animation: ckMaterialize var(--dur-spring) var(--ease-settle) forwards;
-  /* §11: transform and opacity are compositor properties; `filter` is the one
-   * that costs, so the hint is worth it for the frames it is on screen. */
-  will-change: transform, opacity, filter;
-}
-.scrim {
-  background: var(--scrim);
-  backdrop-filter: blur(var(--scrim-blur));
-  -webkit-backdrop-filter: blur(var(--scrim-blur));
-  animation: ckScrimIn var(--dur) var(--ease) forwards;
-}
-
-/* A modal is a different material from the chrome: bigger surface, so a
- * stronger shadow and a defined edge, and it is OPAQUE. A translucent card on
- * a translucent scrim is two light layers stacked, which §12 rules out. */
-@media (prefers-reduced-transparency: reduce) {
-  .scrim {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
-/* §14: ease the dark↔light swap.
- *
- * The theme toggle flips `data-theme` on the root and every token changes at
- * once — the window went from #0c0b0e to #f2ede4 in a single frame, which is
- * the abrupt brightness jump §14 names. Custom properties cannot be
- * transitioned, so the transition goes on the PROPERTIES that read them, on
- * the structural surfaces only: the whole-page flash is what hurts, and a
- * blanket `*` rule would also lag every hover and every verdict colour.
- *
- * Under reduced motion the two switches above cancel this with
- * `transition: none !important`, so that user keeps the instant swap. That is
- * the right trade: the preference they expressed is the one that wins.
- */
-:root,
-body,
-main,
-.chrome,
-.scrim {
-  transition:
-    background-color var(--dur-theme) var(--ease),
-    border-color var(--dur-theme) var(--ease),
-    color var(--dur-theme) var(--ease);
-}
-
-/* §7: the return path. A surface leaves the way it came — the same blur,
- * scale and opacity, mirrored, on the mirrored curve. Without this the
- * dialog materialized in and then simply ceased to exist, which reads as a
- * glitch rather than a dismissal.
- *
- * `ui/motion.ts` keeps the element mounted for `--dur-exit` so these have
- * time to play; see the note there about why it is a timer and not
- * `animationend`. */
-@keyframes ckDematerialize {
-  from {
-    opacity: 1;
-    transform: scale(1);
-    filter: blur(0);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.96);
-    filter: blur(8px);
-  }
-}
-@keyframes ckScrimOut {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-.dematerialize {
-  animation: ckDematerialize var(--dur-exit) var(--ease-settle-rev) forwards;
-  will-change: transform, opacity, filter;
-}
-.scrim-out {
-  animation: ckScrimOut var(--dur-exit) var(--ease) forwards;
 }

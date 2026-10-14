@@ -115,10 +115,12 @@ export function StatusBar({
         alignItems: "center",
         gap: "var(--sp-3)",
         padding: "0 var(--sp-3)",
-        position: "absolute",
-        bottom: 0,
-        left: 0,
-        right: 0,
+        // A row in the shell's grid, spanning the full width UNDER the
+        // sidebar — the redesign runs it edge to edge, because what it says
+        // ("nothing leaves this machine") is true of the whole window and not
+        // of the content pane.
+        flex: "none",
+        position: "relative",
         zIndex: 5,
       }}
     >

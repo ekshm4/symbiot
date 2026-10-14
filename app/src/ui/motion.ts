@@ -10,14 +10,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * Must equal `--dur-exit` in ui/tokens.css.
+ * Must equal `--dur-exit` in ui/tokens.css (the design's release duration).
  *
  * They are one value in two languages. If the timer is shorter the surface
  * vanishes mid-animation (a flicker that looks like a render bug and cannot be
  * debugged from either file alone); if it is longer the user waits on nothing.
  * `motion_ms_matches_the_stylesheet` reads both and fails on drift.
  */
-export const EXIT_MS = 220;
+export const EXIT_MS = 200;
 
 /**
  * Whether motion is on, reading BOTH switches the App honours: its own

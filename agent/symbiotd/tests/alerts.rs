@@ -184,11 +184,15 @@ fn an_alert_carries_everything_the_schema_requires() {
     assert_eq!(alert["evidence"]["event_ids"][0], "ev-1");
     assert_eq!(alert["evidence"]["primary"]["process"]["name"], "miner");
 
-    // Entities, only the ones present.
-    assert_eq!(alert["entities"]["process.name"], "miner");
-    assert_eq!(alert["entities"]["process.pid"], 4242);
-    assert!(alert["entities"]["destination.ip"].is_null(),
-            "no address was involved, so no address is listed");
+    // Entities are NESTED, which is how the App's own type reads
+    // `alert-schema.md` §1 — and how JSON normally reads a dotted path. They
+    // were flat (`{"process.name": …}`) until the App's types rejected them,
+    // at which point a typed client would have dropped every entity
+    // silently, because the field is optional.
+    assert_eq!(alert["entities"]["process"]["name"], "miner");
+    assert_eq!(alert["entities"]["process"]["pid"], 4242);
+    assert!(alert["entities"]["destination"].is_null(),
+            "no address was involved, so no destination group is listed");
 }
 
 #[test]
@@ -602,4 +606,53 @@ fn a_tampered_row_is_caught_on_the_way_back_in() {
     assert_eq!(back.break_kind(v), Some("content"));
     assert_eq!(back.broken_id(v).as_deref(), r2["id"].as_str());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pruning_the_audit_chain_leaves_it_verifiable() {
+    // The property that matters. A raw `DELETE … WHERE ts < …` would leave a
+    // log that no longer verifies, and the next startup would report
+    // retention doing its job as tampering. `prune_oldest` records the last
+    // pruned hash and chains a `segment_pruned` marker from it, so the
+    // survivor verifies end to end.
+    let (dir, st) = store("prune");
+    let mut log = symbiotd::audit::AuditLog::from_records(Vec::new(), None);
+    for i in 0..20 {
+        log.append("step.ran", &format!("p{i}"), "human:ek", NOW, json!({"i": i}));
+    }
+    log.save(&st.module("audit")).expect("save");
+
+    let marker = log.prune_to(5, NOW).expect("something was pruned");
+    assert_eq!(marker["kind"], "segment_pruned");
+    assert_eq!(marker["details"]["records_removed"], 15);
+    // 5 kept plus the marker itself, which is a record.
+    assert_eq!(log.len(), 6);
+    assert!(matches!(log.verify(), symbiotd::audit::VerifyResult::Ok),
+            "the pruned chain must verify in memory");
+
+    // And across the store. `rewrite`, not `save`: the surviving records'
+    // indices have shifted, so appending by count would key them wrongly.
+    log.rewrite(&st.module("audit")).expect("rewrite");
+    let back = symbiotd::audit::AuditLog::load(&st.module("audit"));
+    assert_eq!(back.len(), 6);
+    assert!(matches!(back.verify(), symbiotd::audit::VerifyResult::Ok),
+            "and it must still verify after being read back");
+    // The marker is last, and it names what went.
+    assert_eq!(back.records()[5]["kind"], "segment_pruned");
+    assert_eq!(back.records()[0]["subject"], "p15", "the oldest kept record");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pruning_below_the_cap_does_nothing_at_all() {
+    // Not "removes zero records and appends a marker": a marker for a prune
+    // that pruned nothing would grow the log every pass, which is the
+    // opposite of retention.
+    let mut log = symbiotd::audit::AuditLog::from_records(Vec::new(), None);
+    for i in 0..3 {
+        log.append("step.ran", &format!("p{i}"), "human:ek", NOW, json!({}));
+    }
+    assert!(log.prune_to(5, NOW).is_none());
+    assert!(log.prune_to(3, NOW).is_none(), "exactly at the cap is not over it");
+    assert_eq!(log.len(), 3, "and nothing was appended");
 }

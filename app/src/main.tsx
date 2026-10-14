@@ -6,6 +6,9 @@ import { FakeAgentClient } from "./testkit/fakeAgent";
 import { BridgeAgentClient } from "./dev/bridgeAgent";
 import { createActionsAgent } from "./features/actions/socketAgent";
 import { queryAlerts } from "./features/user-layer";
+import {
+  DEMO_DESTINATIONS, DEMO_MACHINE, DEMO_ROLLUPS, DEMO_TREE, demoAlerts,
+} from "./testkit/demo";
 import "./ui/tokens.css";
 import "./app.css";
 
@@ -64,7 +67,9 @@ const actions = bridgeClient
 // would fill the inbox with nothing while reporting success.
 const pollAlerts = bridgeClient
   ? () => queryAlerts(bridgeClient.rpc)
-  : undefined;
+  // The demo inbox, so the alerts screen and Home's counts have something to
+  // show. Three findings, matching the three rules that actually ship.
+  : demoAlerts;
 
 if (bridge) {
   // eslint-disable-next-line no-console
@@ -81,6 +86,22 @@ createRoot(document.getElementById("root")!).render(
       agent={client}
       actions={actions}
       pollAlerts={pollAlerts}
+      // Without a bridge there is no Agent, so the screens stand on demo
+      // data — labelled as such in the machine pill, with the status bar
+      // still reading OFFLINE. Every address in it is a documentation range
+      // (RFC 5737 / RFC 3849) that routes nowhere, so nothing here can be
+      // mistaken for this machine's own traffic.
+      machineName={bridgeClient ? undefined : DEMO_MACHINE}
+      demoVisual={
+        bridgeClient
+          ? undefined
+          : {
+              destinations: DEMO_DESTINATIONS,
+              rollups: DEMO_ROLLUPS,
+              tree: DEMO_TREE,
+              geo: { databasePresent: false, home: null },
+            }
+      }
       // The real window only exists inside the Tauri webview. In a browser
       // this stays undefined and App falls back to createFakeWindowApi, so
       // the title bar renders and its buttons visibly do nothing — which is

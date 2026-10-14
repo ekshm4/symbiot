@@ -209,13 +209,34 @@ describe("stories_visual (behaviour 5)", () => {
 
   it("and the two themes are genuinely different, so rendering twice is not theatre", () => {
     // If tokens.css had no light overrides the loop above would be the same
-    // render twice. This asserts the light theme actually redefines the colour
-    // tokens the stories use.
+    // render twice. This asserts the light theme actually redefines what the
+    // stories render with.
+    //
+    // It used to look for `--ink`, `--ok` and `--hot` by name in the light
+    // block. The redesign has TWO layers — a raw scale (`--gray-1…12`, the
+    // brand, the semantic triplets) and the aliases the components use
+    // (`--ink: var(--gray-12)`) — so the light theme restates the SCALE and
+    // every alias follows. Asserting the alias names would now force the
+    // light block to repeat itself for no gain, and would fail the moment
+    // another alias was derived rather than restated.
+    //
+    // What has to be true either way: the light theme redefines the scale the
+    // aliases are built from, and it genuinely changes the values.
     const css = readFileSync(join(UI, "tokens.css"), "utf8");
     const light = css.match(/:root\[data-theme="light"\]\s*\{([\s\S]*?)\n\}/);
     expect(light, "tokens.css must define a light theme").toBeTruthy();
-    for (const token of ["--bg", "--ink", "--ok", "--hot", "--warn"]) {
-      expect(light![1]).toContain(token);
+    for (const token of ["--gray-1", "--gray-12", "--page", "--brand", "--error-text"]) {
+      expect(light![1], `the light theme must redefine ${token}`).toContain(token);
+    }
+
+    // And the values differ. A light block that restated the dark ones would
+    // satisfy every name check above and change nothing on screen.
+    const dark = css.match(/:root\s*\{([\s\S]*?)\n\}/);
+    const valueOf = (block: string, name: string) =>
+      block.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim();
+    for (const token of ["--gray-1", "--gray-12", "--page"]) {
+      expect(valueOf(light![1], token), `${token} must differ between the themes`)
+        .not.toBe(valueOf(dark![1], token));
     }
   });
 

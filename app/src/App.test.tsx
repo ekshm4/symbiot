@@ -9,22 +9,35 @@ import { FakeAgentClient } from "./testkit/fakeAgent";
 import { createFakeWindowApi } from "./shell/windowApi";
 
 describe("the increment 0 shell", () => {
-  it("renders title bar, one tab, the stream and the status bar", () => {
+  it("renders the top bar, the sidebar, Home and the status bar", () => {
+    // The redesign moved navigation out of the title bar and into a sidebar,
+    // and the window now opens on Home rather than on the event stream: the
+    // first question is "is this machine all right", not "what happened".
     const agent = new FakeAgentClient("a", { hostname: "h" });
     render(<App agent={agent} windowApi={createFakeWindowApi()} />);
     expect(screen.getByTestId("titlebar")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "STREAM" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("EVENT STREAM — CAPTURED TO SQLITE (REDACTED FIRST)")).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar")).toBeInTheDocument();
+    expect(screen.getByTestId("nav-home")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("home")).toBeInTheDocument();
     expect(screen.getByTestId("statusbar")).toBeInTheDocument();
     expect(screen.getByText("CAPTURING")).toBeInTheDocument();
     agent.dispose();
   });
 
-  it("is usable with no Agent: OFFLINE, an empty state, and no crash", () => {
+  it("is usable with no Agent: OFFLINE, an honest Home, and no crash", () => {
     render(<App agent={null} windowApi={createFakeWindowApi()} />);
     expect(screen.getByText("OFFLINE")).toBeInTheDocument();
     expect(screen.getByTestId("reconnect").textContent).toBe("no Agent configured");
-    expect(screen.getByText("No Agent connected")).toBeInTheDocument();
+
+    // Home leads with the worst thing that is TRUE, and with no Agent that is
+    // "not connected" — never "protected". A dashboard that reassures while
+    // nothing is watching is the one failure mode that matters here.
+    expect(screen.getByTestId("home-headline").textContent)
+      .toContain("Not connected to an Agent");
+
+    // And its figures are em dashes, not zeros: "0 places this machine talks
+    // to" is a claim, and it cannot be made without an Agent.
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
 
   it("proposes a capture change rather than performing one", async () => {
@@ -124,10 +137,19 @@ describe("the registered sections", () => {
   // views were never registered still passes all of its own tests — its
   // screens are simply unreachable, which is the one failure its tests cannot
   // see.
-  it("puts every section's main views in the tab bar, in spec order", () => {
+  it("puts every section's main views in the sidebar, grouped and in order", () => {
     render(<App agent={null} />);
-    const names = screen.getAllByRole("tab").map((t) => t.textContent);
-    expect(names).toEqual(["STREAM", "ALERTS", "GLOBE", "SERVICES"]);
+    // Every registered view is reachable. The bug this guards is a section
+    // that registers a view the shell never mounts — the screens are then
+    // simply unreachable, which is the one failure its own tests cannot see.
+    for (const id of ["home", "globe", "services", "stream", "alerts"]) {
+      expect(screen.getByTestId(`nav-${id}`), `${id} is not in the sidebar`)
+        .toBeInTheDocument();
+    }
+    // Grouped under the design's headings rather than one flat list.
+    for (const section of ["Overview", "See", "Act"]) {
+      expect(screen.getByText(section)).toBeInTheDocument();
+    }
   });
 
   it("the ALERTS tab shows alerts, not the event stream", async () => {
@@ -139,7 +161,7 @@ describe("the registered sections", () => {
     // connected" and the control below would assert against an empty state
     // rather than against a stream.
     render(<App agent={new FakeAgentClient("a", {})} />);
-    await userEvent.click(screen.getByRole("tab", { name: "ALERTS" }));
+    await userEvent.click(screen.getByTestId("nav-alerts"));
     expect(screen.getByTestId("user-layer")).toBeTruthy();
     // "stream" is the id EventStreamView actually uses. I first wrote
     // "event-stream", which no element carries, so the assertion passed
@@ -148,14 +170,14 @@ describe("the registered sections", () => {
 
     // The control: the STREAM tab DOES have one, or this test would pass for
     // an App that had lost the stream altogether.
-    await userEvent.click(screen.getByRole("tab", { name: "STREAM" }));
+    await userEvent.click(screen.getByTestId("nav-stream"));
     expect(screen.getByTestId("stream")).toBeTruthy();
     expect(screen.queryByTestId("user-layer")).toBeNull();
   });
 
-  it("renders a section's view when its tab is chosen, rather than a blank panel", async () => {
+  it("renders a section's view when it is chosen, rather than a blank panel", async () => {
     render(<App agent={null} />);
-    await userEvent.click(screen.getByRole("tab", { name: "GLOBE" }));
+    await userEvent.click(screen.getByTestId("nav-globe"));
     // With no Agent the Globe has no traffic, so its own empty state is the
     // correct content. Asserting *something* rendered is what distinguishes a
     // wired view from a registered id with nothing behind it.

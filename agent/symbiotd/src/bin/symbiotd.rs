@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use symbiotd::normalize;
 use symbiotd::{
     capture::Source,
@@ -347,8 +347,18 @@ fn main() {
         let (reload, cfg_path) = (reload.clone(), cfg.source.clone());
         let (write_for_rules, agent_id_for_alerts) =
             (write_state.clone(), agent_id.clone());
+        let (store_cfg, retain_store) = (cfg.storage.clone(), store.clone());
         std::thread::spawn(move || {
             let mut last_sample = Instant::now();
+            // Nothing pruned ANYTHING before this. `EventStore::prune` was
+            // written and tested with no production caller, so the database
+            // grew until the disk did — on a machine that is meant to run
+            // for months.
+            //
+            // Hourly, not per turn: the pass is three DELETEs and a count,
+            // and running it every 250 ms would spend the Agent's budget
+            // asking a question whose answer changes once a day.
+            let mut last_retention = Instant::now();
             while !stopping.load(Ordering::Relaxed) {
                 // Behaviour 6: SIGHUP re-reads the file and applies what can
                 // be applied live. Done HERE rather than in the handler
@@ -481,6 +491,49 @@ fn main() {
                 }
                 if let Some(e) = st.store_error {
                     eprintln!("symbiotd: store: {e}");
+                }
+
+                if last_retention.elapsed() >= Duration::from_secs(3600) {
+                    last_retention = Instant::now();
+                    let now = normalize::now_rfc3339();
+                    let guard = retain_store.lock().expect("store");
+                    let size = std::fs::metadata(&store_cfg.path).map(|m| m.len()).unwrap_or(0);
+                    match guard.prune(
+                        &now,
+                        store_cfg.events_max_days,
+                        u64::from(store_cfg.events_max_gb) * 1_000_000_000,
+                        // The 90-day floor is applied inside `prune`, so a
+                        // config asking for less cannot shorten the audit
+                        // log — which is the point of the floor.
+                        store_cfg.events_max_days,
+                        size,
+                    ) {
+                        Ok(p) if p != symbiotd::store::Pruned::default() => {
+                            eprintln!(
+                                "symbiotd: retention removed {} events by age, {} by size",
+                                p.events_by_age, p.events_by_size,
+                            );
+                        }
+                        Ok(_) => {}
+                        Err(e) => eprintln!("symbiotd: retention: {e}"),
+                    }
+                    // The audit chain is pruned through its OWN path, which
+                    // records the last pruned hash and chains a marker from
+                    // it. A SQL delete would leave a log that no longer
+                    // verifies, and the next startup would report retention
+                    // doing its job as tampering.
+                    let mut w = write_for_rules.lock().expect("write");
+                    if let Some(marker) =
+                        symbiotd::alert::retain(&mut w.audit, &guard.module("audit"), &now)
+                    {
+                        eprintln!(
+                            "symbiotd: retention removed {} audit records",
+                            marker["details"]["records_removed"],
+                        );
+                        drop(w);
+                        drop(guard);
+                        queue.emit("agent", "info", marker);
+                    }
                 }
 
                 health.set_queue_depth(queue.len() as u64);

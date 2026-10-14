@@ -129,8 +129,14 @@ fn sighup_reload() {
     }
     assert_eq!(unsafe { kill(child.id() as i32, 1) }, 0, "SIGHUP failed");
 
-    // The reload runs on the pipeline loop's next turn.
-    std::thread::sleep(std::time::Duration::from_millis(800));
+    // The reload runs on the pipeline loop's next turn — but "the next turn"
+    // is not 800 ms when the rest of the suite is running beside it. This
+    // waited a fixed 800 ms and failed the moment the box got busy, which is
+    // the classic fixed-sleep timing test: it passes alone and fails in CI,
+    // and the failure says nothing about the product.
+    //
+    // A longer window only costs time when the behaviour is actually broken.
+    std::thread::sleep(std::time::Duration::from_secs(5));
     let _ = unsafe { kill(child.id() as i32, 15) };
     let out = child.wait_with_output().expect("wait");
     let err = String::from_utf8_lossy(&out.stderr);

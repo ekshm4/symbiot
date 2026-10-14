@@ -1,21 +1,34 @@
-// The increment 0 shell: title bar, one main tab, the event stream and the
-// status bar, composed from the six step-1 specs.
+// The shell: top bar, sidebar, content, status bar.
 //
-// It runs against the TESTKIT fake by default, so `npm run dev` works with no
-// Agent and no mock-agent process. Step 2 replaces the fake with the real
-// `agent-client` at the same boundary; nothing in these screens changes.
+// The redesign moved navigation OUT of the title bar and into a sidebar
+// grouped by section, which is what let the view list grow past four: a tab
+// strip runs out of room at about six, and the product has ten screens.
+//
+// The layout is three rows — bar, body, bar — with the body a flex of sidebar
+// and content. Both bars span the full width INCLUDING under the sidebar,
+// because what the status bar says ("nothing leaves this machine") is true of
+// the window and not of the content pane.
+//
+// It runs against the TESTKIT fake when no Agent is passed, so `npm run dev`
+// works with nothing else running.
 
-import { useEffect, useMemo, useState } from "react";
-import { TitleBar, ResizeBorders } from "./shell/TitleBar";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ResizeBorders } from "./shell/TitleBar";
+import { createThemeService } from "./shell/ThemeService";
+import { createMemorySettings } from "./shell/settings";
+import { TopBar } from "./shell/TopBar";
+import { Sidebar } from "./shell/Sidebar";
 import { createFakeWindowApi, type WindowApi } from "./shell/windowApi";
 import { createViewRegistry } from "./shell/views";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
 import type { Alert } from "./features/user-layer/types";
-import { createVisualViews } from "./features/visual/views";
+import { createVisualViews, type VisualViewData } from "./features/visual/views";
 import { useVisualData } from "./features/visual/useVisualData";
 import { useActionRunner } from "./features/actions/ActionRunner";
+import { HomeView } from "./features/home/HomeView";
+import { useHomeData } from "./features/home/useHomeData";
 import type { AiChunk, AiExplainer } from "./features/user-layer/types";
-import { Tabs, ViewHost } from "./shell/Tabs";
+import { ViewHost } from "./shell/Tabs";
 import { StatusBar } from "./features/status-bar/StatusBar";
 import { EventStreamView } from "./features/event-stream/EventStreamView";
 import { EmptyState } from "./ui/components";
@@ -46,6 +59,18 @@ export interface AppProps {
    * showing an empty inbox.
    */
   pollAlerts?: () => Promise<readonly Alert[]>;
+  /** Shown in the top bar's machine pill. */
+  machineName?: string;
+  /**
+   * Stand-in data for the Globe and the Services Tree.
+   *
+   * Only for the demo run — the fake Agent answers no read tools, so without
+   * this `npm run dev` renders an empty shell that no design can be judged
+   * against. It is REPLACED by the Agent's own data the moment one answers,
+   * never merged: a view showing half demo and half real would be the one
+   * thing this App must never do.
+   */
+  demoVisual?: Partial<VisualViewData>;
 }
 
 /**
@@ -71,12 +96,24 @@ function UserLayerNow({
 
 export function App({
   agent, windowApi, closeToTray = false, actions = null, pollAlerts,
+  machineName, demoVisual,
 }: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
+  // One service for the window: the status bar's Dark and Pro toggles both
+  // read and write it, and two instances would disagree about what is set.
+  //
+  // `createMemorySettings` for now — the toggles work for the session and are
+  // forgotten on restart, because the App has no settings FILE yet. That is a
+  // real limitation rather than a stub: the alternative is a toggle that
+  // silently does nothing, and this one at least does what it says until the
+  // window closes.
+  const themeService = useMemo(
+    () => createThemeService({ settings: createMemorySettings(), root: document.documentElement }),
+    [],
+  );
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
-  const [activeId, setActiveId] = useState("stream");
-  // Removed with the proposal line below: the status bar's pause now goes
-  // through the real confirm flow, so there is nothing to hold.
+  const [activeId, setActiveId] = useState("home");
+  const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
     if (!agent) {
@@ -104,7 +141,19 @@ export function App({
   );
 
   // Live data for the Globe and the Services Tree.
-  const visual = useVisualData(agent);
+  const live = useVisualData(agent);
+  // The demo stands in only while NOTHING real has arrived. Once the Agent
+  // answers, its data wins outright — the two are never merged, because a
+  // view showing half demo and half real is indistinguishable from a broken
+  // one.
+  const visual = useMemo(() => {
+    // The caller decides this is a demo run — `main.tsx` passes nothing when
+    // a bridge is present. Here the only question is whether anything real
+    // has arrived yet, and the moment it has, the Agent's data wins outright.
+    const nothingReal =
+      live.data.destinations.length === 0 && live.data.rollups.length === 0;
+    return demoVisual && nothingReal ? { data: { ...live.data, ...demoVisual } } : live;
+  }, [demoVisual, live]);
 
   // The other end of `ActionUi`: proposal -> plan -> confirm dialog ->
   // outcome. With no `actions` client the runner still mounts and reports
@@ -112,10 +161,36 @@ export function App({
   // failure — a user learns why instead of watching a click do nothing.
   const action = useActionRunner(actions);
 
+  // What the Home screen counts, and what the sidebar badges.
+  const home = useHomeData(agent, { status, visual: visual.data, pollAlerts });
+
+  const goto = useCallback((id: string) => setActiveId(id), []);
+
   const registry = useMemo(() => {
     const r = createViewRegistry();
+
+    // OVERVIEW — the screen the window opens on. It answers "is this machine
+    // all right" before anything asks the user to go looking.
     r.register({
-      id: "stream", title: "STREAM", area: "main", order: 1,
+      id: "home",
+      title: "Home",
+      area: "main",
+      order: 0,
+      section: "Overview",
+      render: () => <HomeView data={home} onOpen={goto} />,
+    });
+
+    // SEE — what the machine is doing.
+    r.registerAll(createVisualViews({ ...visual.data, actionUi: action.ui }));
+
+    r.register({
+      id: "stream",
+      title: "Event stream",
+      area: "main",
+      // After the Globe and the tree: the design puts the raw feed last in
+      // SEE, because it is where you go when the summaries were not enough.
+      order: 45,
+      section: "See",
       render: () =>
         agent ? (
           <EventStreamView agent={agent} />
@@ -128,7 +203,7 @@ export function App({
         ),
     });
 
-    // 03-user-layer. ALERTS is order 2, after STREAM.
+    // ACT — what needs the user.
     r.registerAll(
       userLayerViews(() => (
         // `nowMs` is read at RENDER, not captured when the registry is built.
@@ -139,52 +214,69 @@ export function App({
       )),
     );
 
-    // 09-visual-views, now reading the REAL Agent. `destinations.list` and
-    // `network.process_rollup` are served, so the Globe shows this machine's
-    // own traffic. It used to mount EMPTY_VISUAL_DATA with a comment saying
-    // those channels did not exist yet — they did by the time anyone looked,
-    // and the result was an empty map on a machine plainly using the network.
-    //
-    // `system_map.get_process_tree` and `geo.status` still do not exist, so
-    // the tree stays empty and the Globe keeps its honest "no GeoIP database"
-    // banner. A fake would teach the screens a shape nobody agreed.
-    r.registerAll(createVisualViews({ ...visual.data, actionUi: action.ui }));
-
     return r;
-  }, [agent, noModel, visual.data, action.ui, pollAlerts]);
+  }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 
+  // A view that was registered and then went away (a feature failed to
+  // register) would leave `activeId` pointing at nothing, so the host falls
+  // back to the first view rather than rendering a blank pane.
+  const active = views.some((v) => v.id === activeId) ? activeId : views[0]?.id ?? "";
+
   return (
-    // The chrome FLOATS over the content (apple-design §12) instead of each
-    // bar owning a grid row. `main` fills the window and is padded by the two
-    // bar heights, so the first and last rows are never hidden, but scrolled
-    // content passes under the translucent bars rather than stopping at them.
-    <div style={{ position: "relative", height: "100vh", overflow: "hidden" }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        height: "100vh",
+        overflow: "hidden",
+        background: "var(--bg)",
+      }}
+    >
       <ResizeBorders api={api} />
-      <TitleBar
+      <TopBar
         api={api}
         closeToTray={closeToTray}
-        tabsSlot={<Tabs views={views} activeId={activeId} onSelect={setActiveId} />}
+        machine={machineName ?? (agent ? `this machine · ${agent.info.hostname}` : undefined)}
+        alertCount={home.needYou}
+        onOpenAlerts={() => goto("alerts")}
       />
-      <main
-        style={{
-          position: "absolute",
-          inset: 0,
-          overflow: "auto",
-          paddingTop: "var(--titlebar-h)",
-          paddingBottom: "var(--statusbar-h)",
-          background: "var(--bg)",
-        }}
-      >
-        <ViewHost registry={registry} activeId={activeId} onSelect={setActiveId} />
-        {/* The confirm dialog, the denial and the outcome all land here:
-            inside `main`, so they sit with the screen that proposed. */}
-        {action.overlay}
-      </main>
+
+      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+        <Sidebar
+          views={views}
+          activeId={active}
+          onSelect={goto}
+          badges={home.badges}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((c) => !c)}
+        />
+        <main
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflow: "auto",
+            background: "var(--bg)",
+          }}
+        >
+          <ViewHost registry={registry} activeId={active} onSelect={goto} />
+          {/* The confirm dialog, the denial and the outcome all land here:
+              inside `main`, so they sit with the screen that proposed. */}
+          {action.overlay}
+        </main>
+      </div>
+
       <StatusBar
         status={status}
         reconnect={agent ? null : "no Agent configured"}
+        // Behaviour 3's badge is rendered only from SUPPLIED facts, never
+        // defaulted: "nothing leaves this machine" is the one claim a user
+        // cannot check for themselves, so a caller that forgot to pass these
+        // gets no badge rather than a reassuring one. Both are false today
+        // because no cloud model and no remote Agent are configured.
+        outbound={{ cloudModels: [], remoteAgents: [] }}
+        theme={themeService}
         onProposeCapture={
           agent
             ? (next) =>

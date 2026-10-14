@@ -97,19 +97,40 @@ pub fn fill(template: &str, event: &Value) -> String {
 /// it would have the App render an empty row for an address that was never
 /// involved.
 fn entities(event: &Value) -> Value {
-    let mut m = Map::new();
-    for path in [
-        "process.pid", "process.name", "process.executable",
-        "destination.ip", "destination.port", "file.path", "user.name", "user.id",
-        "device.serial",
+    // NESTED, not flat dotted keys.
+    //
+    // `alert-schema.md` §1 lists them as `process.pid`, `destination.ip` and
+    // so on, which reads either way; the App's `Alert["entities"]` type takes
+    // it as nested objects, and that is the normal reading of JSON. This
+    // emitted `{"process.name": "x"}` until the App's own types rejected it,
+    // at which point a typed client would have dropped every entity on the
+    // floor — silently, because they are optional.
+    let mut out = Map::new();
+    for (group, field, path) in [
+        ("process", "pid", "process.pid"),
+        ("process", "name", "process.name"),
+        ("process", "executable", "process.executable"),
+        ("destination", "ip", "destination.ip"),
+        ("destination", "port", "destination.port"),
+        ("file", "path", "file.path"),
+        ("user", "name", "user.name"),
+        ("user", "id", "user.id"),
+        ("device", "serial", "device.serial"),
     ] {
-        if let Some(v) = get_path(event, path) {
-            if !v.is_null() {
-                m.insert(path.to_string(), v.clone());
-            }
+        let Some(v) = get_path(event, path) else { continue };
+        if v.is_null() {
+            continue;
         }
+        // Only groups that have something: an `entities.destination` holding
+        // nothing would have the App render an empty row for an address that
+        // was never involved.
+        out.entry(group.to_string())
+            .or_insert_with(|| Value::Object(Map::new()))
+            .as_object_mut()
+            .expect("just inserted an object")
+            .insert(field.to_string(), v.clone());
     }
-    Value::Object(m)
+    Value::Object(out)
 }
 
 /// Build the alert §1 describes from one rule match.
@@ -410,6 +431,36 @@ impl Alerts {
         self.items[i] = next.clone();
         Ok(next)
     }
+}
+
+/// How many audit records the chain keeps.
+///
+/// `audit-trail` floors retention at 90 DAYS, not at a record count, and this
+/// is not a substitute for that: it is the bound that stops an unbounded log
+/// on a machine that never restarts. 20 000 records is far more than 90 days
+/// of ordinary use (a write-heavy day produces tens), so the day floor is
+/// what actually governs — this only catches the pathological case.
+pub const AUDIT_MAX_RECORDS: usize = 20_000;
+
+/// One retention pass over everything the write state holds.
+///
+/// Returns the `segment_pruned` marker when the audit chain was pruned, so
+/// the caller can emit it: retention happening silently is how a user
+/// discovers their evidence is gone by needing it.
+///
+/// Alerts are pruned by `evict` as they arrive — an open alert is never
+/// dropped to make room — so this only has the chain to do.
+pub fn retain(
+    audit: &mut crate::audit::AuditLog,
+    store: &crate::store::ModuleStore<'_>,
+    now: &str,
+) -> Option<Value> {
+    let marker = audit.prune_to(AUDIT_MAX_RECORDS, now)?;
+    // `rewrite`, not `save`: the surviving records' indices have shifted.
+    if let Err(e) = audit.rewrite(store) {
+        eprintln!("symbiotd: could not rewrite the pruned audit log: {e}");
+    }
+    Some(marker)
 }
 
 /// Run the ruleset over one batch of events and record what matched.

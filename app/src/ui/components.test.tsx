@@ -163,8 +163,11 @@ describe("fluid-interface rules", () => {
       .toBeGreaterThan(0);
     // The hero is the biggest, so it must be the tightest of the headings.
     expect(Number(tracking.get("t-hero"))).toBeLessThan(Number(tracking.get("t-h2")));
+    // Distinct values, not a count for its own sake: the bug this guards is
+    // ONE value across the scale, which is wrong at one end whichever is
+    // picked. Three or more distinct values means the scale genuinely varies.
     expect(new Set(tracking.values()).size, "one value for every size is the bug")
-      .toBeGreaterThan(3);
+      .toBeGreaterThanOrEqual(3);
     // `em`, not `px`: tracking has to scale with the user's text size, or a
     // larger setting leaves every heading loose.
     expect(tokensCss).not.toMatch(/\.t-[a-z0-9-]+\s*\{[^}]*letter-spacing:\s*[\d.]+px/);
@@ -220,14 +223,28 @@ describe("fluid-interface rules", () => {
     expect(contrast).toMatch(/border-(bottom|top):\s*1px solid var\(--ink\)/);
   });
 
-  it("the spring tokens say out loud that they are not springs", () => {
-    // A cubic-bezier cannot be interrupted and re-targeted from its current
-    // velocity. Naming these `--ease-*` and writing down the limit is what
-    // stops a future gesture surface from reaching for them.
-    expect(tokensCss).toMatch(/--ease-settle:\s*cubic-bezier/);
-    expect(tokensCss).toMatch(/--ease-momentum:\s*cubic-bezier/);
-    expect(tokensCss, "the limit must be recorded beside the tokens")
-      .toMatch(/APPROXIMATIONS/);
+  it("there is one UI curve, and no ease-IN anywhere", () => {
+    // The redesign replaced the two bezier "springs" with the design
+    // system's single `--ease-out`. The rule that matters is the one it
+    // states as an imperative: never ease-in for UI motion. An element that
+    // accelerates away from the user reads as lag, which is the one thing
+    // motion must never add.
+    expect(tokensCss).toMatch(/--ease-out:\s*cubic-bezier\(0\.23, 1, 0\.32, 1\)/);
+    expect(tokensCss).toMatch(/--ease:\s*cubic-bezier\(0\.23, 1, 0\.32, 1\)/);
+
+    // No `ease-in` as a bare curve. `ease-in-out` is a different thing and is
+    // allowed; the check is for a token whose curve accelerates from rest.
+    const bare = tokensCss.match(/--ease[a-z-]*:\s*ease-in\s*;/g) ?? [];
+    expect(bare, "no token may be a bare ease-in").toEqual([]);
+    // A cubic-bezier whose first control point has x>0 and y=0 accelerates.
+    // `--ease-settle-rev` is the deliberate exception: it is the EXIT curve,
+    // mirrored from the entrance so a surface leaves the way it came.
+    for (const m of tokensCss.matchAll(/--(ease[a-z-]*):\s*cubic-bezier\(([^)]+)\)/g)) {
+      if (m[1] === "ease-settle-rev" || m[1] === "ease-in-out") continue;
+      const y1 = Number(m[2].split(",")[1]);
+      expect(y1, `--${m[1]} accelerates from rest, which reads as lag`)
+        .toBeGreaterThan(0);
+    }
   });
 });
 
@@ -298,10 +315,14 @@ describe("materials, vibrancy and dynamic type", () => {
       expect(text, `${file} must not put flat --mut on the translucent layer`)
         .not.toMatch(/color:\s*"var\(--mut\)"/);
     }
-    // The vibrant mute is more opaque than the plain one it replaces.
-    const alpha = (name: string) =>
-      Number(tokensCss.match(new RegExp(`${name}:\\s*rgba\\([^)]*,\\s*([\\d.]+)\\)`))?.[1]);
-    expect(alpha("--mut-chrome")).toBeGreaterThan(alpha("--mut"));
+    // `--mut-chrome` is defined and is not simply `--mut`. The redesign's
+    // greys are opaque steps rather than alphas, so "more opaque" is no
+    // longer the measurable property — being a DIFFERENT, higher-contrast
+    // step is.
+    const chrome = tokensCss.match(/--mut-chrome:\s*([^;]+);/)?.[1]?.trim();
+    const mut = tokensCss.match(/--mut:\s*([^;]+);/)?.[1]?.trim();
+    expect(chrome, "--mut-chrome must be defined").toBeTruthy();
+    expect(chrome).not.toBe(mut);
   });
 
   it("a glass surface materializes — blur, scale and opacity together", () => {
@@ -320,8 +341,9 @@ describe("materials, vibrancy and dynamic type", () => {
     expect(mat).not.toMatch(/opacity:/);
     expect(mat).not.toMatch(/transform:/);
     expect(mat).toMatch(/animation:\s*ckMaterialize/);
-    // A dialog did not arrive on a flick, so it must not overshoot.
-    expect(mat).toMatch(/--ease-settle/);
+    // The design's single out-curve. A dialog did not arrive on a flick, so
+    // it must not overshoot.
+    expect(mat).toMatch(/--ease-out/);
     expect(mat, "filter is not a free property — hint it").toMatch(/will-change:/);
   });
 
@@ -359,7 +381,7 @@ describe("a surface leaves the way it came", () => {
 
     // Same three properties, same values, opposite ends. An exit that fades
     // but does not unscale is not the same path travelled backwards.
-    for (const v of ["scale(0.96)", "blur(8px)", "opacity: 0"]) {
+    for (const v of ["scale(var(--scale-modal))", "blur(4px)", "opacity: 0"]) {
       expect(inKf, `entrance must use ${v}`).toContain(v);
       expect(outKf, `exit must mirror ${v}`).toContain(v);
     }

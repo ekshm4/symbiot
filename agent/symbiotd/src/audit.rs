@@ -130,6 +130,43 @@ impl AuditLog {
         Ok(())
     }
 
+    /// Replace the stored chain with the one in memory.
+    ///
+    /// Needed after a prune, and only after a prune. `save` appends by
+    /// COUNT — it writes the rows that are not there yet — so once records
+    /// have been removed from the front, every surviving record's index has
+    /// shifted and appending would key them wrongly. Clearing first is the
+    /// only correct answer, and it is cheap because pruning is rare.
+    ///
+    /// Not a general-purpose writer: `save` is what the pipeline calls on
+    /// every turn, and using this instead would rewrite the whole log each
+    /// time — which for an append-only chain is both wasteful and the one
+    /// operation that could lose it.
+    pub fn rewrite(&self, store: &crate::store::ModuleStore<'_>) -> Result<(), crate::store::StoreError> {
+        for k in store.keys().unwrap_or_default() {
+            store.delete(&k)?;
+        }
+        self.save(store)
+    }
+
+    /// Prune down to `keep` records, chain-safely.
+    ///
+    /// Returns the `segment_pruned` marker when anything was removed, so the
+    /// caller can emit it as an event — retention happening silently is how a
+    /// user discovers their evidence is gone by needing it.
+    ///
+    /// The marker is what makes this safe: `prune_oldest` records the last
+    /// pruned hash and chains the marker from it, so the surviving log still
+    /// verifies end to end. A raw `DELETE FROM audit WHERE ts < …` would not,
+    /// and the next startup would report the chain as broken — which is
+    /// retention doing its job and the Agent calling it tampering.
+    pub fn prune_to(&mut self, keep: usize, now: &str) -> Option<Value> {
+        if self.records.len() <= keep {
+            return None;
+        }
+        self.prune_oldest(self.records.len() - keep, now)
+    }
+
     /// Read the chain back.
     ///
     /// A row that no longer parses STOPS the load rather than being skipped.

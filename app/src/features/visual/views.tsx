@@ -62,7 +62,10 @@ export function createVisualViews(data: VisualViewData): ViewDef[] {
   return [
     {
       id: "globe",
-      title: "GLOBE",
+      // Sentence case, and under SEE: the redesign's sidebar groups by what
+      // the user is doing, and SHOUTING one item in a list of ten is noise.
+      title: "Globe",
+      section: "See",
       area: "main",
       order: 30,
       render: () =>
@@ -90,7 +93,8 @@ export function createVisualViews(data: VisualViewData): ViewDef[] {
     },
     {
       id: "services",
-      title: "SERVICES",
+      title: "Services tree",
+      section: "See",
       area: "main",
       order: 40,
       render: () => createElement(ServicesTree, { tree: data.tree }),

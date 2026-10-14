@@ -19,6 +19,7 @@
 // facts, the facts win — see LocalBadge.
 
 import type { CSSProperties, ReactNode } from "react";
+import { useDismiss } from "./motion";
 import { IconButton, type Tone } from "./components";
 
 /** The tone each badge level maps to. Shared so two badges never disagree. */
@@ -392,6 +393,11 @@ export interface ModalProps {
 }
 
 export function Modal({ title, onClose, children }: ModalProps) {
+  // §7: it leaves the way it came. `onClose` is called once the exit has
+  // played, so the caller's unmount does not cut the animation off — and
+  // immediately when motion is off, so nobody is made to wait for a frame
+  // they asked not to see.
+  const { leaving, dismiss } = useDismiss(onClose);
   return (
     <div
       role="dialog"
@@ -402,23 +408,25 @@ export function Modal({ title, onClose, children }: ModalProps) {
       // white card stacked on it, which is the one combination that destroys
       // legibility. A scrim dims and pushes the background back, in both
       // themes, and it blurs rather than only darkening.
-      className="scrim"
+      className={leaving ? "scrim scrim-out" : "scrim"}
       style={{
         position: "fixed", inset: 0, display: "grid", placeItems: "center",
         zIndex: 20,
       }}
     >
-      <div className="materialize"
+      <div className={leaving ? "dematerialize" : "materialize"}
            // Opaque, and a bigger surface than the chrome, so it carries a
            // real shadow and a defined edge rather than more translucency.
            style={{ minWidth: "20rem", maxWidth: "40rem", background: "var(--srf)",
                     border: "1px solid var(--ln)", borderRadius: "var(--r-lg)",
-                    boxShadow: "var(--shadow)" }}>
+                    // §12: the biggest surface on screen, so the deepest
+                    // shadow. Depth is how an opaque sheet reads as thick.
+                    boxShadow: "var(--shadow-lg)" }}>
         <header style={{ display: "flex", alignItems: "center",
                          justifyContent: "space-between", padding: "var(--sp-2) var(--sp-3)",
                          borderBottom: "1px solid var(--ln-soft)" }}>
           <h2 className="t-h3" style={{ margin: 0, color: "var(--ink)" }}>{title}</h2>
-          <IconButton label={`Close ${title}`} icon="✕" onClick={onClose} />
+          <IconButton label={`Close ${title}`} icon="✕" onClick={dismiss} />
         </header>
         <div style={{ padding: "var(--sp-4)" }}>{children}</div>
       </div>
@@ -438,6 +446,10 @@ const TOAST_TONE: Record<ToastProps["kind"], Tone> = {
 };
 
 export function Toast({ kind, children, onDismiss }: ToastProps) {
+  // Dismissing a toast is the same shape of act as closing a dialog, so it
+  // takes the same exit. `onDismiss` is optional, so the hook gets a no-op
+  // rather than a conditional call — a hook cannot be called conditionally.
+  const { leaving, dismiss } = useDismiss(onDismiss ?? (() => {}));
   return (
     <div
       // Not role="alert": a toast interrupting a screen reader mid-sentence is
@@ -446,10 +458,10 @@ export function Toast({ kind, children, onDismiss }: ToastProps) {
       role="status"
       style={{ ...badgeStyle(TOAST_TONE[kind]), padding: "var(--sp-2) var(--sp-3)",
                borderRadius: "var(--r-md)" }}
-      className="t-body"
+      className={leaving ? "t-body dematerialize" : "t-body materialize"}
     >
       {children}
-      {onDismiss ? <IconButton label="Dismiss notice" icon="✕" onClick={onDismiss} /> : null}
+      {onDismiss ? <IconButton label="Dismiss notice" icon="✕" onClick={dismiss} /> : null}
     </div>
   );
 }

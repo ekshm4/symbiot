@@ -9,6 +9,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
+import { EXIT_MS } from "../../../ui/motion";
 import { ConnectionHealthView } from "./ConnectionHealthView";
 import { StaleOverlay, staleSentence } from "./StaleOverlay";
 import { MAX_MISSES, PING_INTERVAL_MS, rttP50 } from "./keepalive";
@@ -379,6 +380,10 @@ describe("transition_toasts", () => {
     await act(async () => {
       screen.getByRole("button", { name: "Dismiss notice" }).click();
     });
+    // The toast leaves the way it came (apple-design §7), so it is still
+    // mounted for `EXIT_MS` while the exit plays. The surface is gone once
+    // that has run — not the instant the pointer went down.
+    await c.advance(EXIT_MS);
     expect(toasts().queryByText(/Lost connection/)).toBeNull();
     // The overlay stays. Dismissing a notice must not dismiss the fact that
     // the data on screen is old.

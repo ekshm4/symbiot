@@ -235,9 +235,19 @@ describe("fluid-interface rules", () => {
 // preference: a white-on-white scrim in one theme, grey text with no
 // guaranteed contrast, a layout that overflows at a larger text size.
 describe("materials, vibrancy and dynamic type", () => {
+  // The rule whose selector list is EXACTLY this selector. Matching
+  // `.scrim {` anywhere also hits the shared theme-transition rule, whose
+  // selector list merely contains `.scrim` — and that block has no
+  // background, so the first version of this helper reported a missing token
+  // that was right there.
   function block(selector: string): string {
-    const re = new RegExp(`\\${selector}\\s*\\{[^}]*\\}`);
-    return tokensCss.match(re)?.[0] ?? "";
+    // Comments stripped first, or the selector capture picks up the comment
+    // block sitting above the rule and matches nothing.
+    const css = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      if (m[1].trim() === selector) return m[2];
+    }
+    return "";
   }
 
   it("the scrim dims in BOTH themes and is not the chrome material", () => {
@@ -249,7 +259,9 @@ describe("materials, vibrancy and dynamic type", () => {
     const modal = readFileSync(join(SRC, "ui", "primitives.tsx"), "utf8");
     expect(modal, "the dialog backdrop must not reuse the chrome material")
       .not.toMatch(/background:\s*"var\(--srf-2\)"/);
-    expect(modal).toMatch(/className="scrim"/);
+    // Written as a conditional now that the scrim also has an exit state, so
+    // the assertion is that the class is applied, not how it is spelled.
+    expect(modal).toMatch(/className=\{[^}]*"scrim/);
     expect(block(".scrim")).toMatch(/background:\s*var\(--scrim\)/);
 
     // Both themes must define it, and both must be DARK — a scrim dims. The
@@ -333,5 +345,76 @@ describe("materials, vibrancy and dynamic type", () => {
     for (const m of sizes) {
       expect(m[1].trim(), "a px font-size ignores the user's text size").toMatch(/rem$/);
     }
+  });
+});
+
+// §7 spatial consistency. "If something disappears one way, we expect it to
+// emerge from where it came" — the half this codebase was missing was the
+// disappearing.
+describe("a surface leaves the way it came", () => {
+  it("the exit mirrors the entrance, on the mirrored curve", () => {
+    const inKf = tokensCss.match(/@keyframes ckMaterialize\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const outKf = tokensCss.match(/@keyframes ckDematerialize\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(outKf, "no exit keyframes: the dialog just ceased to exist").toBeTruthy();
+
+    // Same three properties, same values, opposite ends. An exit that fades
+    // but does not unscale is not the same path travelled backwards.
+    for (const v of ["scale(0.96)", "blur(8px)", "opacity: 0"]) {
+      expect(inKf, `entrance must use ${v}`).toContain(v);
+      expect(outKf, `exit must mirror ${v}`).toContain(v);
+    }
+    const out = tokensCss.match(/\.dematerialize\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(out, "the return path uses the mirrored curve").toMatch(/--ease-settle-rev/);
+    expect(tokensCss).toMatch(/--ease-settle-rev:\s*cubic-bezier/);
+  });
+
+  it("the exit timer and the stylesheet are the same number", () => {
+    // One value in two languages. A timer shorter than the animation cuts the
+    // exit off mid-flight — a flicker that reads as a render bug and cannot
+    // be diagnosed from either file alone.
+    const css = Number(tokensCss.match(/--dur-exit:\s*(\d+)ms/)?.[1]);
+    const ts = Number(
+      readFileSync(join(SRC, "ui", "motion.ts"), "utf8")
+        .match(/EXIT_MS\s*=\s*(\d+)/)?.[1],
+    );
+    expect(css, "--dur-exit must be declared").toBeGreaterThan(0);
+    expect(ts).toBe(css);
+  });
+
+  it("with motion off the surface closes at once instead of never", () => {
+    // The trap this exists for: an `animationend` listener. tokens.css kills
+    // animation outright under reduced motion, and an animation that never
+    // runs never ends — the dialog would stay on screen forever for exactly
+    // the users least able to work around it.
+    const src = readFileSync(join(SRC, "ui", "motion.ts"), "utf8");
+    // The comment in motion.ts names `animationend` to explain why it is not
+    // used, so the check is for a LISTENER, not for the word.
+    expect(src, "do not wait on an event that reduced motion prevents")
+      .not.toMatch(/addEventListener\(\s*["']animationend|onAnimationEnd/);
+    expect(src).toMatch(/data-motion/);
+    expect(src).toMatch(/prefers-reduced-motion/);
+  });
+
+  it("the theme swap is eased, not an abrupt brightness jump", () => {
+    // Flipping data-theme changes every token in one frame: the window went
+    // from #0c0b0e to #f2ede4 instantly. Custom properties cannot be
+    // transitioned, so the transition has to sit on the properties that read
+    // them — and on the structural surfaces only, since a blanket rule would
+    // lag every hover and every verdict colour too.
+    const themed = tokensCss.match(/:root,[\s\S]*?\{[^}]*\}/)?.[0] ?? "";
+    expect(themed).toMatch(/transition:[\s\S]*background-color var\(--dur-theme\)/);
+    expect(themed).toMatch(/\bbody\b/);
+    expect(tokensCss).toMatch(/--dur-theme:\s*\d+ms/);
+    // Not a blanket `* { transition: ... }`.
+    expect(tokensCss).not.toMatch(/^\*\s*\{[^}]*transition:/m);
+  });
+
+  it("the modal is the deepest surface, because it is the biggest", () => {
+    // §12: bigger surfaces read as thicker. The modal is opaque, so it cannot
+    // get there with a stronger blur the way glass would — depth is all it
+    // has, and it is the only surface that takes --shadow-lg.
+    expect(tokensCss.match(/--shadow-lg:/g)?.length, "both themes define it").toBe(2);
+    const modal = readFileSync(join(SRC, "ui", "primitives.tsx"), "utf8");
+    expect(modal).toMatch(/boxShadow:\s*"var\(--shadow-lg\)"/);
   });
 });

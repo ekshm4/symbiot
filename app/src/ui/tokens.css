@@ -30,6 +30,10 @@
   --glow-hot: 0 0 26px rgba(245, 37, 111, 0.28);
   --glow-ok: 0 0 26px rgba(23, 163, 152, 0.4);
   --shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  /* §12 "bigger surfaces read as thicker". The modal is OPAQUE, so it cannot
+   * get there with a stronger blur the way a glass sheet would — depth is all
+   * it has, so it is the one surface with the deeper shadow. */
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
 
   /* §4 typography */
   --font-ui: "Space Grotesk", system-ui, sans-serif;
@@ -99,9 +103,23 @@
    * a real spring that starts from the live presentation value. No such
    * surface exists in v1; when one lands, it brings its own spring. */
   --ease-settle: cubic-bezier(0.33, 1, 0.68, 1);
+  /* §7: the MIRROR of --ease-settle, for the return path. The control points
+   * are the settle curve's reflected through the diagonal, so a surface
+   * leaves along the same shape it arrived on instead of easing out of a
+   * motion it eased into. */
+  --ease-settle-rev: cubic-bezier(0.32, 0, 0.67, 0);
   --ease-momentum: cubic-bezier(0.34, 1.56, 0.64, 1);
   --dur-spring: 400ms;
   --dur-press: 100ms;
+  /* The exit is quicker than the entrance: arriving wants to be noticed,
+   * leaving wants to be out of the way. `EXIT_MS` in ui/motion.ts must match
+   * this, and a test asserts it does — the two are one value in two
+   * languages, and a surface that unmounts before its animation ends is a
+   * flicker nobody can debug from either file alone. */
+  --dur-exit: 220ms;
+  /* §14: long enough that the dark/light swap is not an abrupt brightness
+   * jump, short enough that nobody waits for their theme. */
+  --dur-theme: 260ms;
 }
 
 /* §2 colour — light */
@@ -120,6 +138,7 @@
   --info: #1d4ed8;
   --on-accent: #ffffff;
   --shadow: 0 6px 20px rgba(23, 19, 14, 0.18);
+  --shadow-lg: 0 24px 64px rgba(23, 19, 14, 0.22), 0 2px 8px rgba(23, 19, 14, 0.12);
   --edge-light: rgba(255, 255, 255, 0.7);
   /* Still dark: a scrim dims, it does not brighten. */
   --scrim: rgba(23, 19, 14, 0.42);
@@ -311,4 +330,60 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+}
+
+/* §14: ease the dark↔light swap.
+ *
+ * The theme toggle flips `data-theme` on the root and every token changes at
+ * once — the window went from #0c0b0e to #f2ede4 in a single frame, which is
+ * the abrupt brightness jump §14 names. Custom properties cannot be
+ * transitioned, so the transition goes on the PROPERTIES that read them, on
+ * the structural surfaces only: the whole-page flash is what hurts, and a
+ * blanket `*` rule would also lag every hover and every verdict colour.
+ *
+ * Under reduced motion the two switches above cancel this with
+ * `transition: none !important`, so that user keeps the instant swap. That is
+ * the right trade: the preference they expressed is the one that wins.
+ */
+:root,
+body,
+main,
+.chrome,
+.scrim {
+  transition:
+    background-color var(--dur-theme) var(--ease),
+    border-color var(--dur-theme) var(--ease),
+    color var(--dur-theme) var(--ease);
+}
+
+/* §7: the return path. A surface leaves the way it came — the same blur,
+ * scale and opacity, mirrored, on the mirrored curve. Without this the
+ * dialog materialized in and then simply ceased to exist, which reads as a
+ * glitch rather than a dismissal.
+ *
+ * `ui/motion.ts` keeps the element mounted for `--dur-exit` so these have
+ * time to play; see the note there about why it is a timer and not
+ * `animationend`. */
+@keyframes ckDematerialize {
+  from {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+    filter: blur(8px);
+  }
+}
+@keyframes ckScrimOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.dematerialize {
+  animation: ckDematerialize var(--dur-exit) var(--ease-settle-rev) forwards;
+  will-change: transform, opacity, filter;
+}
+.scrim-out {
+  animation: ckScrimOut var(--dur-exit) var(--ease) forwards;
 }

@@ -35,23 +35,50 @@
   --font-ui: "Space Grotesk", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
-  /* §5 spacing, radius, size */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
+  /* §5 spacing, radius, size.
+   *
+   * Spacing and the heights below are in `rem`, NOT px (apple-design §15,
+   * Dynamic Type): they are measures of text, so they have to scale with the
+   * user's text size or a larger setting overflows every row it touches —
+   * the title bar's tabs first. The comments give the px equivalent at the
+   * default 16px root, which is what the design tokens doc specifies.
+   *
+   * The radii stay in px on purpose. A corner radius is a shape, not a
+   * measure of text; growing it with the font size makes a pill out of a
+   * button and changes the design rather than scaling it. */
+  --sp-1: 0.25rem;  /* 4px */
+  --sp-2: 0.5rem;   /* 8px */
+  --sp-3: 0.75rem;  /* 12px */
+  --sp-4: 1rem;     /* 16px */
+  --sp-5: 1.25rem;  /* 20px */
+  --sp-6: 1.5rem;   /* 24px */
   --r-sm: 2px;
   --r-md: 8px;
   --r-lg: 12px;
   --r-pill: 99px;
   --r-round: 50%;
-  --titlebar-h: 38px;
-  --statusbar-h: 26px;
-  --hit-min: 32px;
+  --titlebar-h: 2.375rem; /* 38px */
+  --statusbar-h: 1.625rem; /* 26px */
+  --hit-min: 2rem; /* 32px */
   /* assistant-panel's `ui.assistant.width_px` default; limits 360-720. */
-  --assistant-w: 420px;
+  --assistant-w: 26.25rem; /* 420px */
+
+  /* §12 "dim to focus": the modal scrim. It was `--srf-2` — the CHROME
+   * material — which in the light theme is `rgba(255,255,255,0.72)`, a WHITE
+   * veil with a white dialog card sitting on it. Two light translucent
+   * surfaces stacked is the one combination that destroys legibility, and it
+   * only showed up in light mode. A scrim's job is to dim, so it is dark in
+   * both themes and has its own token. */
+  --scrim: rgba(8, 7, 10, 0.58);
+  --scrim-blur: 4px;
+
+  /* §12 vibrancy. Flat grey text over a blur is the thing to avoid: the
+   * backdrop changes as content scrolls under it, so a 52%-alpha grey has no
+   * guaranteed contrast against anything. The chrome's text is a higher
+   * contrast ink, and `.vibrant` adds the weight and the small tracking bump
+   * that keep it readable over a moving background. */
+  --ink-chrome: var(--ink);
+  --mut-chrome: rgba(237, 234, 227, 0.78);
 
   /* §12 materials — the translucent chrome layer. `--edge-light` is the
    * bright inner top edge that reads as light catching the material. */
@@ -94,6 +121,9 @@
   --on-accent: #ffffff;
   --shadow: 0 6px 20px rgba(23, 19, 14, 0.18);
   --edge-light: rgba(255, 255, 255, 0.7);
+  /* Still dark: a scrim dims, it does not brighten. */
+  --scrim: rgba(23, 19, 14, 0.42);
+  --mut-chrome: rgba(23, 19, 14, 0.82);
 }
 
 /* §4 type scale, as utility classes so components never restate sizes.
@@ -105,17 +135,17 @@
  * not leave the headings loose. Leading tracks size inversely for the same
  * reason — tight on the hero, loose on body copy. */
 .t-label {
-  font: 500 11px/1.3 var(--font-mono);
+  font: 500 0.6875rem/1.3 var(--font-mono);
   letter-spacing: 0.135em;
   text-transform: uppercase;
 }
-.t-meta { font: 400 12px/1.4 var(--font-mono); letter-spacing: 0.01em; }
-.t-body { font: 400 13px/1.5 var(--font-ui); letter-spacing: 0; }
-.t-body-lg { font: 400 15px/1.5 var(--font-ui); letter-spacing: -0.003em; }
-.t-code { font: 400 13px/1.5 var(--font-mono); letter-spacing: 0; }
-.t-h3 { font: 600 16px/1.3 var(--font-ui); letter-spacing: -0.006em; }
-.t-h2 { font: 600 20px/1.25 var(--font-ui); letter-spacing: -0.012em; }
-.t-hero { font: 700 32px/1.1 var(--font-ui); letter-spacing: -0.022em; }
+.t-meta { font: 400 0.75rem/1.4 var(--font-mono); letter-spacing: 0.01em; }
+.t-body { font: 400 0.8125rem/1.5 var(--font-ui); letter-spacing: 0; }
+.t-body-lg { font: 400 0.9375rem/1.5 var(--font-ui); letter-spacing: -0.003em; }
+.t-code { font: 400 0.8125rem/1.5 var(--font-mono); letter-spacing: 0; }
+.t-h3 { font: 600 1rem/1.3 var(--font-ui); letter-spacing: -0.006em; }
+.t-h2 { font: 600 1.25rem/1.25 var(--font-ui); letter-spacing: -0.012em; }
+.t-hero { font: 700 2rem/1.1 var(--font-ui); letter-spacing: -0.022em; }
 
 /* §6 `--anim-pulse`: opacity 1 -> .25 -> 1 */
 @keyframes ckPulse {
@@ -213,5 +243,72 @@
   .chrome-bottom { border-top: 1px solid var(--ink); box-shadow: none; }
   :where(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline-width: 3px;
+  }
+}
+
+/* §12 vibrancy — the text treatment for anything sitting ON the chrome.
+ *
+ * Not a colour swap for its own sake: the backdrop under a translucent bar is
+ * whatever happens to be scrolling past, so text on it cannot rely on a fixed
+ * contrast with one background. The answer is more ink, slightly more weight
+ * and a touch more tracking, which survives a changing backdrop — and colour
+ * stays on the solid layer (the pills keep their own tone), never on the
+ * translucent foreground. */
+.vibrant {
+  color: var(--ink-chrome);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.vibrant-mut { color: var(--mut-chrome); }
+
+/* §12 "materialize, don't just fade" — blur, scale and opacity move together,
+ * so a glass surface reads as a material arriving rather than a picture
+ * appearing. `--scrim-blur` on the scrim is the same idea from the other
+ * side: the background is pushed back, not just darkened.
+ *
+ * Same discipline as globe.css: the STATIC style sets no opacity and no
+ * transform, and the starting values live only in the keyframes. With
+ * animation off (the OS preference or ui.motion), the dialog is therefore
+ * drawn exactly as it looks when the animation finishes — a `.materialize`
+ * that set `opacity: 0` statically would make reduced motion hide the dialog
+ * instead of calming it. */
+@keyframes ckMaterialize {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+@keyframes ckScrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.materialize {
+  /* `--dur-spring` with the critically-damped curve: a dialog did not arrive
+   * on a flick, so it must not overshoot (§4 — bounce only after momentum). */
+  animation: ckMaterialize var(--dur-spring) var(--ease-settle) forwards;
+  /* §11: transform and opacity are compositor properties; `filter` is the one
+   * that costs, so the hint is worth it for the frames it is on screen. */
+  will-change: transform, opacity, filter;
+}
+.scrim {
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur));
+  -webkit-backdrop-filter: blur(var(--scrim-blur));
+  animation: ckScrimIn var(--dur) var(--ease) forwards;
+}
+
+/* A modal is a different material from the chrome: bigger surface, so a
+ * stronger shadow and a defined edge, and it is OPAQUE. A translucent card on
+ * a translucent scrim is two light layers stacked, which §12 rules out. */
+@media (prefers-reduced-transparency: reduce) {
+  .scrim {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }

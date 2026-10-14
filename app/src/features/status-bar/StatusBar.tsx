@@ -146,11 +146,14 @@ export function StatusBar({
 
       {capture === "offline" ? (
         // Behaviour 7: say what is happening, not just that it is wrong.
-        <span className="t-meta" data-testid="reconnect" style={{ color: "var(--mut)" }}>
+        // `vibrant-mut`: the same secondary rank as `--mut`, but with the
+        // contrast a translucent layer needs. The status bar's whole job is
+        // being readable at a glance from the corner of the eye.
+        <span className="t-meta vibrant-mut" data-testid="reconnect">
           {reconnect ?? "not connected"}
         </span>
       ) : (
-        <span className="t-meta" data-testid="latency" style={{ color: "var(--mut)" }}>
+        <span className="t-meta vibrant-mut" data-testid="latency">
           net {shown?.net ?? 0} ms · proc {shown?.proc ?? 0} ms
         </span>
       )}
@@ -170,7 +173,7 @@ export function StatusBar({
                       alignItems: "center" }}>
           <button
             type="button"
-            className="t-label"
+            className="t-label vibrant-mut press"
             data-testid="theme-toggle"
             data-theme-pref={theme.theme()}
             aria-label={NEXT_THEME_LABEL[theme.theme()]}
@@ -178,8 +181,7 @@ export function StatusBar({
             onClick={() => theme.cycleTheme()}
             style={{ minHeight: "var(--hit-min)", padding: "0 var(--sp-2)",
                      borderRadius: "var(--r-md)", border: "1px solid var(--ln)",
-                     background: "transparent", color: "var(--mut)",
-                     cursor: "pointer" }}
+                     background: "transparent", cursor: "pointer" }}
           >
             {theme.theme().toUpperCase()}
           </button>

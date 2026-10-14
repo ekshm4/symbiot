@@ -79,7 +79,10 @@ export function TitleBar({
       }}
     >
       {/* Behaviour 6: the wordmark, then the slots. */}
-      <span className="t-label" style={{ color: "var(--ink)", letterSpacing: 3 }}>
+      {/* `vibrant`: text on a translucent layer has no fixed background to
+          contrast with, so it takes the weight and tracking bump rather than
+          a flat colour. The wordmark keeps its own wider track. */}
+      <span className="t-label vibrant" style={{ letterSpacing: "0.25em" }}>
         SYMBIOT
       </span>
       {projectSlot}

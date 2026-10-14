@@ -397,12 +397,21 @@ export function Modal({ title, onClose, children }: ModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      // `scrim`, not the chrome material: this used to be `--srf-2`, which in
+      // the LIGHT theme is a white veil — a light translucent surface with a
+      // white card stacked on it, which is the one combination that destroys
+      // legibility. A scrim dims and pushes the background back, in both
+      // themes, and it blurs rather than only darkening.
+      className="scrim"
       style={{
         position: "fixed", inset: 0, display: "grid", placeItems: "center",
-        background: "var(--srf-2)", zIndex: 20,
+        zIndex: 20,
       }}
     >
-      <div style={{ minWidth: 320, maxWidth: 640, background: "var(--srf)",
+      <div className="materialize"
+           // Opaque, and a bigger surface than the chrome, so it carries a
+           // real shadow and a defined edge rather than more translucency.
+           style={{ minWidth: "20rem", maxWidth: "40rem", background: "var(--srf)",
                     border: "1px solid var(--ln)", borderRadius: "var(--r-lg)",
                     boxShadow: "var(--shadow)" }}>
         <header style={{ display: "flex", alignItems: "center",

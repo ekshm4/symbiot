@@ -230,3 +230,108 @@ describe("fluid-interface rules", () => {
       .toMatch(/APPROXIMATIONS/);
   });
 });
+
+// The refinement pass. Each of these had a concrete failure behind it, not a
+// preference: a white-on-white scrim in one theme, grey text with no
+// guaranteed contrast, a layout that overflows at a larger text size.
+describe("materials, vibrancy and dynamic type", () => {
+  function block(selector: string): string {
+    const re = new RegExp(`\\${selector}\\s*\\{[^}]*\\}`);
+    return tokensCss.match(re)?.[0] ?? "";
+  }
+
+  it("the scrim dims in BOTH themes and is not the chrome material", () => {
+    // The bug: the modal used `--srf-2`, the chrome material, as its scrim.
+    // In light theme that is rgba(255,255,255,0.72) — a white veil with a
+    // white dialog card on top. Two stacked light translucent surfaces, which
+    // is exactly the case apple-design §12 rules out, and it was invisible in
+    // dark mode where the same token happens to be near-black.
+    const modal = readFileSync(join(SRC, "ui", "primitives.tsx"), "utf8");
+    expect(modal, "the dialog backdrop must not reuse the chrome material")
+      .not.toMatch(/background:\s*"var\(--srf-2\)"/);
+    expect(modal).toMatch(/className="scrim"/);
+    expect(block(".scrim")).toMatch(/background:\s*var\(--scrim\)/);
+
+    // Both themes must define it, and both must be DARK — a scrim dims. The
+    // check is on the channel values, because "it is a token" was the state
+    // the bug was already in.
+    const defs = [...tokensCss.matchAll(/--scrim:\s*rgba\((\d+),\s*(\d+),\s*(\d+),/g)];
+    expect(defs.length, "dark and light must each define --scrim").toBe(2);
+    for (const d of defs) {
+      const [r, g, b] = [Number(d[1]), Number(d[2]), Number(d[3])];
+      expect(Math.max(r, g, b), `--scrim rgb(${r},${g},${b}) is not a dim`).toBeLessThan(64);
+    }
+  });
+
+  it("the dialog is opaque, so it is never a light layer on a light layer", () => {
+    const modal = readFileSync(join(SRC, "ui", "primitives.tsx"), "utf8");
+    // The card's own background is the OPAQUE surface token. `--srf` is a hex
+    // colour in both themes; `--srf-2` is the translucent one.
+    expect(modal).toMatch(/background:\s*"var\(--srf\)"/);
+  });
+
+  it("text on the chrome gets contrast and weight, not a flat grey", () => {
+    // A translucent bar has no fixed backdrop — whatever scrolls under it is
+    // the background — so `--mut` at 52% alpha has no guaranteed contrast
+    // against anything. Weight and tracking survive a changing backdrop.
+    const vibrant = block(".vibrant");
+    expect(vibrant).toMatch(/color:\s*var\(--ink-chrome\)/);
+    expect(vibrant).toMatch(/font-weight:\s*5\d\d/);
+    expect(vibrant).toMatch(/letter-spacing:\s*0\.0\d+em/);
+
+    for (const file of ["shell/TitleBar.tsx", "features/status-bar/StatusBar.tsx"]) {
+      const text = readFileSync(join(SRC, file), "utf8");
+      expect(text, `${file} sits on the material, so its text must be vibrant`)
+        .toMatch(/className="[^"]*\bvibrant(-mut)?\b/);
+      expect(text, `${file} must not put flat --mut on the translucent layer`)
+        .not.toMatch(/color:\s*"var\(--mut\)"/);
+    }
+    // The vibrant mute is more opaque than the plain one it replaces.
+    const alpha = (name: string) =>
+      Number(tokensCss.match(new RegExp(`${name}:\\s*rgba\\([^)]*,\\s*([\\d.]+)\\)`))?.[1]);
+    expect(alpha("--mut-chrome")).toBeGreaterThan(alpha("--mut"));
+  });
+
+  it("a glass surface materializes — blur, scale and opacity together", () => {
+    const kf = tokensCss.match(/@keyframes ckMaterialize\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(kf, "no ckMaterialize keyframes").toBeTruthy();
+    expect(kf).toMatch(/filter:\s*blur\(/);
+    expect(kf).toMatch(/transform:\s*scale\(/);
+    expect(kf).toMatch(/opacity:\s*0/);
+
+    // The static rule must NOT set opacity or transform. tokens.css kills
+    // animation outright under reduced motion, so a `.materialize` that was
+    // statically transparent would HIDE the dialog from the user who asked
+    // for calm instead of simply not animating it. globe.css keeps the same
+    // rule for the same reason.
+    const mat = block(".materialize");
+    expect(mat).not.toMatch(/opacity:/);
+    expect(mat).not.toMatch(/transform:/);
+    expect(mat).toMatch(/animation:\s*ckMaterialize/);
+    // A dialog did not arrive on a flick, so it must not overshoot.
+    expect(mat).toMatch(/--ease-settle/);
+    expect(mat, "filter is not a free property — hint it").toMatch(/will-change:/);
+  });
+
+  it("spacing and type are in rem, so a larger text size scales the layout", () => {
+    // Dynamic Type (§15). With px spacing, a user at 125% text gets bigger
+    // glyphs in the same 38px bar and the tabs overflow it. The radii stay in
+    // px deliberately: a corner radius is a shape, not a measure of text.
+    const root = tokensCss.match(/:root\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    for (const name of ["--sp-1", "--sp-4", "--sp-6", "--titlebar-h", "--statusbar-h",
+                        "--hit-min", "--assistant-w"]) {
+      const v = root.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim();
+      expect(v, `${name} must be in rem, got ${v}`).toMatch(/rem$/);
+    }
+    for (const name of ["--r-sm", "--r-md", "--r-lg"]) {
+      expect(root.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim())
+        .toMatch(/px$/);
+    }
+    // The type scale too — a px font-size ignores the user's setting outright.
+    const sizes = [...tokensCss.matchAll(/\.t-[a-z0-9-]+\s*\{?\s*font:\s*\d+\s+([^/]+)\//g)];
+    expect(sizes.length, "the type scale must be found at all").toBeGreaterThan(5);
+    for (const m of sizes) {
+      expect(m[1].trim(), "a px font-size ignores the user's text size").toMatch(/rem$/);
+    }
+  });
+});

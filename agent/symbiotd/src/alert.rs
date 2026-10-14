@@ -172,8 +172,18 @@ pub fn build(rule: &Rule, event: &Value, agent_id: &str, id: &str, now: &str) ->
 #[derive(Default)]
 pub struct Alerts {
     items: Vec<Value>,
-    /// `group.key` → alert id, for the OPEN alert of that group. A resolved
-    /// alert does not absorb a new match: the thing happened again after
+    /// `group.key` → alert id, for the alert of that group still wanting
+    /// attention. `alertcmd::State::is_open` decides what that means, and the
+    /// answer is `open` OR `acknowledged`.
+    ///
+    /// Acknowledged counts, and that distinction is the whole point: "I have
+    /// seen it, I am on it" is not "it is dealt with". Releasing the key on
+    /// acknowledgement raised a NEW alert every time the same thing was
+    /// re-detected — found by acknowledging the sshd listener, restarting,
+    /// and watching a second alert open for the port that had just been
+    /// acknowledged. That is the noise acknowledging exists to stop.
+    ///
+    /// A RESOLVED alert does release it: the thing happened again after
     /// someone said it was handled, and that is news.
     open_groups: HashMap<String, String>,
     next: u64,
@@ -303,6 +313,73 @@ impl Alerts {
         self.items.is_empty()
     }
 
+    /// Write the alerts to the encrypted store.
+    ///
+    /// One row per alert, keyed by its id, plus a `next_id` row. Not one row
+    /// holding the whole list: a single acknowledgement would then rewrite
+    /// every alert, and a crash halfway through would lose all of them to
+    /// save one.
+    ///
+    /// `next_id` is persisted rather than derived on load. Deriving it from
+    /// the highest id present would reuse an id after the alert holding it
+    /// was pruned — and a reused alert id means a triage decision recorded
+    /// against the wrong finding, which the audit log would then certify.
+    pub fn save(&self, store: &crate::store::ModuleStore<'_>) -> Result<(), crate::store::StoreError> {
+        for a in &self.items {
+            if let Some(id) = a["alert"]["id"].as_str() {
+                store.put(id, a)?;
+            }
+        }
+        store.put("next_id", &json!(self.next))?;
+        Ok(())
+    }
+
+    /// Read them back. A row that no longer parses is SKIPPED, not fatal:
+    /// one unreadable alert must not keep the Agent from starting, and the
+    /// count it is missing from is visible in `total_held`.
+    pub fn load(store: &crate::store::ModuleStore<'_>) -> Self {
+        let mut out = Alerts::default();
+        let keys = store.keys().unwrap_or_default();
+        for k in keys {
+            if k == "next_id" {
+                out.next = store.get(&k).ok().flatten().and_then(|v| v.as_u64()).unwrap_or(0);
+                continue;
+            }
+            let Ok(Some(a)) = store.get(&k) else { continue };
+            if a["alert"]["id"].as_str().is_none() {
+                continue;
+            }
+            // Same rule as while running: an alert still wanting attention
+            // claims its group, which includes an acknowledged one. One the
+            // user RESOLVED before the restart does not.
+            let wants_attention = a["alert"]["status"]
+                .as_str()
+                .and_then(crate::alertcmd::State::parse)
+                .is_some_and(crate::alertcmd::State::is_open);
+            if wants_attention {
+                if let Some(g) = a["group"]["key"].as_str() {
+                    if let Some(id) = a["alert"]["id"].as_str() {
+                        out.open_groups.insert(g.to_string(), id.to_string());
+                    }
+                }
+            }
+            out.items.push(a);
+        }
+        // A stored counter below what is on disk would hand out an id that
+        // already exists. Raising it to the highest seen is the safe
+        // direction: ids may skip, they may not repeat.
+        let highest = out
+            .items
+            .iter()
+            .filter_map(|a| a["alert"]["id"].as_str())
+            .filter_map(|i| i.strip_prefix("alert-"))
+            .filter_map(|n| n.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0);
+        out.next = out.next.max(highest);
+        out
+    }
+
     /// `alerts.set_status`, through `alertcmd`'s own state machine.
     ///
     /// The transition rules live there and are not restated here: `open →
@@ -318,10 +395,14 @@ impl Alerts {
             return Err(crate::alertcmd::CmdError::NotFound(id.to_string()));
         };
         let next = crate::alertcmd::apply(&self.items[i], action, actor, now)?;
-        // An alert that is no longer open releases its group key, so the next
-        // match opens a fresh alert instead of quietly incrementing a count
-        // on something the user considers dealt with.
-        if next["alert"]["status"] != "open" {
+        // Only a CLOSED alert releases its group key. `is_open` covers
+        // `open` and `acknowledged`; see the field's own comment for why
+        // acknowledged has to keep it.
+        let still_wants_attention = next["alert"]["status"]
+            .as_str()
+            .and_then(crate::alertcmd::State::parse)
+            .is_some_and(crate::alertcmd::State::is_open);
+        if !still_wants_attention {
             if let Some(k) = next["group"]["key"].as_str() {
                 self.open_groups.remove(k);
             }

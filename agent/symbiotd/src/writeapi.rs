@@ -208,6 +208,13 @@ pub struct WriteState {
     /// marked a false positive with no audit entry is a triage decision
     /// nobody can trace.
     pub alerts: crate::alert::Alerts,
+    /// Where the alerts are persisted, when this process has a store.
+    ///
+    /// `None` in a unit test. A triage decision that is only in memory is one
+    /// a restart silently undoes, so `alerts.set_status` writes through —
+    /// and when there is nowhere to write, the caller is told rather than
+    /// being given a success that will not survive.
+    pub alert_store: Option<std::sync::Arc<std::sync::Mutex<crate::store::EventStore>>>,
 }
 
 impl Default for WriteState {
@@ -222,6 +229,7 @@ impl Default for WriteState {
             pairing: Pairing::default(),
             capture: None,
             alerts: crate::alert::Alerts::default(),
+            alert_store: None,
         }
     }
 }
@@ -810,7 +818,21 @@ pub fn alert_status(
                    .and_then(|h| h.last())
                    .and_then(|h| h["from"].as_str())}),
     );
-    Ok(json!({"alert": next}))
+    // Written through, so the decision survives a restart. A failure here is
+    // REPORTED with the new status rather than swallowed: the alert did
+    // change in memory, and saying nothing would leave the user believing it
+    // was recorded.
+    let persisted = match &st.alert_store {
+        Some(s) => match s.lock().expect("store").module("alerts").put(&id, &next) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("symbiotd: could not save alert {id}: {e}");
+                false
+            }
+        },
+        None => false,
+    };
+    Ok(json!({"alert": next, "persisted": persisted}))
 }
 
 /// `alerts.query` and `alerts.get`.

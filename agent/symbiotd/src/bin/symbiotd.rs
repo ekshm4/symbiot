@@ -258,6 +258,15 @@ fn main() {
         // block that never happened.
         w.privileged = unsafe { getuid() } == 0;
         w.capture = Some(health.clone());
+        // The inbox from last time. A triage decision that does not survive a
+        // restart is worse than losing the alert: the user dealt with it, and
+        // it comes back demanding to be dealt with again, which is how a list
+        // stops being trusted.
+        w.alerts = symbiotd::alert::Alerts::load(&store.lock().expect("store").module("alerts"));
+        w.alert_store = Some(store.clone());
+        if !w.alerts.is_empty() {
+            eprintln!("symbiotd: {} alerts restored", w.alerts.len());
+        }
         Arc::new(Mutex::new(w))
     };
 
@@ -402,6 +411,18 @@ fn main() {
                 // own work and holding the write lock through it would stall
                 // every triage click for the duration.
                 if !st.alerts.is_empty() {
+                    // Persisted before publishing, for the same reason events
+                    // are stored before being published: a subscriber told
+                    // about an alert a restart would lose is a subscriber
+                    // whose list disagrees with the Agent's.
+                    if let Err(e) = write_for_rules
+                        .lock()
+                        .expect("write")
+                        .alerts
+                        .save(&store.lock().expect("store").module("alerts"))
+                    {
+                        eprintln!("symbiotd: could not save alerts: {e}");
+                    }
                     let sets = live.lock().expect("live").clone();
                     for s in sets {
                         let mut g = s.lock().expect("subs");

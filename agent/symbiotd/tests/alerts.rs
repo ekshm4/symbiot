@@ -245,6 +245,30 @@ fn a_repeat_match_updates_the_alert_instead_of_making_another() {
 }
 
 #[test]
+fn an_acknowledged_alert_keeps_absorbing_matches() {
+    // "I have seen it, I am on it" is not "it is dealt with". Releasing the
+    // group key on acknowledgement raised a NEW alert every time the same
+    // thing was re-detected — found by acknowledging this machine's sshd
+    // listener, restarting, and watching a second alert open for the port
+    // that had just been acknowledged. That is exactly the noise
+    // acknowledging exists to stop.
+    let mut a = Alerts::default();
+    let r = rule("program-ran-from-tmp");
+    let (first, _) = a.observe(&r, &exec_event("ev-1", "x", "/tmp/x"), AGENT, NOW);
+    let id = first["alert"]["id"].as_str().unwrap().to_string();
+    a.set_status(&id, Action::Ack, "human:ek", NOW).expect("ack");
+
+    let (again, is_new) = a.observe(&r, &exec_event("ev-2", "x", "/tmp/x"), AGENT, NOW);
+    assert!(!is_new, "an acknowledged alert still absorbs its own group");
+    assert_eq!(again["alert"]["id"], id);
+    assert_eq!(again["group"]["count"], 2);
+    assert_eq!(a.len(), 1);
+    // And it stays acknowledged: a new match is not a reason to reopen
+    // something the user is already working on.
+    assert_eq!(again["alert"]["status"], "acknowledged");
+}
+
+#[test]
 fn a_match_after_the_alert_was_resolved_opens_a_new_one() {
     // The thing happened AGAIN after someone said it was handled. Quietly
     // incrementing a count on a resolved alert would hide exactly the event
@@ -254,7 +278,6 @@ fn a_match_after_the_alert_was_resolved_opens_a_new_one() {
     let (first, _) = a.observe(&r, &exec_event("ev-1", "x", "/tmp/x"), AGENT, NOW);
     let id = first["alert"]["id"].as_str().unwrap().to_string();
 
-    a.set_status(&id, Action::Ack, "human:ek", NOW).expect("ack");
     let resolved = a.set_status(&id, Action::Resolve, "human:ek", NOW).expect("resolve");
     assert_eq!(resolved["alert"]["status"], "resolved");
 
@@ -329,4 +352,150 @@ fn a_template_cannot_be_steered_by_the_data_it_renders() {
     // An unclosed brace is kept as written rather than swallowing the line.
     assert_eq!(fill("half {process.name", &e), "half {process.name");
     assert_eq!(fill("no placeholders", &e), "no placeholders");
+}
+
+// ---------------------------------------------------------------- persistence
+
+/// An encrypted store in a temp dir, as the daemon opens it.
+fn store(tag: &str) -> (std::path::PathBuf, symbiotd::store::EventStore) {
+    let dir = std::env::temp_dir().join(format!("symbiotd-alerts-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let key = symbiotd::store::load_or_create_key(&dir.join("key")).expect("key");
+    let s = symbiotd::store::EventStore::open(&dir.join("events.db"), &key).expect("open");
+    (dir, s)
+}
+
+#[test]
+fn an_acknowledgement_survives_a_restart() {
+    // The inbox losing a triage decision on restart is worse than losing the
+    // alert: the user dealt with it, and it comes back demanding to be dealt
+    // with again. That is how a list stops being trusted.
+    let (dir, st) = store("ack");
+    let r = rule("program-ran-from-tmp");
+
+    let id = {
+        let mut a = Alerts::default();
+        let (alert, _) = a.observe(&r, &exec_event("e1", "x", "/tmp/x"), AGENT, NOW);
+        let id = alert["alert"]["id"].as_str().unwrap().to_string();
+        a.set_status(&id, Action::Ack, "human:ek", NOW).expect("ack");
+        a.save(&st.module("alerts")).expect("save");
+        id
+    };
+
+    let back = Alerts::load(&st.module("alerts"));
+    assert_eq!(back.len(), 1);
+    let got = back.get(&id).expect("the alert is still there");
+    assert_eq!(got["alert"]["status"], "acknowledged", "and still acknowledged");
+    assert_eq!(got["summary"]["what"], "x ran from /tmp, a folder anything can write to.");
+    // The history survives too: "who closed this and when" is the question
+    // asked after the fact.
+    assert_eq!(got["alert"]["history"][0]["actor"], "human:ek");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_id_is_never_reused_after_a_restart() {
+    // A reused alert id means a triage decision recorded against the wrong
+    // finding — and the audit log would then certify it. The counter is
+    // persisted rather than derived from the highest id present, because
+    // deriving it would reuse the id of an alert that had been pruned.
+    let (dir, st) = store("ids");
+    let r = rule("program-ran-from-tmp");
+
+    {
+        let mut a = Alerts::default();
+        for i in 0..3 {
+            a.observe(&r, &exec_event("e", "x", &format!("/tmp/x{i}")), AGENT, NOW);
+        }
+        a.save(&st.module("alerts")).expect("save");
+    }
+
+    let mut back = Alerts::load(&st.module("alerts"));
+    assert_eq!(back.len(), 3);
+    let (fresh, is_new) = back.observe(&r, &exec_event("e4", "x", "/tmp/x9"), AGENT, NOW);
+    assert!(is_new);
+    assert_eq!(fresh["alert"]["id"], "alert-000004", "the counter continued");
+    // Saved, because the persisted counter only advances when something is
+    // written — which is why the daemon saves after every batch that raised
+    // an alert and after every triage, not on a timer.
+    back.save(&st.module("alerts")).expect("save");
+
+    // Even with every stored alert deleted, the counter does not restart: the
+    // ids those alerts used are still referenced by audit records.
+    let m = st.module("alerts");
+    for k in m.keys().unwrap() {
+        if k != "next_id" {
+            m.delete(&k).unwrap();
+        }
+    }
+    let mut empty = Alerts::load(&st.module("alerts"));
+    assert!(empty.is_empty());
+    let (after, _) = empty.observe(&r, &exec_event("e5", "x", "/tmp/z"), AGENT, NOW);
+    assert_eq!(after["alert"]["id"], "alert-000005", "not alert-000001 again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_resolved_alert_does_not_claim_its_group_after_a_restart() {
+    // Same rule as while running: the thing happening again after it was
+    // called handled is news, so it opens a new alert rather than bumping a
+    // count on the resolved one.
+    let (dir, st) = store("groups");
+    let r = rule("program-ran-from-tmp");
+
+    {
+        let mut a = Alerts::default();
+        let (alert, _) = a.observe(&r, &exec_event("e1", "x", "/tmp/x"), AGENT, NOW);
+        let id = alert["alert"]["id"].as_str().unwrap().to_string();
+        a.set_status(&id, Action::Resolve, "human:ek", NOW).expect("resolve");
+        a.save(&st.module("alerts")).expect("save");
+    }
+
+    let mut back = Alerts::load(&st.module("alerts"));
+    let (again, is_new) = back.observe(&r, &exec_event("e2", "x", "/tmp/x"), AGENT, NOW);
+    assert!(is_new, "a resolved alert must not absorb a match after a restart either");
+    assert_eq!(back.len(), 2);
+    assert_eq!(again["group"]["count"], 1);
+
+    // An ACKNOWLEDGED one keeps its group across a restart, which is the
+    // case that bit: a restart must not turn a finding the user is already
+    // working on into a new alert.
+    let (ackd, _) = back.observe(&r, &exec_event("ea", "z", "/tmp/z"), AGENT, NOW);
+    let ack_id = ackd["alert"]["id"].as_str().unwrap().to_string();
+    back.set_status(&ack_id, Action::Ack, "human:ek", NOW).expect("ack");
+    back.save(&st.module("alerts")).expect("save");
+    let mut after_ack = Alerts::load(&st.module("alerts"));
+    let (same_ack, new_ack) = after_ack.observe(&r, &exec_event("eb", "z", "/tmp/z"), AGENT, NOW);
+    assert!(!new_ack, "an acknowledged alert keeps its group across a restart");
+    assert_eq!(same_ack["alert"]["id"], ack_id);
+
+    // An OPEN one still does claim its group, so a restart does not turn one
+    // noisy finding into a new alert every few seconds.
+    let (open_alert, _) = back.observe(&r, &exec_event("e3", "y", "/tmp/y"), AGENT, NOW);
+    let open_id = open_alert["alert"]["id"].as_str().unwrap().to_string();
+    back.save(&st.module("alerts")).expect("save");
+    let mut third = Alerts::load(&st.module("alerts"));
+    let (same, is_new3) = third.observe(&r, &exec_event("e4", "y", "/tmp/y"), AGENT, NOW);
+    assert!(!is_new3, "an open alert keeps its group across a restart");
+    assert_eq!(same["alert"]["id"], open_id);
+    assert_eq!(same["group"]["count"], 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_unreadable_row_is_skipped_rather_than_fatal() {
+    // One corrupt alert must not keep the Agent from starting. The count it
+    // is missing from is visible; a daemon that refuses to boot is not.
+    let (dir, st) = store("corrupt");
+    let m = st.module("alerts");
+    m.put("alert-000001", &json!({"alert": {"id": "alert-000001", "status": "open"}}))
+        .expect("put");
+    m.put("alert-000002", &json!({"not": "an alert"})).expect("put");
+    m.put("next_id", &json!(2)).expect("put");
+
+    let back = Alerts::load(&st.module("alerts"));
+    assert_eq!(back.len(), 1, "the readable one loaded");
+    assert!(back.get("alert-000001").is_some());
+    let _ = std::fs::remove_dir_all(&dir);
 }

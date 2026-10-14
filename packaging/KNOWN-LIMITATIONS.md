@@ -91,10 +91,12 @@ change the machine, and the difference matters:
   at the top of `agent/symbiotd/rules/default.yaml` for which and why. What
   does ship fires on real activity: a program run from /tmp, a program run
   from a hidden folder outside $HOME, and a port opened to the network.
-- **The alerts list is in memory and does not survive a restart.** Events are
-  stored and encrypted; alerts are not yet. A restart therefore clears the
-  inbox, and a finding you had acknowledged comes back as new if the rule
-  fires again. The events behind it are still in the store.
+- **Alerts persist; the audit log does not.** Alerts are written to the
+  encrypted store, so the inbox and every triage decision survive a restart.
+  The audit chain is still in memory, so the record of WHO acknowledged
+  something is lost on restart even though the acknowledgement itself is
+  kept — the alert's own `history` keeps the actor, which is the part a
+  reader needs, but `audit.query` starts empty.
 - **The inbox polls.** There is no `alerts.subscribe`, so the App asks
   `alerts.query` every few seconds. An ACT NOW alert can be one interval old
   before its desktop notification fires.

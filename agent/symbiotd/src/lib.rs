@@ -3,6 +3,7 @@ pub mod compat;
 pub mod redact;
 pub mod profiles;
 pub mod queue;
+pub mod alert;
 pub mod alertcmd;
 pub mod cliout;
 pub mod config;

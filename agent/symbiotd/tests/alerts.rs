@@ -1,0 +1,332 @@
+//! Alerts, end to end from a rule match.
+//!
+//! The ALERTS tab — the inbox, the risk summary, the plain wording, all built
+//! and tested on the App side — said "This Agent does not report alerts yet."
+//! on a machine that was being watched. The rule engine was built and run
+//! against nothing.
+
+use serde_json::{json, Value};
+use symbiotd::alert::{fill, risk_label, Alerts};
+use symbiotd::alertcmd::Action;
+use symbiotd::rules::parse_rules;
+
+const NOW: &str = "2026-10-14T10:00:00.000000Z";
+const AGENT: &str = "agent-1";
+
+/// The rules that actually ship.
+fn shipped() -> Vec<symbiotd::rules::Rule> {
+    let yaml = std::fs::read_to_string("rules/default.yaml").expect("rules/default.yaml");
+    let (rules, disabled) = parse_rules(&yaml, "default.yaml");
+    assert!(
+        disabled.is_empty(),
+        "a shipped rule must not be disabled by its own validator: {disabled:?}",
+    );
+    assert!(!rules.is_empty(), "the file must contain rules");
+    rules
+}
+
+fn rule(id: &str) -> symbiotd::rules::Rule {
+    shipped()
+        .into_iter()
+        .find(|r| r.id == id)
+        .unwrap_or_else(|| panic!("no shipped rule {id}"))
+}
+
+/// A process exec event in the shape the /proc poller really emits.
+fn exec_event(id: &str, name: &str, exe: &str) -> Value {
+    json!({
+        "@timestamp": NOW,
+        "schema": {"version": "1.0"},
+        "agent": {"id": AGENT, "version": "0.1.0"},
+        "event": {"id": id, "kind": "event", "category": "process", "type": "start",
+                  "action": "exec", "outcome": "success",
+                  "module": "capture.process_poll", "sequence": 1},
+        "host": {"hostname": "thinkbook"},
+        "process": {"pid": 4242, "ppid": 1, "name": name, "executable": exe},
+        "user": {"id": 1000},
+        "symbiot": {"redactions": []},
+    })
+}
+
+fn listen_event(id: &str, ip: &str, port: u64) -> Value {
+    json!({
+        "@timestamp": NOW,
+        "schema": {"version": "1.0"},
+        "agent": {"id": AGENT, "version": "0.1.0"},
+        "event": {"id": id, "kind": "event", "category": "network", "type": "start",
+                  "action": "listen", "outcome": "success",
+                  "module": "capture.network", "sequence": 2},
+        "process": {"pid": 900, "name": "python3", "executable": "/usr/bin/python3"},
+        "source": {"ip": ip, "port": port},
+        "network": {"direction": "inbound"},
+        "symbiot": {"redactions": []},
+    })
+}
+
+fn matches(r: &symbiotd::rules::Rule, e: &Value) -> bool {
+    symbiotd::rules::matches(&r.match_, e, &std::collections::HashMap::new())
+}
+
+#[test]
+fn every_shipped_rule_parses_and_validates() {
+    // A rule file that half-loads is the worst outcome: the Agent starts, the
+    // inbox looks normal, and the rule the user was relying on is not there.
+    let rules = shipped();
+    for r in &rules {
+        assert!(r.enabled, "{} ships disabled", r.id);
+        assert!((1..=5).contains(&r.output.severity), "{} has severity {}", r.id,
+                r.output.severity);
+        for k in ["what", "why", "todo"] {
+            let line = r.output.summary.get(k)
+                .unwrap_or_else(|| panic!("{} has no summary.{k}", r.id));
+            // plain-language-guide: under 20 words. A summary that runs long
+            // is one the inbox truncates, and the truncated half is usually
+            // the part that said what to do.
+            assert!(line.split_whitespace().count() <= 20,
+                    "{}.{k} is {} words: {line}", r.id, line.split_whitespace().count());
+            assert!(!line.is_empty(), "{}.{k} is empty", r.id);
+        }
+        assert!(r.output.technical.is_some(), "{} has no technical line", r.id);
+        // Every shipped rule dedupes. Without a group key one noisy program
+        // fills the inbox and the inbox becomes the thing a user closes.
+        assert!(r.output.group_key.is_some(), "{} has no group_key", r.id);
+    }
+}
+
+#[test]
+fn the_tmp_rule_fires_on_tmp_and_not_on_usr_bin() {
+    let r = rule("program-ran-from-tmp");
+    assert!(matches(&r, &exec_event("e1", "x", "/tmp/x")));
+    assert!(matches(&r, &exec_event("e1", "curl", "/tmp/.hidden/curl")));
+    assert!(!matches(&r, &exec_event("e1", "curl", "/usr/bin/curl")));
+    // Not a path that merely CONTAINS /tmp/ further along: `starts_with`, so
+    // `/home/ek/tmp/script` is not a world-writable exec.
+    assert!(!matches(&r, &exec_event("e1", "s", "/home/ek/tmp/script")));
+}
+
+#[test]
+fn the_hidden_directory_rule_only_fires_outside_home() {
+    // This rule first shipped as "any hidden directory, minus a list of known
+    // developer paths". Run against a real machine for ten minutes it raised
+    // one alert with a group count of 68, every one of them npm out of
+    // `~/.volta` — a version manager that was not on the list and never
+    // could be, because there is always another tool.
+    //
+    // A dot-directory under $HOME is not hiding anything: that is what
+    // dotfiles ARE. Under /opt, /var or /tmp there is no dotfile convention,
+    // so a dot is concealment. The rule is narrowed to where the signal is.
+    let r = rule("program-ran-from-a-hidden-system-directory");
+    for suspicious in ["/opt/.hidden/x", "/var/tmp/.x/y", "/usr/local/.s/bin/z"] {
+        assert!(matches(&r, &exec_event("e1", "x", suspicious)),
+                "{suspicious} must alert");
+    }
+    for ordinary in [
+        "/home/ek/.local/bin/rtk",
+        "/home/ek/.cargo/bin/cargo",
+        "/home/ek/.volta/tools/image/node/22.16.0/bin/node",
+        "/home/ek/.secret/whatever",
+        "/root/.cache/x",
+    ] {
+        assert!(!matches(&r, &exec_event("e1", "x", ordinary)),
+                "{ordinary} must not alert");
+    }
+    // And an unhidden system path is still not a match.
+    assert!(!matches(&r, &exec_event("e1", "x", "/usr/bin/curl")));
+}
+
+#[test]
+fn the_listener_rule_ignores_loopback() {
+    // Loopback listeners are how most local software works: a database, a dev
+    // server, a language server. Only a port other machines can reach is
+    // worth a line in the inbox.
+    let r = rule("new-listening-port");
+    assert!(matches(&r, &listen_event("e1", "0.0.0.0", 8080)));
+    assert!(matches(&r, &listen_event("e1", "192.168.1.50", 5432)));
+    assert!(!matches(&r, &listen_event("e1", "127.0.0.1", 5432)));
+    assert!(!matches(&r, &listen_event("e1", "::1", 5432)));
+}
+
+#[test]
+fn an_alert_carries_everything_the_schema_requires() {
+    let mut a = Alerts::default();
+    let (alert, is_new) = a.observe(
+        &rule("program-ran-from-tmp"),
+        &exec_event("ev-1", "miner", "/tmp/miner"),
+        AGENT,
+        NOW,
+    );
+    assert!(is_new);
+
+    assert_eq!(alert["schema"]["version"], "1.0");
+    assert_eq!(alert["alert"]["status"], "open");
+    assert_eq!(alert["alert"]["severity"], 3);
+    assert_eq!(alert["alert"]["risk_label"], "WATCH", "derived from severity");
+    assert_eq!(alert["alert"]["category"], "malware");
+    assert_eq!(alert["alert"]["confidence"], "medium");
+    assert_eq!(alert["detector"]["type"], "rule");
+    assert_eq!(alert["detector"]["id"], "program-ran-from-tmp");
+    assert!(!alert["detector"]["version"].as_str().unwrap().is_empty());
+    assert_eq!(alert["agent"]["id"], AGENT);
+
+    // The summary is FILLED from the event, not left as a template.
+    assert_eq!(alert["summary"]["what"],
+               "miner ran from /tmp, a folder anything can write to.");
+    assert!(alert["summary"]["why"].as_str().unwrap().contains("Malware"));
+    assert!(alert["summary"]["todo"].as_str().unwrap().contains("suspicious"));
+    assert!(!alert["summary"]["what"].as_str().unwrap().contains('{'),
+            "a brace left on screen reads as a bug");
+
+    assert_eq!(alert["technical"]["title"],
+               "exec from world-writable path: /tmp/miner (pid 4242)");
+
+    // Evidence: the id AND a copy of the event, because the alert has to
+    // still mean something after retention prunes the event.
+    assert_eq!(alert["evidence"]["event_ids"][0], "ev-1");
+    assert_eq!(alert["evidence"]["primary"]["process"]["name"], "miner");
+
+    // Entities, only the ones present.
+    assert_eq!(alert["entities"]["process.name"], "miner");
+    assert_eq!(alert["entities"]["process.pid"], 4242);
+    assert!(alert["entities"]["destination.ip"].is_null(),
+            "no address was involved, so no address is listed");
+}
+
+#[test]
+fn risk_labels_follow_severity_and_nothing_else() {
+    assert_eq!(risk_label(1), "FYI");
+    assert_eq!(risk_label(2), "WATCH");
+    assert_eq!(risk_label(3), "WATCH");
+    assert_eq!(risk_label(4), "ACT NOW");
+    assert_eq!(risk_label(5), "ACT NOW");
+}
+
+#[test]
+fn suggested_actions_are_copied_and_never_executed() {
+    // D-017. The rule proposes; the App turns it into a plan through
+    // `actions.plan`, where a human sees it. The Agent adds nothing.
+    let mut a = Alerts::default();
+    let (alert, _) = a.observe(&rule("new-listening-port"),
+                               &listen_event("ev-1", "0.0.0.0", 8080), AGENT, NOW);
+    let acts = alert["suggested_actions"].as_array().expect("an array");
+    assert_eq!(acts.len(), 1);
+    assert_eq!(acts[0]["tool"], "response.block_ip");
+    assert_eq!(acts[0]["label"], "Block incoming");
+    // And the rule that proposes nothing gets an empty array, not a
+    // fabricated suggestion.
+    let (plain, _) = a.observe(&rule("program-ran-from-tmp"),
+                               &exec_event("ev-2", "x", "/tmp/x"), AGENT, NOW);
+    assert_eq!(plain["suggested_actions"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn a_repeat_match_updates_the_alert_instead_of_making_another() {
+    // §2.3. Without this, a script in a loop produces a thousand alerts and
+    // the inbox becomes the thing a user closes without reading.
+    let mut a = Alerts::default();
+    let r = rule("program-ran-from-tmp");
+    let (first, new1) = a.observe(&r, &exec_event("ev-1", "x", "/tmp/x"), AGENT, NOW);
+    assert!(new1);
+    let later = "2026-10-14T10:05:00.000000Z";
+    let (second, new2) = a.observe(&r, &exec_event("ev-2", "x", "/tmp/x"), AGENT, later);
+    assert!(!new2, "the same program from the same path is the same finding");
+
+    assert_eq!(first["alert"]["id"], second["alert"]["id"]);
+    assert_eq!(second["group"]["count"], 2);
+    assert_eq!(second["alert"]["updated"], later, "updated moves");
+    assert_eq!(second["alert"]["created"], NOW, "created does not");
+    assert_eq!(second["evidence"]["event_ids"].as_array().unwrap().len(), 2);
+    assert_eq!(a.len(), 1, "one alert, not two");
+
+    // A DIFFERENT path is a different finding.
+    let (other, new3) = a.observe(&r, &exec_event("ev-3", "y", "/tmp/y"), AGENT, later);
+    assert!(new3);
+    assert_ne!(other["alert"]["id"], first["alert"]["id"]);
+    assert_eq!(a.len(), 2);
+}
+
+#[test]
+fn a_match_after_the_alert_was_resolved_opens_a_new_one() {
+    // The thing happened AGAIN after someone said it was handled. Quietly
+    // incrementing a count on a resolved alert would hide exactly the event
+    // that disproves the resolution.
+    let mut a = Alerts::default();
+    let r = rule("program-ran-from-tmp");
+    let (first, _) = a.observe(&r, &exec_event("ev-1", "x", "/tmp/x"), AGENT, NOW);
+    let id = first["alert"]["id"].as_str().unwrap().to_string();
+
+    a.set_status(&id, Action::Ack, "human:ek", NOW).expect("ack");
+    let resolved = a.set_status(&id, Action::Resolve, "human:ek", NOW).expect("resolve");
+    assert_eq!(resolved["alert"]["status"], "resolved");
+
+    let (again, is_new) = a.observe(&r, &exec_event("ev-2", "x", "/tmp/x"), AGENT, NOW);
+    assert!(is_new, "a resolved alert must not absorb a new match");
+    assert_ne!(again["alert"]["id"], id);
+    assert_eq!(a.len(), 2);
+}
+
+#[test]
+fn query_filters_and_orders_by_when_it_last_happened() {
+    let mut a = Alerts::default();
+    a.observe(&rule("program-ran-from-tmp"), &exec_event("e1", "x", "/tmp/x"), AGENT,
+              "2026-10-14T10:00:00Z");
+    a.observe(&rule("new-listening-port"), &listen_event("e2", "0.0.0.0", 80), AGENT,
+              "2026-10-14T10:01:00Z");
+
+    let all = a.query(None, None, None, 10);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0]["detector"]["id"], "new-listening-port", "newest first");
+
+    // An old alert that fired again goes to the top: it is the one a reader
+    // wants, and ordering by `created` would bury it.
+    a.observe(&rule("program-ran-from-tmp"), &exec_event("e3", "x", "/tmp/x"), AGENT,
+              "2026-10-14T10:02:00Z");
+    assert_eq!(a.query(None, None, None, 10)[0]["detector"]["id"],
+               "program-ran-from-tmp");
+
+    assert_eq!(a.query(Some("open"), None, None, 10).len(), 2);
+    assert_eq!(a.query(Some("resolved"), None, None, 10).len(), 0);
+    assert_eq!(a.query(None, Some(3), None, 10).len(), 2);
+    assert_eq!(a.query(None, Some(4), None, 10).len(), 0, "neither is ACT NOW");
+    assert_eq!(a.query(None, None, Some("malware"), 10).len(), 1);
+    assert_eq!(a.query(None, None, None, 1).len(), 1, "the limit applies");
+}
+
+#[test]
+fn only_a_human_may_call_something_a_false_positive() {
+    // `alertcmd` owns the rule; this is the assertion that the store routes
+    // through it rather than setting the field itself.
+    let mut a = Alerts::default();
+    let (alert, _) = a.observe(&rule("program-ran-from-tmp"),
+                               &exec_event("e1", "x", "/tmp/x"), AGENT, NOW);
+    let id = alert["alert"]["id"].as_str().unwrap().to_string();
+    let e = a
+        .set_status(&id, Action::FalsePositive, "copilot:ai", NOW)
+        .expect_err("an AI must not mark a finding wrong");
+    assert_eq!(e.code(), "DENIED_BY_ACTOR");
+    a.set_status(&id, Action::FalsePositive, "human:ek", NOW).expect("a human may");
+}
+
+#[test]
+fn an_unknown_alert_id_is_not_found() {
+    let mut a = Alerts::default();
+    assert_eq!(
+        a.set_status("alert-999", Action::Ack, "human:ek", NOW)
+            .expect_err("no such alert")
+            .code(),
+        "NOT_FOUND",
+    );
+}
+
+#[test]
+fn a_template_cannot_be_steered_by_the_data_it_renders() {
+    // P5. A program named `{user.id}` must not have its name expanded into
+    // something else: substitution is ONE pass and the result is never
+    // re-scanned.
+    let e = exec_event("e1", "{user.id}", "/tmp/{user.id}");
+    assert_eq!(fill("ran {process.name}", &e), "ran {user.id}");
+    // A field the event does not carry says so rather than leaving a brace.
+    assert_eq!(fill("by {file.path}", &e), "by (unknown)");
+    // An unclosed brace is kept as written rather than swallowing the line.
+    assert_eq!(fill("half {process.name", &e), "half {process.name");
+    assert_eq!(fill("no placeholders", &e), "no placeholders");
+}

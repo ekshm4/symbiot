@@ -211,6 +211,25 @@ fn write_call(
         "actions.get" => crate::writeapi::get(&mut st, params),
         "actions.list" => Ok(crate::writeapi::list(&st)),
         "audit.query" => Ok(crate::writeapi::audit_query(&st, params)),
+        "alerts.query" => Ok(crate::writeapi::alerts_query(&st, params)),
+        "alerts.get" => {
+            let aid = params["id"].as_str().unwrap_or("");
+            match st.alerts.get(aid) {
+                Some(a) => Ok(json!({"alert": a})),
+                None => Err(crate::writeapi::WriteError {
+                    message: format!("no alert {aid}"),
+                    code: "NOT_FOUND",
+                    step: None,
+                }),
+            }
+        }
+        // A triage decision is a write: it needs the actor and it writes an
+        // audit record. `alerts.set_status` is NOT routed through a plan,
+        // though — `tool-api.md` §1 lists it as its own method, and it
+        // changes Symbiot's own records rather than the machine. Making a
+        // human confirm their own triage twice is how a product teaches
+        // someone to click through confirmations.
+        "alerts.set_status" => crate::writeapi::alert_status(&mut st, actor, params, &now),
         other => Err(crate::writeapi::WriteError {
             message: format!("{other} is not an actions method"),
             code: "NOT_FOUND",
@@ -657,7 +676,8 @@ fn dispatch(
         // `actions.execute`: `actions.plan` runs what needs no permission and
         // `actions.confirm` runs the step it confirms.
         "actions.plan" | "actions.confirm" | "actions.cancel" | "actions.retry_step"
-        | "actions.skip_step" | "actions.get" | "actions.list" | "audit.query" =>
+        | "actions.skip_step" | "actions.get" | "actions.list" | "audit.query"
+        | "alerts.query" | "alerts.get" | "alerts.set_status" =>
             write_call(svc, actor, method, params, id),
         "events.query" => {
             let limit = params["limit"].as_u64().unwrap_or(200);

@@ -201,6 +201,13 @@ pub struct WriteState {
     /// has no capture to pause, and the tool says that rather than reporting
     /// a pause nobody performed.
     pub capture: Option<std::sync::Arc<Health>>,
+    /// The alerts this Agent has raised.
+    ///
+    /// Here rather than in `PipelineState` because `alerts.set_status` is a
+    /// write and the audit record for it belongs in the same lock: an alert
+    /// marked a false positive with no audit entry is a triage decision
+    /// nobody can trace.
+    pub alerts: crate::alert::Alerts,
 }
 
 impl Default for WriteState {
@@ -214,6 +221,7 @@ impl Default for WriteState {
             privileged: false,
             pairing: Pairing::default(),
             capture: None,
+            alerts: crate::alert::Alerts::default(),
         }
     }
 }
@@ -760,4 +768,61 @@ fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
 pub fn gate_of(st: &WriteState, tool: &str, actor: &str) -> Option<Gate> {
     let f = write_facts(tool)?;
     Some(plan::gate_for(st.profiles.active(), &f.category, f.effect, actor))
+}
+
+/// `alerts.set_status`: a human triages a finding.
+///
+/// The transition rules and the human-only rule for `false_positive` live in
+/// `alertcmd`, which every caller goes through — the CLI did, and when this
+/// became the second caller the rule turned out never to have been enforced
+/// at all. It is enforced there now, not restated here.
+pub fn alert_status(
+    st: &mut WriteState,
+    actor: &str,
+    params: &Value,
+    now: &str,
+) -> Result<Value, WriteError> {
+    let id = params["id"]
+        .as_str()
+        .ok_or_else(|| invalid("id is required"))?
+        .to_string();
+    let action = params["action"]
+        .as_str()
+        .and_then(crate::alertcmd::Action::parse)
+        .ok_or_else(|| {
+            invalid("action must be ack, resolve or false-positive")
+        })?;
+    let next = st
+        .alerts
+        .set_status(&id, action, actor, now)
+        .map_err(|e| WriteError {
+            message: e.to_string(),
+            code: e.code(),
+            step: None,
+        })?;
+    st.audit.append(
+        "alert.status",
+        &id,
+        actor,
+        now,
+        json!({"to": next["alert"]["status"], "from": next["alert"]["history"]
+                   .as_array()
+                   .and_then(|h| h.last())
+                   .and_then(|h| h["from"].as_str())}),
+    );
+    Ok(json!({"alert": next}))
+}
+
+/// `alerts.query` and `alerts.get`.
+pub fn alerts_query(st: &WriteState, params: &Value) -> Value {
+    let limit = params["limit"].as_u64().unwrap_or(100).min(1000) as usize;
+    json!({
+        "items": st.alerts.query(
+            params["status"].as_str(),
+            params["min_severity"].as_u64().map(|v| v as u8),
+            params["category"].as_str(),
+            limit,
+        ),
+        "total_held": st.alerts.len(),
+    })
 }

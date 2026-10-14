@@ -5,6 +5,7 @@ import { createTauriWindowApi, isTauri } from "./tauri/windowApi";
 import { FakeAgentClient } from "./testkit/fakeAgent";
 import { BridgeAgentClient } from "./dev/bridgeAgent";
 import { createActionsAgent } from "./features/actions/socketAgent";
+import { queryAlerts } from "./features/user-layer";
 import "./ui/tokens.css";
 import "./app.css";
 
@@ -58,6 +59,13 @@ const actions = bridgeClient
     })
   : null;
 
+// The alerts the Agent's rules raised. Only with a bridge, for the same
+// reason as `actions`: the fake serves no `alerts.query`, and polling it
+// would fill the inbox with nothing while reporting success.
+const pollAlerts = bridgeClient
+  ? () => queryAlerts(bridgeClient.rpc)
+  : undefined;
+
 if (bridge) {
   // eslint-disable-next-line no-console
   console.info(
@@ -72,6 +80,7 @@ createRoot(document.getElementById("root")!).render(
     <App
       agent={client}
       actions={actions}
+      pollAlerts={pollAlerts}
       // The real window only exists inside the Tauri webview. In a browser
       // this stays undefined and App falls back to createFakeWindowApi, so
       // the title bar renders and its buttons visibly do nothing — which is

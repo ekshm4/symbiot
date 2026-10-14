@@ -10,6 +10,7 @@ import { TitleBar, ResizeBorders } from "./shell/TitleBar";
 import { createFakeWindowApi, type WindowApi } from "./shell/windowApi";
 import { createViewRegistry } from "./shell/views";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
+import type { Alert } from "./features/user-layer/types";
 import { createVisualViews } from "./features/visual/views";
 import { useVisualData } from "./features/visual/useVisualData";
 import { useActionRunner } from "./features/actions/ActionRunner";
@@ -35,6 +36,16 @@ export interface AppProps {
    * that does nothing.
    */
   actions?: ActionsAgent | null;
+  /**
+   * Read the alerts. Supplied by the host because it owns the transport —
+   * `AgentClient` carries `tools.call` and cannot reach `alerts.query`, which
+   * is a top-level method.
+   *
+   * Absent, the alerts screen falls back to `alerts.subscribe`, which an
+   * Agent without alert tools refuses; the screen then says so rather than
+   * showing an empty inbox.
+   */
+  pollAlerts?: () => Promise<readonly Alert[]>;
 }
 
 /**
@@ -43,16 +54,24 @@ export interface AppProps {
  * ponytail: a 30 s interval, not a per-second one. The coarsest unit on screen
  * is the minute, so a faster tick re-renders the inbox for no visible change.
  */
-function UserLayerNow({ agent, ai }: { agent: AgentClient | null; ai: AiExplainer }) {
+function UserLayerNow({
+  agent, ai, pollAlerts,
+}: {
+  agent: AgentClient | null;
+  ai: AiExplainer;
+  pollAlerts?: () => Promise<readonly Alert[]>;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
-  return <UserLayerView agent={agent} nowMs={now} ai={ai} />;
+  return <UserLayerView agent={agent} nowMs={now} ai={ai} pollAlerts={pollAlerts} />;
 }
 
-export function App({ agent, windowApi, closeToTray = false, actions = null }: AppProps) {
+export function App({
+  agent, windowApi, closeToTray = false, actions = null, pollAlerts,
+}: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
   const [activeId, setActiveId] = useState("stream");
@@ -116,7 +135,7 @@ export function App({ agent, windowApi, closeToTray = false, actions = null }: A
         // `Date.now()` in the factory froze every relative time on the page at
         // the moment the App started, so "2 minutes ago" stayed 2 minutes ago
         // for the rest of the session.
-        <UserLayerNow agent={agent} ai={noModel} />
+        <UserLayerNow agent={agent} ai={noModel} pollAlerts={pollAlerts} />
       )),
     );
 
@@ -132,7 +151,7 @@ export function App({ agent, windowApi, closeToTray = false, actions = null }: A
     r.registerAll(createVisualViews({ ...visual.data, actionUi: action.ui }));
 
     return r;
-  }, [agent, noModel, visual.data, action.ui]);
+  }, [agent, noModel, visual.data, action.ui, pollAlerts]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 

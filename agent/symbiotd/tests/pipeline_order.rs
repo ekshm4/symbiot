@@ -63,7 +63,9 @@ fn a_process_event(pid: i64) -> Value {
 }
 
 fn turn(r: &Rig) -> symbiotd::pipeline::PumpStats {
-    pump(&r.queue, &r.normalizer, &r.store, &r.live, None, "2026-10-06T00:00:00Z")
+    // `None`: these tests are about the event path's ORDER, and detection
+    // has its own suite.
+    pump(&r.queue, &r.normalizer, &r.store, &r.live, None, "2026-10-06T00:00:00Z", None)
 }
 
 // ------------------------------------------- behaviour 6: batched visibility

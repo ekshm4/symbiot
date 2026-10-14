@@ -18,6 +18,21 @@ export interface AlertFeedOptions {
   notifier?: DesktopNotifier;
   /** Alerts already on screen (e.g. from `alerts.query`) before the stream. */
   initial?: readonly Alert[];
+  /**
+   * Poll instead of subscribing.
+   *
+   * This Agent serves `alerts.query` and no `alerts.subscribe`: it has no
+   * alert subscription kind, and an alert is not an event, so it cannot ride
+   * the event stream's filter. `ingest` is id-keyed and tracks a seen-set, so
+   * a polled batch folds in exactly like a pushed one — the same alert
+   * arriving again replaces itself and does not re-notify.
+   *
+   * The cost is latency, bounded by the interval: an ACT NOW alert can be up
+   * to one interval old before the notification fires.
+   */
+  poll?: () => Promise<readonly Alert[]>;
+  /** Milliseconds between polls. */
+  pollMs?: number;
 }
 
 /**
@@ -57,7 +72,7 @@ export function useAlertFeed(
   agent: AgentClient | null,
   opts: AlertFeedOptions = {},
 ): AlertFeed {
-  const { notifier, initial } = opts;
+  const { notifier, initial, poll, pollMs = 5_000 } = opts;
 
   // The first batch establishes the baseline: `ingest` marks those ids seen,
   // so behaviour 6 fires only for alerts that arrive afterwards.
@@ -85,8 +100,47 @@ export function useAlertFeed(
   // through, rather than in each host.
   const [unsupported, setUnsupported] = useState(false);
 
+  // Held in a ref for the same reason as the notifier: a new function
+  // identity each render must not restart the interval, or a poll would never
+  // complete between restarts.
+  const pollRef = useRef(poll);
+  pollRef.current = poll;
+
+  useEffect(() => {
+    if (poll === undefined) return;
+    let live = true;
+    const tick = async () => {
+      try {
+        const batch = await pollRef.current!();
+        if (!live) return;
+        const { next, newActNow } = ingest(stateRef.current, batch);
+        stateRef.current = next;
+        setState(next);
+        setUnsupported(false);
+        notifyNewActNow(notifierRef.current, newActNow);
+      } catch {
+        // A failed poll is reported as unsupported rather than silently
+        // leaving the last batch on screen: an inbox that stops updating
+        // looks exactly like a machine with nothing wrong.
+        if (live) setUnsupported(true);
+      }
+    };
+    void tick();
+    const t = setInterval(() => void tick(), pollMs);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+    // `poll` identity, not the ref: a caller that genuinely swaps readers
+    // (a different Agent) must restart the interval.
+  }, [poll, pollMs]);
+
   useEffect(() => {
     if (agent === null) return;
+    // A poll is already feeding the inbox, so do not also open a
+    // subscription the Agent would refuse — that refusal would set
+    // `unsupported` and hide the alerts the poll just delivered.
+    if (poll !== undefined) return;
     try {
       const stop = agent.subscribe("alerts", null, (items, droppedCount) => {
         const { next, newActNow } = ingest(stateRef.current, items as Alert[]);
@@ -104,7 +158,7 @@ export function useAlertFeed(
       setUnsupported(true);
       return;
     }
-  }, [agent]);
+  }, [agent, poll]);
 
   return { state, dropped, unsupported };
 }

@@ -248,6 +248,55 @@ fn main() {
         })
     );
 
+    // The write state is created HERE, not at the Services construction, so
+    // the pipeline thread and the socket server share one: the rules write
+    // alerts into it and `alerts.set_status` reads them back.
+    let write_state = {
+        let mut w = symbiotd::writeapi::WriteState::default();
+        // `privileged` from the REAL uid, not a config flag: a daemon that
+        // believes it can change the firewall when it cannot would report a
+        // block that never happened.
+        w.privileged = unsafe { getuid() } == 0;
+        w.capture = Some(health.clone());
+        Arc::new(Mutex::new(w))
+    };
+
+    // The rules that ship, plus anything installed on disk. A file that
+    // half-loads is the worst outcome — the Agent starts, the inbox looks
+    // normal, and the rule the user relied on is not there — so the loader
+    // reports each rule it refused instead of failing silently or refusing
+    // the whole file.
+    let ruleset = {
+        let mut rules = Vec::new();
+        let mut disabled = Vec::new();
+        for dir in ["/usr/share/symbiot/rules", "rules"] {
+            let Ok(rd) = std::fs::read_dir(dir) else { continue };
+            let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            let mut found = false;
+            for path in paths {
+                if !matches!(path.extension().and_then(|e| e.to_str()), Some("yaml" | "yml")) {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else { continue };
+                let name = path.display().to_string();
+                let (ok, bad) = symbiotd::rules::parse_rules(&text, &name);
+                rules.extend(ok);
+                disabled.extend(bad);
+                found = true;
+            }
+            if found {
+                break;
+            }
+        }
+        for d in &disabled {
+            eprintln!("symbiotd: rule \"{}\" disabled: {}", d.id, d.error);
+        }
+        let set = symbiotd::rules::RuleSet::new(rules, disabled);
+        eprintln!("symbiotd: {} rules loaded", set.enabled_count());
+        set
+    };
+
     let stopping = Arc::new(AtomicBool::new(false));
     // Behaviour 6: SIGHUP reloads config without a restart.
     let reload = Arc::new(AtomicBool::new(false));
@@ -260,6 +309,8 @@ fn main() {
             live.clone(), stopping.clone(),
         );
         let (reload, cfg_path) = (reload.clone(), cfg.source.clone());
+        let (write_for_rules, agent_id_for_alerts) =
+            (write_state.clone(), agent_id.clone());
         std::thread::spawn(move || {
             let mut last_sample = Instant::now();
             while !stopping.load(Ordering::Relaxed) {
@@ -327,9 +378,46 @@ fn main() {
                 // Drain, normalize, store, publish — one turn, in
                 // `pipeline::pump` so the ordering is testable. It used to be
                 // inline here, where nothing could reach it.
-                let st = symbiotd::pipeline::pump(
-                    &queue, &normalizer, &store, &live, Some(&health), &normalize::now_rfc3339(),
-                );
+                // The rules run inside the write lock, because the alert
+                // store lives there — one lock for everything a write
+                // touches, held for one batch.
+                let now = normalize::now_rfc3339();
+                let st = {
+                    let mut w = write_for_rules.lock().expect("write");
+                    // No lists are loaded in this process yet, so the map is
+                    // empty — and no rule that ships uses a `lists.*` field,
+                    // which is checked by a test rather than assumed.
+                    let lists = std::collections::HashMap::new();
+                    let det = symbiotd::pipeline::Detection {
+                        rules: &ruleset,
+                        lists: &lists,
+                        alerts: &mut w.alerts,
+                        agent_id: &agent_id_for_alerts,
+                    };
+                    symbiotd::pipeline::pump(
+                        &queue, &normalizer, &store, &live, Some(&health), &now, Some(det),
+                    )
+                };
+                // Published outside the lock: a subscriber's filter is its
+                // own work and holding the write lock through it would stall
+                // every triage click for the duration.
+                if !st.alerts.is_empty() {
+                    let sets = live.lock().expect("live").clone();
+                    for s in sets {
+                        let mut g = s.lock().expect("subs");
+                        for a in &st.alerts {
+                            g.offer(a);
+                        }
+                    }
+                    for a in &st.alerts {
+                        eprintln!(
+                            "symbiotd: ALERT {} {} — {}",
+                            a["alert"]["risk_label"].as_str().unwrap_or("?"),
+                            a["detector"]["id"].as_str().unwrap_or("?"),
+                            a["summary"]["what"].as_str().unwrap_or(""),
+                        );
+                    }
+                }
                 if let Some(e) = st.store_error {
                     eprintln!("symbiotd: store: {e}");
                 }
@@ -365,17 +453,10 @@ fn main() {
         version: VERSION.to_string(),
         live: live.clone(),
         pipeline: pipeline_state.clone(),
-        write: {
-            // `privileged` is read from the REAL uid, not from a config flag:
-            // a daemon that believes it can change the firewall when it
-            // cannot would report a block that never happened.
-            let mut w = symbiotd::writeapi::WriteState::default();
-            w.privileged = unsafe { getuid() } == 0;
-            // The same `Health` the reporter and the queue share, so
-            // `capture.pause` moves the one flag rather than a copy.
-            w.capture = Some(health.clone());
-            Arc::new(Mutex::new(w))
-        },
+        // The SAME state the rules write alerts into, so `alerts.query`
+        // answers with what the pipeline found rather than an empty list it
+        // owns separately.
+        write: write_state.clone(),
     });
 
     // Accepting blocks; the signal handler sets `stopping` and closing the

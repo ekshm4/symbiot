@@ -84,6 +84,15 @@ pub enum CmdError {
     Refused { from: State, to: State, why: String },
     UnknownSubcommand(String),
     MissingId(&'static str),
+    /// `alert-schema.md` §2.4: "any → `false_positive` (**human only**)".
+    ///
+    /// The rule was written down and never enforced. `apply`'s only caller
+    /// was the CLI, which hardcodes `human:cli`, so it was true by accident —
+    /// and the moment a second caller arrived (the socket) an AI could mark a
+    /// finding wrong. Marking a false positive is the one status change that
+    /// writes a training label, so an AI doing it would be a model teaching
+    /// itself that its own output was noise.
+    NotHuman { actor: String },
 }
 
 impl CmdError {
@@ -93,6 +102,7 @@ impl CmdError {
             CmdError::Refused { .. } => "INVALID_STATE",
             CmdError::UnknownSubcommand(_) => "INVALID_ARGS",
             CmdError::MissingId(_) => "INVALID_ARGS",
+            CmdError::NotHuman { .. } => "DENIED_BY_ACTOR",
         }
     }
 
@@ -102,6 +112,7 @@ impl CmdError {
             CmdError::NotFound(_) => 4,
             CmdError::Refused { .. } => 5,
             CmdError::UnknownSubcommand(_) | CmdError::MissingId(_) => 2,
+            CmdError::NotHuman { .. } => 5,
         }
     }
 }
@@ -121,6 +132,10 @@ impl std::fmt::Display for CmdError {
                 "unknown subcommand \"{s}\"; expected list, show, ack, resolve or false-positive"
             ),
             CmdError::MissingId(sub) => write!(f, "{sub} needs an alert id"),
+            CmdError::NotHuman { actor } => write!(
+                f,
+                "only a human may mark an alert a false positive, not {actor}"
+            ),
         }
     }
 }
@@ -162,6 +177,18 @@ pub fn apply(alert: &Value, action: Action, actor: &str, now: &str) -> Result<Va
         .and_then(State::parse)
         .unwrap_or(State::Open);
     let to = action.target();
+    // Before the transition check, so the refusal names the real reason: a
+    // copilot trying to false-positive a resolved alert is refused for being
+    // a copilot, not for the alert's state.
+    if to == State::FalsePositive {
+        // The KIND, before the colon. Matching the whole string refused every
+        // identified human — the same bug `profiles::human_only` and
+        // `toolapi::LOCAL_ACTORS` each had.
+        let kind = actor.split(':').next().unwrap_or(actor);
+        if !matches!(kind, "human" | "remote_human") {
+            return Err(CmdError::NotHuman { actor: actor.to_string() });
+        }
+    }
     may_transition(from, to).map_err(|why| CmdError::Refused { from, to, why })?;
 
     let mut out = alert.clone();

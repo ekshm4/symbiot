@@ -37,6 +37,22 @@ pub struct PumpStats {
     /// case: a subscriber must never be told about an event the history does
     /// not have.
     pub store_error: Option<String>,
+    /// Alerts raised this turn, newest-first order not guaranteed.
+    ///
+    /// Returned rather than published from here: `pump` owns the ORDER
+    /// (normalize, store, publish) and the caller owns the alert store's
+    /// lock. Reaching into that lock from inside the pump would nest two
+    /// locks in an order nothing else uses.
+    pub alerts: Vec<Value>,
+}
+
+/// What `pump` needs to run the rules. Absent means no detection — which is
+/// what every caller that only cares about the event path passes.
+pub struct Detection<'a> {
+    pub rules: &'a crate::rules::RuleSet,
+    pub lists: &'a std::collections::HashMap<String, Vec<String>>,
+    pub alerts: &'a mut crate::alert::Alerts,
+    pub agent_id: &'a str,
 }
 
 /// Drain, normalize, store, publish — in that order, once.
@@ -47,6 +63,7 @@ pub fn pump(
     live: &Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>,
     health: Option<&Health>,
     now_rfc3339: &str,
+    detect: Option<Detection<'_>>,
 ) -> PumpStats {
     let mut st = PumpStats::default();
     let raw = queue.drain(BATCH_MAX);
@@ -88,6 +105,15 @@ pub fn pump(
                 st.published += 1;
             }
         }
+    }
+
+    // Detection runs AFTER the store write, for the same reason publishing
+    // does: an alert pointing at an event the history does not have is an
+    // alert a reader cannot check.
+    if let Some(d) = detect {
+        st.alerts = crate::alert::detect(
+            d.alerts, d.rules, d.lists, &batch, d.agent_id, now_rfc3339,
+        );
     }
 
     if let Some(h) = health {

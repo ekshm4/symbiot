@@ -29,6 +29,14 @@ export interface UserLayerViewProps {
   ai: AiExplainer;
   notifier?: DesktopNotifier;
   initialAlerts?: readonly Alert[];
+  /**
+   * Read the alerts, when this Agent serves `alerts.query` and no
+   * `alerts.subscribe`. Absent falls back to the subscription, which an Agent
+   * without alert tools refuses — and the screen then says so rather than
+   * showing an empty inbox, because "no alerts" and "nothing is looking" are
+   * different sentences.
+   */
+  pollAlerts?: () => Promise<readonly Alert[]>;
   view?: ViewMode;
   eventRateSec?: number;
   eventsToday?: number;
@@ -55,13 +63,18 @@ export function UserLayerView({
   agent, nowMs, ai, notifier, initialAlerts, view = "simple",
   eventRateSec, eventsToday, machineNames, aggregated,
   onProposeAction, onNotAProblem, onOpenAiSettings, onCopy, showStream = false,
+  pollAlerts,
 }: UserLayerViewProps) {
   const [open, setOpen] = useState<Alert | null>(null);
 
   // ONE `alerts.subscribe` for the whole screen. The status line and the inbox
   // read the same fold, so they cannot disagree about how many alerts are
   // open, and behaviour 6 cannot notify twice for one alert.
-  const { state, unsupported } = useAlertFeed(agent, { initial: initialAlerts, notifier });
+  const { state, unsupported } = useAlertFeed(agent, {
+    initial: initialAlerts,
+    notifier,
+    poll: pollAlerts,
+  });
 
   const openAlert = useCallback((alert: Alert) => setOpen(alert), []);
   const openEvent = useCallback(

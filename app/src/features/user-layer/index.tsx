@@ -31,6 +31,7 @@ export { UserLayerView } from "./UserLayerView";
 export { Onboarding, shouldShowOnboarding } from "./onboarding/Onboarding";
 export type { AgentPresence } from "./onboarding/Onboarding";
 export { alertsSlice, selectCountsByRisk, selectOpenAlerts } from "./alerts/slice";
+export { queryAlerts, toAlert, ALERT_POLL_MS } from "./alerts/live";
 export { DetailsPanel } from "./details/DetailsPanel";
 export { OverallStatus } from "./risk/OverallStatus";
 export { riskLevel, countsByRisk, openAlerts, overallLine } from "./risk/risk";

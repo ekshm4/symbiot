@@ -749,9 +749,11 @@ fn the_whole_lifecycle_runs_over_the_socket_and_changes_the_cache() {
         {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "watch"}}
     ]}));
     let plan = created["result"]["plan"]["id"].as_str().expect("a plan id").to_string();
-    assert_eq!(created["result"]["plan"]["state"], "awaiting_confirm",
-               "the plan reports that it is waiting, rather than leaving the \
-                client to work it out from the gates");
+    // `action-schema.md` §1's plan enum: nothing has run, so `proposed`.
+    // Which step is waiting is on the step (§2), where a client can act on
+    // it — the App's `nextAwaitingStep` reads exactly that.
+    assert_eq!(created["result"]["plan"]["state"], "proposed");
+    assert_eq!(created["result"]["plan"]["steps"][0]["state"], "awaiting_confirm");
     assert_eq!(created["result"]["plan"]["steps"][0]["gate"], "confirm",
                "a write under the default profile waits for a human");
 

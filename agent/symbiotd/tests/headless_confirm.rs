@@ -26,6 +26,7 @@ fn facts(name: &str) -> Option<ToolFacts> {
         _ => return None,
     };
     Some(ToolFacts {
+        describe: symbiotd::plan::describe_generic,
         name: name.to_string(),
         category: cat.into(),
         effect: eff,

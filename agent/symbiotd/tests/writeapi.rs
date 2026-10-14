@@ -88,7 +88,11 @@ fn a_write_never_happens_inside_the_call_that_asks_for_it() {
 
     assert_eq!(dests.verdict("1.2.3.4"), Some(Verdict::Ok), "nothing ran");
     assert_eq!(out["ran"].as_array().unwrap().len(), 0, "and nothing is reported as run");
-    assert_eq!(plan["state"], "awaiting_confirm", "the plan says it is waiting");
+    // `proposed`: nothing has run. The contract's plan enum has no
+    // `awaiting_confirm` — which step waits is on the STEP, below.
+    assert_eq!(plan["state"], "proposed");
+    assert_eq!(plan["steps"][0]["state"], "awaiting_confirm",
+               "the step is what says it is waiting");
     assert_eq!(plan["steps"][0]["gate"], "confirm", "and which step waits");
 }
 
@@ -397,4 +401,116 @@ fn setting_a_verdict_on_an_address_the_cache_never_saw_is_not_found() {
     let out = confirm(&mut st, EK, json!({"plan": id}), &mut dests).expect("confirms");
     assert_eq!(out["ran"][0]["ok"], false);
     assert_eq!(out["ran"][0]["error"], "NOT_FOUND");
+}
+
+#[test]
+fn the_plan_json_carries_every_field_the_contract_names() {
+    // `action-schema.md` §1 and §2, field by field. The App's `Plan` and
+    // `Step` types are written against that table, so a missing field is not
+    // a cosmetic gap — a typed client rejects the plan, and the confirm
+    // dialog is the one screen that must never fail to render.
+    let mut st = WriteState::default();
+    let mut dests = table_with("1.2.3.4");
+    let out = writeapi::create(
+        &mut st,
+        EK,
+        &json!({
+            "title": "Stop talking to that address",
+            "goal": "block the thing the globe flagged",
+            "source": "user_request",
+            "steps": [step("response.block_ip", json!({"ip": "9.9.9.9"}))],
+        }),
+        NOW,
+        &mut dests,
+    )
+    .expect("creates");
+    let p = &out["plan"];
+
+    for f in ["id", "title", "goal", "created", "requested_by", "source", "profile",
+              "state", "steps"] {
+        assert!(!p[f].is_null(), "plan.{f} is missing from the JSON");
+    }
+    assert_eq!(p["title"], "Stop talking to that address");
+    assert_eq!(p["goal"], "block the thing the globe flagged");
+    assert_eq!(p["created"], NOW);
+    assert_eq!(p["profile"], "routine-maintenance", "the profile ACTIVE at creation");
+
+    // §4's actor object, not a bare string: the App reads the TYPE to decide
+    // whether a plan is an AI proposal it must mark as one (P3).
+    assert_eq!(p["requested_by"]["type"], "human");
+    assert_eq!(p["requested_by"]["id"], EK);
+    assert_eq!(p["requested_by"]["display"], "ek");
+
+    let s = &p["steps"][0];
+    for f in ["id", "index", "tool", "args", "description", "technical", "category",
+              "effect", "reversible", "gate", "state"] {
+        assert!(!s[f].is_null(), "step.{f} is missing from the JSON");
+    }
+    assert_eq!(s["index"], 1, "1-based");
+    assert_eq!(s["dry_run_supported"], true, "so the App offers Preview");
+}
+
+#[test]
+fn a_step_description_says_what_will_happen_to_what() {
+    // The line a person reads in the confirm dialog. It names the subject,
+    // because "a network change was requested" is the kind of sentence that
+    // gets clicked through — and it is in the FUTURE tense, because nobody
+    // has agreed yet.
+    let mut st = WriteState::default();
+    let mut dests = table_with("1.2.3.4");
+    let out = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"steps": [
+            step("response.block_ip", json!({"ip": "9.9.9.9", "direction": "out"})),
+            step("destinations.set_verdict", json!({"ip": "1.2.3.4", "verdict": "flagged"})),
+        ]}),
+        NOW,
+        &mut dests,
+    )
+    .expect("creates");
+    let steps = out["plan"]["steps"].as_array().unwrap();
+
+    let block = steps[0]["description"].as_str().unwrap();
+    assert!(block.contains("9.9.9.9"), "it must name the address: {block}");
+    assert!(block.contains("outgoing"), "and the direction asked for: {block}");
+    // Future tense: the sentence describes what WILL happen. Checking for the
+    // absence of the word "blocked" was the wrong instrument — "until it is
+    // unblocked" contains it and is perfectly correct — so the check is that
+    // it opens with the verb and claims nothing in the past.
+    assert!(block.starts_with("stop "), "{block}");
+    for past in ["was ", "has been ", "did "] {
+        assert!(!block.contains(past), "it must not claim anything happened: {block}");
+    }
+
+    let verdict = steps[1]["description"].as_str().unwrap();
+    assert!(verdict.contains("1.2.3.4") && verdict.contains("a problem"), "{verdict}");
+    // The one thing a user most needs to know about a verdict: it is a note,
+    // not a firewall change. Saying it here is what stops someone marking a
+    // destination and believing they have blocked it.
+    assert!(verdict.contains("not what the machine does"), "{verdict}");
+
+    // `technical` is the exact call, for Pro view.
+    let tech = steps[0]["technical"].as_str().unwrap();
+    assert!(tech.starts_with("response.block_ip "), "{tech}");
+    assert!(tech.contains("9.9.9.9"), "{tech}");
+}
+
+#[test]
+fn an_unknown_plan_source_is_refused_rather_than_stored() {
+    // `source` is what the App uses to decide whether a plan was a person's
+    // own idea. A value nobody defined would be rendered as if it were.
+    let mut st = WriteState::default();
+    let mut dests = Table::default();
+    let e = writeapi::create(
+        &mut st,
+        EK,
+        &json!({"source": "from_the_internet",
+                "steps": [step("destinations.set_verdict",
+                               json!({"ip": "1.2.3.4", "verdict": "ok"}))]}),
+        NOW,
+        &mut dests,
+    )
+    .expect_err("an unknown source must be refused");
+    assert_eq!(e.code, "INVALID_ARGS");
 }

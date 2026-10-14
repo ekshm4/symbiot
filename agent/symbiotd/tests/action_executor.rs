@@ -29,6 +29,7 @@ fn facts(name: &str) -> Option<ToolFacts> {
         _ => return None,
     };
     Some(ToolFacts {
+        describe: symbiotd::plan::describe_generic,
         name: name.to_string(),
         category: cat.to_string(),
         effect: eff,
@@ -520,16 +521,25 @@ fn state_changes_emitted() {
     assert_eq!(e["event"]["module"], "action.executor");
     assert_eq!(e["action"]["plan_id"], "p");
     assert_eq!(e["action"]["step_id"], "a");
-    assert_eq!(e["action"]["step_state"], "done");
+    // `action-schema.md` §2 calls a finished step `succeeded`. This asserted
+    // "done", which is the internal enum's old spelling and not a value the
+    // contract (or the App's typed client) accepts.
+    assert_eq!(e["action"]["step_state"], "succeeded");
     assert_eq!(e["action"]["requester"], "human:ek");
     assert_eq!(e["@timestamp"], NOW);
 
-    // A plan-level event names the plan state, not a step.
+    // A plan-level event names the plan state, not a step. The plan is
+    // internally AwaitingConfirm here, but §1's plan enum has no such value:
+    // "waiting for a human" belongs on the step, where a client learns WHICH
+    // step waits. Step "a" has run, so the plan is `running`.
     let pe = state_event(&p, None, NOW);
-    assert_eq!(pe["action"]["state"], "awaiting_confirm");
+    assert_eq!(pe["action"]["state"], "running");
     assert!(pe["action"]["step_id"].is_null());
-    assert_eq!(pe["event"]["action"], "plan_awaiting_confirm");
+    assert_eq!(pe["event"]["action"], "plan_running");
     assert_ne!(pe["event"]["action"], e["event"]["action"]);
+    // And the step still says it is the one waiting.
+    assert_eq!(state_event(&p, p.step("b"), NOW)["action"]["step_state"],
+               "awaiting_confirm");
 }
 
 // ======================================================= destructive-actions

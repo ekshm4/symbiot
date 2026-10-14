@@ -93,7 +93,53 @@ pub fn write_facts(name: &str) -> Option<ToolFacts> {
         // before anything reaches here, so this is the planner's own
         // permissive copy rather than a second, drifting source of truth.
         input_schema: json!({"type": "object"}),
+        describe,
     })
+}
+
+/// `action-schema.md` §2's `step.description`: what this call will do, in a
+/// sentence, for these arguments.
+///
+/// This is the line a person reads in the confirm dialog, so it names the
+/// subject ("9.9.9.9") rather than describing the category of thing being
+/// done. "A network change was requested" is the kind of sentence that gets
+/// clicked through.
+///
+/// It says what WILL happen, never that something has happened: the dialog is
+/// shown before anyone has agreed.
+fn describe(tool: &str, args: &Value) -> String {
+    let ip = args["ip"].as_str().unwrap_or("that address");
+    match tool {
+        "destinations.set_verdict" => {
+            let what = match args["verdict"].as_str() {
+                Some("ok") => "fine",
+                Some("watch") => "worth watching",
+                Some("flagged") => "a problem",
+                // The schema's enum catches anything else first; if it ever
+                // gets here, quote it rather than inventing a word for it.
+                other => return format!("mark {ip} as {}", other.unwrap_or("?")),
+            };
+            format!("mark {ip} as {what} — this changes what Symbiot shows, \
+                     not what the machine does")
+        }
+        "response.block_ip" => {
+            let dir = match args["direction"].as_str().unwrap_or("both") {
+                "in" => "incoming traffic from",
+                "out" => "outgoing traffic to",
+                _ => "all traffic to and from",
+            };
+            match args["duration_secs"].as_u64() {
+                Some(s) => format!("stop {dir} {ip} for {s} seconds"),
+                None => format!("stop {dir} {ip} until it is unblocked"),
+            }
+        }
+        "response.unblock_ip" => format!("let this machine talk to {ip} again"),
+        "pairing.revoke_client" => format!(
+            "take away the access of the paired device {}",
+            args["client_id"].as_str().unwrap_or("named in this step"),
+        ),
+        other => crate::plan::describe_generic(other, args),
+    }
 }
 
 /// A plan the Agent is holding, plus who asked for it.
@@ -225,7 +271,34 @@ pub fn create(
 
     let id = st.new_id();
     let dry_run = params["dry_run"].as_bool().unwrap_or(false);
-    let plan = Plan::build(&id, actor, &requests, &write_facts, st.profiles.active(), dry_run)?;
+    let mut plan =
+        Plan::build(&id, actor, &requests, &write_facts, st.profiles.active(), dry_run)?;
+
+    // §1's header fields. `goal` is the caller's own words — the request the
+    // plan came from — and it is NOT invented when absent: an empty goal
+    // renders as no quoted line, while a goal the Agent made up would be put
+    // in quotes and attributed to the user.
+    plan.created = now.to_string();
+    if let Some(t) = params["title"].as_str() {
+        plan.title = t.to_string();
+    }
+    if let Some(g) = params["goal"].as_str() {
+        plan.goal = g.to_string();
+    }
+    if let Some(src) = params["source"].as_str() {
+        // The enum is §1's. An unknown source is refused rather than stored,
+        // because `source` is what the App uses to decide whether a plan was
+        // a person's own idea.
+        const SOURCES: [&str; 7] = ["user_request", "alert", "rule", "copilot_draft",
+                                    "operator", "canvas", "remote"];
+        if !SOURCES.contains(&src) {
+            return Err(invalid(format!("source \"{src}\" is not one of {SOURCES:?}")));
+        }
+        plan.source = src.to_string();
+    }
+    if let Some(a) = params["alert_id"].as_str() {
+        plan.alert_id = Some(a.to_string());
+    }
     st.audit.append(
         "plan.created",
         &id,

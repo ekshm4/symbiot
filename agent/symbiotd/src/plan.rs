@@ -69,7 +69,10 @@ impl PlanState {
             PlanState::Running => "running",
             PlanState::AwaitingConfirm => "awaiting_confirm",
             PlanState::Paused => "paused",
-            PlanState::Done => "done",
+            // `action-schema.md` §1 calls it `completed`. It was "done",
+            // which the App's own PlanState type does not contain — a typed
+            // client would have rejected every finished plan.
+            PlanState::Done => "completed",
             PlanState::Failed => "failed",
             PlanState::Cancelled => "cancelled",
         }
@@ -99,7 +102,8 @@ impl StepState {
             StepState::Pending => "pending",
             StepState::AwaitingConfirm => "awaiting_confirm",
             StepState::Running => "running",
-            StepState::Done => "done",
+            // §2 calls it `succeeded`, not "done", for the same reason.
+            StepState::Done => "succeeded",
             StepState::Failed => "failed",
             StepState::Skipped => "skipped",
             StepState::NotPreviewable => "not_previewable",
@@ -110,14 +114,22 @@ impl StepState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub id: String,
+    /// 1-based, `action-schema.md` §2. The App renders "Step 2 of 3" from it.
+    pub index: usize,
     pub tool: String,
     pub args: Value,
+    /// §2's plain sentence, and §2's exact call. Both are computed at BUILD
+    /// time, not at run time: they are what the human is shown before
+    /// deciding, so they cannot wait for the step to run.
+    pub description: String,
+    pub technical: String,
     pub category: String,
     pub effect: Effect,
     pub reversible: bool,
     pub gate: Gate,
     pub state: StepState,
     pub timeout: Duration,
+    pub supports_dry_run: bool,
     /// destructive-actions behaviour 3: the undo handed back by a reversible
     /// step that succeeded.
     pub undo: Option<Value>,
@@ -130,8 +142,15 @@ impl Step {
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id,
+            "index": self.index,
             "tool": self.tool,
             "args": self.args,
+            // P5: both of these contain text derived from captured data (an
+            // address, a program name). They are DATA about what will happen,
+            // and the App renders them as text — never as markup and never as
+            // an instruction to the reader.
+            "description": self.description,
+            "technical": self.technical,
             "category": self.category,
             "effect": self.effect.as_str(),
             // destructive-actions behaviour 5: carried into the plan data so
@@ -143,6 +162,9 @@ impl Step {
             "undo": self.undo,
             "result": self.result,
             "dry_run_result": self.dry_run_result,
+            // §1's `dry_run` copied onto the step: the App offers Preview only
+            // where it would actually answer.
+            "dry_run_supported": self.supports_dry_run,
             "error": self.error.as_ref().map(|(c, m)| json!({"code": c, "message": m})),
         })
     }
@@ -243,6 +265,28 @@ pub struct ToolFacts {
     pub timeout: Duration,
     pub supports_dry_run: bool,
     pub input_schema: Value,
+    /// A plain sentence for THESE arguments — `action-schema.md` §2's
+    /// `step.description`, e.g. "stop this machine talking to 9.9.9.9".
+    ///
+    /// A function rather than a string because it depends on the args, and a
+    /// function POINTER rather than a closure so `ToolFacts` stays `Clone`
+    /// and cheap. It lives here because this struct is already "what the
+    /// planner needs to know about a tool", and the alternative was teaching
+    /// `plan.rs` the tool names — which is the one thing it does not know and
+    /// should not learn.
+    ///
+    /// The confirm dialog has nothing to show without it: a dialog that asks
+    /// "are you sure?" about a blank line is not a consent moment.
+    pub describe: fn(&str, &Value) -> String,
+}
+
+/// The fallback describer: the tool name and its arguments.
+///
+/// Honest rather than pretty. A step with no better description says exactly
+/// what will be called, which is more use to someone deciding than a vague
+/// sentence that reads well and tells them nothing.
+pub fn describe_generic(tool: &str, args: &Value) -> String {
+    format!("{tool} {args}")
 }
 
 /// One step as requested.
@@ -293,10 +337,41 @@ fn actor_gate(actor: &str, effect: Effect) -> Gate {
     }
 }
 
+/// An actor string as `action-schema.md` §4's object.
+///
+/// `human:ek` becomes `{type: "human", id: "human:ek", display: "ek"}`. The
+/// App needs the TYPE to decide whether a plan is an AI proposal that must be
+/// marked as one (P3), and it cannot get that from a bare string without
+/// re-implementing the split.
+pub fn actor_json(actor: &str) -> Value {
+    let (kind, name) = match actor.split_once(':') {
+        Some((k, n)) => (k, n),
+        None => (actor, ""),
+    };
+    json!({
+        "type": kind,
+        "id": actor,
+        // The person's own name when there is one, else the type. Never
+        // empty: the dialog says "Asked by: …" and a blank there reads as a
+        // rendering fault rather than as an anonymous actor.
+        "display": if name.is_empty() { kind } else { name },
+    })
+}
+
 #[derive(Debug)]
 pub struct Plan {
     pub id: String,
     pub requester: String,
+    /// `action-schema.md` §1. Set by the caller after `build`, because the
+    /// planner cannot know why a plan was made — and a plan with no title or
+    /// goal gives the confirm dialog nothing to put in its header, which is
+    /// where a person checks they are approving what they think they are.
+    pub title: String,
+    pub goal: String,
+    pub created: String,
+    pub source: String,
+    pub profile: String,
+    pub alert_id: Option<String>,
     pub state: PlanState,
     pub steps: Vec<Step>,
     pub dry_run: bool,
@@ -363,8 +438,11 @@ impl Plan {
 
             steps.push(Step {
                 id: r.id.clone(),
+                index: steps.len() + 1,
                 tool: r.tool.clone(),
                 args: r.args.clone(),
+                description: (f.describe)(&r.tool, &r.args),
+                technical: describe_generic(&r.tool, &r.args),
                 category: f.category,
                 effect,
                 reversible: f.reversible,
@@ -377,6 +455,7 @@ impl Plan {
                     StepState::Pending
                 },
                 timeout: f.timeout,
+                supports_dry_run: f.supports_dry_run,
                 undo: None,
                 result: None,
                 dry_run_result: None,
@@ -391,6 +470,19 @@ impl Plan {
         Ok(Plan {
             id: id.to_string(),
             requester: requester.to_string(),
+            // Defaults the caller is expected to replace. They are not
+            // invented prose: the title falls back to the first step's own
+            // description, which is true by construction, and `source`
+            // defaults to the most conservative reading of who asked.
+            title: steps
+                .first()
+                .map(|s| s.description.clone())
+                .unwrap_or_else(|| "Empty plan".to_string()),
+            goal: String::new(),
+            created: String::new(),
+            source: "user_request".to_string(),
+            profile: profile.name.clone(),
+            alert_id: None,
             state,
             steps,
             dry_run,
@@ -424,11 +516,43 @@ impl Plan {
         Plan::build(&self.id, human, &requests, facts, profile, self.dry_run)
     }
 
+    /// The plan state as `action-schema.md` §1 defines it.
+    ///
+    /// The internal `AwaitingConfirm` has no equivalent there, and that is
+    /// correct rather than an omission: the contract puts "waiting for a
+    /// human" on the STEP (`step.state: awaiting_confirm`, §2), where a
+    /// client reads it per step and knows WHICH step is waiting. On the plan
+    /// it would say only that something is, which is strictly less.
+    ///
+    /// So a waiting plan reports where it is in its own lifecycle: `proposed`
+    /// before anything has run, `running` once something has. Nothing is
+    /// lost; `nextAwaitingStep` in the App reads the step states.
+    pub fn contract_state(&self) -> &'static str {
+        if self.state != PlanState::AwaitingConfirm {
+            return self.state.as_str();
+        }
+        let started = self.steps.iter().any(|s| {
+            matches!(s.state, StepState::Done | StepState::Failed | StepState::Skipped)
+        });
+        if started { "running" } else { "proposed" }
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id,
+            "title": self.title,
+            "goal": self.goal,
+            "created": self.created,
+            "source": self.source,
+            "profile": self.profile,
+            "alert_id": self.alert_id,
+            // Both spellings: §1 calls it `requested_by` and this Agent has
+            // always sent `requester`. Dropping the old one would break the
+            // CLI, which reads it; omitting the new one leaves the App
+            // without the actor OBJECT it renders provenance from.
             "requester": self.requester,
-            "state": self.state.as_str(),
+            "requested_by": actor_json(&self.requester),
+            "state": self.contract_state(),
             "dry_run": self.dry_run,
             "undoes_step": self.undoes_step,
             "model": self.model,
@@ -709,10 +833,10 @@ pub fn state_event(plan: &Plan, step: Option<&Step>, now: &str) -> Value {
                   "type": if step.is_some() { "info" } else { "start" },
                   "action": match step {
                       Some(s) => format!("step_{}", s.state.as_str()),
-                      None => format!("plan_{}", plan.state.as_str()),
+                      None => format!("plan_{}", plan.contract_state()),
                   },
                   "outcome": "success", "module": "action.executor"},
-        "action": {"plan_id": plan.id, "state": plan.state.as_str(),
+        "action": {"plan_id": plan.id, "state": plan.contract_state(),
                    "step_id": step.map(|s| s.id.clone()),
                    "step_state": step.map(|s| s.state.as_str()),
                    "requester": plan.requester},

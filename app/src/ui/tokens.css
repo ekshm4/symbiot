@@ -419,6 +419,34 @@ code, kbd, pre {
 }
 .press:active:not(:disabled) { transform: scale(var(--scale-press)); }
 
+/* Hover, for pointers that actually hover.
+ *
+ * Inside `(hover: hover) and (pointer: fine)` because on a touch screen a
+ * :hover rule sticks after a tap — the control stays lit until something else
+ * is touched, which reads as "still selected" on a thing that already ran.
+ *
+ * `--hover` is the design's own `hv` overlay, so this is the same wash in both
+ * themes, and it is applied over whatever the element already has rather than
+ * replacing its background. */
+@media (hover: hover) and (pointer: fine) {
+  .press:hover:not(:disabled) {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+
+  .card.press:hover:not(:disabled) {
+    box-shadow: var(--shadow-border), 0 1px 0 var(--edge-light) inset;
+  }
+
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  input:hover:not(:disabled), select:hover:not(:disabled),
+  textarea:hover:not(:disabled) {
+    border-color: var(--mut);
+  }
+}
+
 /* Materialize: blur, scale and opacity move together, so a surface reads as a
  * material arriving rather than a picture appearing.
  *

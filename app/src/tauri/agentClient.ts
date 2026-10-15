@@ -1,0 +1,233 @@
+// The real `AgentClient`: the window talking to `symbiotd` over its socket.
+//
+// This is the path the dev bridge has been standing in for. `src-tauri/agent.rs`
+// holds the Unix socket — a webview cannot open one — and this is the other
+// half: one `rpc`, a status poll, and a subscription fed by the Agent's own
+// `events.push` notifications rather than by polling.
+//
+// It lives outside `src/shell/` and `src/features/` for the same reason
+// `windowApi.ts` does: nothing in the shell may import `@tauri-apps/api`, or
+// the browser session and every jsdom test break on the import alone.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type {
+  ActorType, AgentClient, AgentStatus, Condition, EventQuery, Page,
+  SymbiotEvent, ToolDescriptor, ToolErrorCode, ToolResult,
+} from "../contracts/types";
+
+const OFFLINE: AgentStatus = {
+  capture: "offline",
+  latency: { net_ms: 0, proc_ms: 0 },
+  modules: [],
+  dropped: 0,
+  kill_switch: "off",
+  active_profile: "unknown",
+  version: "unknown",
+  remote_operator_enabled: false,
+  cloud_sources_enabled: false,
+  deep_inspection: { enabled: false, apps: 0 },
+  route_probes_enabled: false,
+};
+
+/** Matches the status bar's display rate; polling faster makes no pill newer. */
+const STATUS_POLL_MS = 1000;
+
+interface Push {
+  subscription: string;
+  items: unknown[];
+  dropped: number;
+}
+
+export interface TauriAgentOptions {
+  /** An explicit socket path. Without one the Rust side tries its candidates. */
+  socket?: string;
+}
+
+/**
+ * Connect, say hello, and return a client — or `null` when no Agent is there.
+ *
+ * `null` rather than a client in an error state: `App` already renders "no
+ * Agent connected" for a missing client, and a client that exists but answers
+ * nothing would make every screen invent its own version of that message.
+ */
+export async function connectTauriAgent(
+  opts: TauriAgentOptions = {},
+): Promise<TauriAgentClient | null> {
+  try {
+    const hello = await invoke<{
+      agent?: { id?: string; hostname?: string; version?: string };
+      role?: "owner" | "viewer";
+    }>("agent_connect", { socket: opts.socket ?? null });
+    return new TauriAgentClient(hello);
+  } catch {
+    return null;
+  }
+}
+
+export class TauriAgentClient implements AgentClient {
+  readonly id: string;
+  readonly info: { hostname: string; version: string; role: "owner" | "viewer" };
+
+  private current: AgentStatus = OFFLINE;
+  private statusCbs = new Set<(s: AgentStatus) => void>();
+  private poll: ReturnType<typeof setInterval> | null = null;
+  /** Subscription id → the batch handler that asked for it. */
+  private subs = new Map<string, (items: unknown[], dropped: number) => void>();
+  private unlisten: (() => void) | null = null;
+
+  constructor(hello: {
+    agent?: { id?: string; hostname?: string; version?: string };
+    role?: "owner" | "viewer";
+  }) {
+    this.id = hello.agent?.id ?? "local";
+    this.info = {
+      hostname: hello.agent?.hostname ?? "this machine",
+      version: hello.agent?.version ?? "unknown",
+      role: hello.role ?? "owner",
+    };
+
+    void listen<Push>("symbiot://push", (e) => {
+      const p = e.payload;
+      if (!p) return;
+      const handler = this.subs.get(p.subscription);
+      // A push for a subscription this client did not ask for is dropped
+      // rather than broadcast: two screens subscribing with different filters
+      // must not see each other's events.
+      if (handler) handler(p.items ?? [], p.dropped ?? 0);
+    }).then((un) => {
+      this.unlisten = un;
+    });
+
+    void this.refresh();
+    this.poll = setInterval(() => void this.refresh(), STATUS_POLL_MS);
+  }
+
+  /**
+   * One JSON-RPC call. Rejects with the Agent's OWN error object
+   * (`{code, message, step?}`), which is what the confirm flow branches on.
+   */
+  rpc = async (method: string, params: object = {}): Promise<unknown> =>
+    invoke("agent_rpc", { method, params });
+
+  private async refresh(): Promise<void> {
+    try {
+      this.current = (await this.rpc("system.status")) as AgentStatus;
+    } catch {
+      // Report OFFLINE rather than the last known state: a stale pill that
+      // still says "capturing" is the one lie the status bar must not tell.
+      this.current = OFFLINE;
+    }
+    for (const cb of this.statusCbs) cb(this.current);
+  }
+
+  status(): AgentStatus {
+    return this.current;
+  }
+
+  onStatus(cb: (s: AgentStatus) => void): () => void {
+    this.statusCbs.add(cb);
+    return () => this.statusCbs.delete(cb);
+  }
+
+  async queryEvents(q: EventQuery): Promise<Page<SymbiotEvent>> {
+    const limit = q.limit ?? 200;
+    if (limit < 1 || limit > 1000) {
+      throw Object.assign(new Error("limit must be 1..1000"), { code: "INVALID_ARGS" });
+    }
+    const page = (await this.rpc("events.query", { ...q, limit })) as {
+      items?: SymbiotEvent[];
+      cursor?: string | null;
+    };
+    // No `total`: `events.query` does not say how many exist, and reporting
+    // the page size as the total would render "5 of 5" over a store of
+    // thousands.
+    return { items: page.items ?? [], cursor: page.cursor ?? null };
+  }
+
+  subscribe(
+    kind: "events" | "alerts" | "actions",
+    where: Condition,
+    onBatch: (items: unknown[], dropped: number) => void,
+  ): () => void {
+    if (kind !== "events") {
+      throw Object.assign(
+        new Error(`this Agent carries "events", not "${kind}"`),
+        { code: "NOT_FOUND" },
+      );
+    }
+    let id: string | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const r = (await this.rpc("events.subscribe", { where })) as {
+          subscription?: string;
+        };
+        if (!r.subscription) return;
+        if (cancelled) {
+          void this.rpc("events.unsubscribe", { subscription: r.subscription });
+          return;
+        }
+        id = r.subscription;
+        this.subs.set(id, onBatch);
+      } catch {
+        // The screen that asked keeps rendering what it has; the status poll
+        // is what reports that the Agent is gone.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (id) {
+        this.subs.delete(id);
+        // Unsubscribe on the Agent too: a connection lives as long as the
+        // window, so a dropped handler alone would leave it producing
+        // batches for a screen that closed.
+        void this.rpc("events.unsubscribe", { subscription: id });
+      }
+    };
+  }
+
+  async tools(actor?: ActorType): Promise<ToolDescriptor[]> {
+    const r = (await this.rpc("tools.list", actor ? { actor } : {})) as {
+      tools?: ToolDescriptor[];
+    };
+    return r.tools ?? [];
+  }
+
+  async call<T = unknown>(
+    tool: string,
+    args: object,
+    opts?: { dryRun?: boolean; actor?: ActorType },
+  ): Promise<ToolResult<T>> {
+    try {
+      const r = (await this.rpc("tools.call", {
+        tool,
+        args,
+        ...(opts?.dryRun ? { dry_run: true } : {}),
+        ...(opts?.actor ? { actor: opts.actor } : {}),
+      })) as ToolResult<T>;
+      return r;
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      return {
+        ok: false,
+        error: {
+          // The Agent's own code, kept: a caller branches on NOT_FOUND vs
+          // DENIED_BY_ACTOR, and flattening both to INTERNAL loses that.
+          code: (err.code ?? "INTERNAL") as ToolErrorCode,
+          message: err.message ?? String(e),
+          retryable: false,
+        },
+      } as ToolResult<T>;
+    }
+  }
+
+  dispose(): void {
+    if (this.poll) clearInterval(this.poll);
+    this.poll = null;
+    this.unlisten?.();
+    this.unlisten = null;
+    this.subs.clear();
+  }
+}

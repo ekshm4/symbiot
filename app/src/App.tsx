@@ -64,7 +64,9 @@ const NOT_BUILT: Record<string, { purpose: string; blockedOn?: string | null }> 
   },
 };
 import { createNavigator, initialView } from "./shell/Navigator";
-import { useNavigatorShortcuts, useSettingsShortcut } from "./shell/shortcuts";
+import {
+  useCommandPaletteShortcut, useNavigatorShortcuts, useSettingsShortcut,
+} from "./shell/shortcuts";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
 import type { Alert } from "./features/user-layer/types";
 import { createVisualViews, type VisualViewData } from "./features/visual/views";
@@ -92,6 +94,7 @@ import { HomeView } from "./features/home/HomeView";
 import { useHomeData } from "./features/home/useHomeData";
 import type { AiChunk, AiExplainer } from "./features/user-layer/types";
 import { ViewHost } from "./shell/Tabs";
+import { JumpMenu } from "./shell/JumpMenu";
 import { StatusBar } from "./features/status-bar/StatusBar";
 import { EventStreamView } from "./features/event-stream/EventStreamView";
 import { EmptyState } from "./ui/components";
@@ -209,6 +212,7 @@ export function App({
   // `#ask=1` opens the Assistant with the window, which is what makes a
   // screenshot or a bug report able to point AT it rather than at the button
   // that opens it.
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(
     () => typeof location !== "undefined" && /[#&]ask=1/.test(location.hash),
   );
@@ -230,6 +234,7 @@ export function App({
   useEffect(() => nav.onChange(setTarget), [nav]);
   useNavigatorShortcuts({ nav });
   useSettingsShortcut(useCallback(() => nav.go("settings"), [nav]));
+  useCommandPaletteShortcut(useCallback(() => setPaletteOpen(true), []));
   const activeId = target.viewId;
 
   useEffect(() => {
@@ -488,6 +493,9 @@ export function App({
       ai, saveAiSettings, themeService]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
+  // What the palette may list. Empty for now: no view declares a requirement,
+  // and granting capabilities nothing asks for would be a list of promises.
+  const capabilities = useMemo(() => new Set<string>(), []);
 
   // A view that was registered and then went away (a feature failed to
   // register) would leave `activeId` pointing at nothing, so the host falls
@@ -518,6 +526,22 @@ export function App({
         alertCount={home.needYou}
         onOpenAlerts={() => goto("alerts")}
         onAsk={() => setAskOpen(true)}
+        onOpenCommands={() => setPaletteOpen(true)}
+      />
+
+      {/* The command palette the top bar's search opens. It is `JumpMenu`
+          with its own trigger hidden: one list of everywhere you can go,
+          rather than a second implementation beside it. */}
+      <JumpMenu
+        registry={registry}
+        capabilities={capabilities}
+        onJump={(id: string, params?: Record<string, string>) => {
+          setPaletteOpen(false);
+          goto(id, params);
+        }}
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        hideTrigger
       />
 
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>

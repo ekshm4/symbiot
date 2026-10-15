@@ -119,3 +119,29 @@ export function useSettingsShortcut(
     return () => host.removeEventListener("keydown", onKeyDown);
   }, [open, enabled, target]);
 }
+
+/**
+ * Ctrl/⌘+K — open the command palette, which every app with a search box has.
+ *
+ * Here rather than inside `JumpMenu` because the palette's open state belongs
+ * to the shell: the top bar's search box opens the same panel, and two owners
+ * of one piece of state is how they come to disagree.
+ */
+export function useCommandPaletteShortcut(
+  open: () => void,
+  { enabled = true, target }: { enabled?: boolean; target?: NavigatorShortcutOptions["target"] } = {},
+): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const host = target ?? window;
+    const onKeyDown = (e: Event) => {
+      const ev = e as KeyboardEvent;
+      if (ev.key !== "k" && ev.key !== "K") return;
+      if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+      ev.preventDefault();
+      open();
+    };
+    host.addEventListener("keydown", onKeyDown);
+    return () => host.removeEventListener("keydown", onKeyDown);
+  }, [open, enabled, target]);
+}

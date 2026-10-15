@@ -14,6 +14,7 @@
 //! What IS here is the part Tauri cannot decide: closing means two different
 //! things (behaviour 5), and hiding needs somewhere to come back from.
 
+pub mod agent;
 pub mod ai;
 use tauri::{
     image::Image,
@@ -94,7 +95,13 @@ pub fn run() {
             install_tray(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![window_close])
+        .manage(agent::AgentState::default())
+        .invoke_handler(tauri::generate_handler![
+            window_close,
+            agent::agent_connect,
+            agent::agent_rpc,
+            agent::agent_socket,
+        ])
         .run(tauri::generate_context!())
         .expect("the Symbiot window could not start");
 }

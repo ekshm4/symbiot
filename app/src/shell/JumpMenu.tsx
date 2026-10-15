@@ -15,6 +15,20 @@ export interface JumpMenuProps {
   /** Called with a view id, and with a section's params when one is chosen. */
   onJump: (viewId: string, params?: Record<string, string>) => void;
   label?: string;
+  /**
+   * Controlled open state. With it, the menu is opened by whatever owns the
+   * state — the top bar's search box — and this component stops owning it.
+   * Without it, it keeps its own, so the standalone JUMP TO SECTION button
+   * still works on its own.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * Hide this component's own button. Set when something else opens it, and
+   * the panel then floats over the window instead of hanging off a trigger
+   * that is not there.
+   */
+  hideTrigger?: boolean;
 }
 
 interface Entry {
@@ -48,8 +62,15 @@ function entriesFor(
 
 export function JumpMenu({
   registry, capabilities, onJump, label = "JUMP TO SECTION",
+  open: openProp, onOpenChange, hideTrigger = false,
 }: JumpMenuProps) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    if (openProp === undefined) setOwnOpen(next);
+    onOpenChange?.(next);
+  };
+  const [query, setQuery] = useState("");
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   // Read the registry on every open, not once. Feature modules can register a
@@ -62,6 +83,23 @@ export function JumpMenu({
         : [],
     [open, registry, capabilities],
   );
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return entries;
+    // Matched on the title AND its group, so "act" finds the Act group's
+    // screens and not only a view called Act.
+    return entries.filter(
+      (e) => e.title.toLowerCase().includes(q) || e.group.toLowerCase().includes(q),
+    );
+  }, [entries, query]);
+
+  // The query is per OPENING. A palette that reopens still filtered to the
+  // last search looks broken, and the user cannot see why half the app is
+  // missing.
+  useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -76,17 +114,18 @@ export function JumpMenu({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  const groups = [...new Set(entries.map((e) => e.group))];
+  const groups = [...new Set(shown.map((e) => e.group))];
 
   return (
     <div style={{ position: "relative" }}>
+      {hideTrigger ? null : (
       <button
         ref={buttonRef}
         type="button"
         className="t-label"
         aria-expanded={open}
         aria-haspopup="menu"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         style={{
           minHeight: "var(--hit-min)", padding: "0 var(--sp-3)",
           borderRadius: "var(--r-md)", border: "1px solid var(--ln)",
@@ -95,22 +134,50 @@ export function JumpMenu({
       >
         {label}
       </button>
+      )}
 
       {open ? (
         <div
           role="menu"
           aria-label={label}
-          style={{
-            position: "absolute", top: "100%", left: 0, zIndex: 30,
-            minWidth: 220, maxHeight: 360, overflow: "auto",
-            padding: "var(--sp-2)", background: "var(--srf)",
-            border: "1px solid var(--ln)", borderRadius: "var(--r-md)",
-            boxShadow: "var(--shadow)",
-          }}
+          data-testid="jump-menu"
+          className={hideTrigger ? "materialize" : undefined}
+          style={
+            hideTrigger
+              ? {
+                  position: "fixed", top: "15vh", left: "50%",
+                  transform: "translateX(-50%)", zIndex: 60,
+                  width: "min(32rem, 92vw)", maxHeight: "60vh", overflow: "auto",
+                  padding: "var(--sp-2)", background: "var(--srf)",
+                  border: "1px solid var(--ln)", borderRadius: "var(--r-lg)",
+                  boxShadow: "var(--shadow-lg)",
+                }
+              : {
+                  position: "absolute", top: "100%", left: 0, zIndex: 30,
+                  minWidth: 220, maxHeight: 360, overflow: "auto",
+                  padding: "var(--sp-2)", background: "var(--srf)",
+                  border: "1px solid var(--ln)", borderRadius: "var(--r-md)",
+                  boxShadow: "var(--shadow)",
+                }
+          }
         >
+          <input
+            data-testid="jump-filter"
+            aria-label="Filter screens"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Go to…"
+            style={{ width: "100%", marginBottom: "var(--sp-2)" }}
+          />
           {entries.length === 0 ? (
             <p className="t-body" style={{ margin: 0, color: "var(--mut)" }}>
               No views are registered yet.
+            </p>
+          ) : shown.length === 0 ? (
+            <p className="t-body" data-testid="jump-none"
+               style={{ margin: 0, padding: "var(--sp-2)", color: "var(--mut)" }}>
+              Nothing matches “{query}”.
             </p>
           ) : null}
           {groups.map((group) => (
@@ -119,7 +186,7 @@ export function JumpMenu({
                                                 padding: "var(--sp-1) var(--sp-2)" }}>
                 {group}
               </div>
-              {entries.filter((e) => e.group === group).map((e) => (
+              {shown.filter((e) => e.group === group).map((e) => (
                 <button
                   key={e.key}
                   type="button"

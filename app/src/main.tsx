@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { createTauriWindowApi, isTauri } from "./tauri/windowApi";
+import { connectTauriAgent } from "./tauri/agentClient";
 import { FakeAgentClient } from "./testkit/fakeAgent";
 import { BridgeAgentClient } from "./dev/bridgeAgent";
 import { createActionsAgent } from "./features/actions/socketAgent";
@@ -54,91 +55,127 @@ const agent = new FakeAgentClient("dev", {
   status: { ...DEMO_STATUS },
 });
 
-// With VITE_SYMBIOT_BRIDGE set, the screens run against the REAL Agent through
-// tools/dev/bridge.mjs. Without it, the testkit fake, so `npm run dev` works
-// with nothing else running.
-const bridge = import.meta.env.VITE_SYMBIOT_BRIDGE as string | undefined;
-const bridgeClient = bridge ? new BridgeAgentClient(bridge) : null;
-const client = bridgeClient ?? agent;
+/**
+ * Start the window.
+ *
+ * A function rather than a module body because connecting to the Agent is
+ * asynchronous and the build target has no top-level await — and because the
+ * React tree must not be created before it is known WHICH client it gets: a
+ * first paint against the fake, replaced a tick later by the real Agent,
+ * would show demo data to anyone whose eyes were quicker than the socket.
+ */
+async function start() {
+  // Inside the desktop window, the real Agent over its own socket. In a browser
+  // `symbiot://` is not reachable at all, which is what the dev bridge is for.
+  //
+  // `null` when nothing answered: there may be no `symbiotd` running, and the
+  // App already says so on every screen. A client that existed but answered
+  // nothing would make each screen invent its own version of that sentence.
+  const tauriClient = isTauri() ? await connectTauriAgent() : null;
 
-// The confirm flow, over the bridge's `/rpc`. Only with a bridge: the fake
-// serves no `actions.*`, and an adapter over it would be a confirm dialog
-// confirming nothing.
-//
-// The bridge declares `operator:dev-bridge`, so a plan can be PROPOSED here
-// and the confirmation itself is refused by the Agent (DENIED_BY_ACTOR).
-// That is the correct behaviour and the reason this is usable for checking
-// the flow without being a way around consent.
-const actions = bridgeClient
-  ? createActionsAgent(bridgeClient.rpc, {
-      id: bridgeClient.id,
-      hostname: bridgeClient.info.hostname,
-      role: bridgeClient.info.role,
-    })
-  : null;
+  // With VITE_SYMBIOT_BRIDGE set, the screens run against the REAL Agent through
+  // tools/dev/bridge.mjs. Without it, the testkit fake, so `npm run dev` works
+  // with nothing else running.
+  const bridge = import.meta.env.VITE_SYMBIOT_BRIDGE as string | undefined;
+  const bridgeClient = bridge ? new BridgeAgentClient(bridge) : null;
+  const client = tauriClient ?? bridgeClient ?? agent;
 
-// The alerts the Agent's rules raised. Only with a bridge, for the same
-// reason as `actions`: the fake serves no `alerts.query`, and polling it
-// would fill the inbox with nothing while reporting success.
-const pollAlerts = bridgeClient
-  ? () => queryAlerts(bridgeClient.rpc)
-  // The demo inbox, so the alerts screen and Home's counts have something to
-  // show. Three findings, matching the three rules that actually ship.
-  : demoAlerts;
+  /**
+   * The JSON-RPC transport for the methods `AgentClient` does not carry —
+   * `actions.*`, `alerts.*`, `audit.query`.
+   *
+   * The window's own socket when there is one, else the dev bridge. Both are
+   * `(method, params) => Promise<unknown>` and both reject with the Agent's own
+   * error object, so everything downstream is identical.
+   */
+  const rpc = tauriClient
+    ? tauriClient.rpc
+    : bridgeClient
+      ? bridgeClient.rpc
+      : null;
 
-if (bridge) {
-  // eslint-disable-next-line no-console
-  console.info(
-    `[symbiot] using the dev bridge at ${bridge}: reads are live, a plan can ` +
-      `be proposed, and confirming is refused because the bridge is an ` +
-      `operator and not a human`,
+  // The confirm flow, over the bridge's `/rpc`. Only with a bridge: the fake
+  // serves no `actions.*`, and an adapter over it would be a confirm dialog
+  // confirming nothing.
+  //
+  // The bridge declares `operator:dev-bridge`, so a plan can be PROPOSED here
+  // and the confirmation itself is refused by the Agent (DENIED_BY_ACTOR).
+  // That is the correct behaviour and the reason this is usable for checking
+  // the flow without being a way around consent.
+  const actions = rpc
+    ? createActionsAgent(rpc, {
+        id: client.id,
+        hostname: client.info.hostname,
+        role: client.info.role,
+      })
+    : null;
+
+  // The alerts the Agent's rules raised. Only with a bridge, for the same
+  // reason as `actions`: the fake serves no `alerts.query`, and polling it
+  // would fill the inbox with nothing while reporting success.
+  const pollAlerts = rpc
+    ? () => queryAlerts(rpc)
+    // The demo inbox, so the alerts screen and Home's counts have something to
+    // show. Three findings, matching the three rules that actually ship.
+    : demoAlerts;
+
+  if (bridge) {
+    // eslint-disable-next-line no-console
+    console.info(
+      `[symbiot] using the dev bridge at ${bridge}: reads are live, a plan can ` +
+        `be proposed, and confirming is refused because the bridge is an ` +
+        `operator and not a human`,
+    );
+  }
+
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App
+        agent={client}
+        actions={actions}
+        pollAlerts={pollAlerts}
+        // Review & label writes through the same bridge. Without one there is
+        // nothing to record a decision, and the queue says so instead of
+        // offering buttons that would go nowhere.
+        setAlertStatus={
+          rpc
+            ? async (alert, action) => {
+                await setAlertStatus(rpc, alert.alert.id, action);
+              }
+            : undefined
+        }
+        // Without a bridge there is no Agent, so the screens stand on demo
+        // data — labelled as such in the machine pill, with the status bar
+        // still reading OFFLINE. Every address in it is a documentation range
+        // (RFC 5737 / RFC 3849) that routes nowhere, so nothing here can be
+        // mistaken for this machine's own traffic.
+        machineName={rpc ? undefined : DEMO_MACHINE}
+        demoAudit={
+          rpc
+            ? undefined
+            : { records: DEMO_AUDIT, chain: { ok: true, checked: DEMO_AUDIT.length } }
+        }
+        demoRules={rpc ? undefined : DEMO_RULES}
+        demoPlans={rpc ? undefined : DEMO_PLANS}
+        demoVisual={
+          rpc
+            ? undefined
+            : {
+                destinations: DEMO_DESTINATIONS,
+                rollups: DEMO_ROLLUPS,
+                tree: DEMO_TREE,
+                geo: { databasePresent: false, home: null },
+              }
+        }
+        // The real window only exists inside the Tauri webview. In a browser
+        // this stays undefined and App falls back to createFakeWindowApi, so
+        // the title bar renders and its buttons visibly do nothing — which is
+        // the honest outcome for a browser tab, rather than throwing on click.
+        windowApi={isTauri() ? createTauriWindowApi() : undefined}
+      />
+    </StrictMode>,
   );
+
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App
-      agent={client}
-      actions={actions}
-      pollAlerts={pollAlerts}
-      // Review & label writes through the same bridge. Without one there is
-      // nothing to record a decision, and the queue says so instead of
-      // offering buttons that would go nowhere.
-      setAlertStatus={
-        bridgeClient
-          ? async (alert, action) => {
-              await setAlertStatus(bridgeClient.rpc, alert.alert.id, action);
-            }
-          : undefined
-      }
-      // Without a bridge there is no Agent, so the screens stand on demo
-      // data — labelled as such in the machine pill, with the status bar
-      // still reading OFFLINE. Every address in it is a documentation range
-      // (RFC 5737 / RFC 3849) that routes nowhere, so nothing here can be
-      // mistaken for this machine's own traffic.
-      machineName={bridgeClient ? undefined : DEMO_MACHINE}
-      demoAudit={
-        bridgeClient
-          ? undefined
-          : { records: DEMO_AUDIT, chain: { ok: true, checked: DEMO_AUDIT.length } }
-      }
-      demoRules={bridgeClient ? undefined : DEMO_RULES}
-      demoPlans={bridgeClient ? undefined : DEMO_PLANS}
-      demoVisual={
-        bridgeClient
-          ? undefined
-          : {
-              destinations: DEMO_DESTINATIONS,
-              rollups: DEMO_ROLLUPS,
-              tree: DEMO_TREE,
-              geo: { databasePresent: false, home: null },
-            }
-      }
-      // The real window only exists inside the Tauri webview. In a browser
-      // this stays undefined and App falls back to createFakeWindowApi, so
-      // the title bar renders and its buttons visibly do nothing — which is
-      // the honest outcome for a browser tab, rather than throwing on click.
-      windowApi={isTauri() ? createTauriWindowApi() : undefined}
-    />
-  </StrictMode>,
-);
+void start();

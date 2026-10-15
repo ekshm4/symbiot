@@ -33,12 +33,6 @@ import { NotBuilt } from "./shell/NotBuilt";
  * and reads differently.
  */
 const NOT_BUILT: Record<string, { purpose: string; blockedOn?: string | null }> = {
-  river: {
-    purpose:
-      "Events flowing through each input right now. Anomalies are pinned where "
-      + "they happened.",
-    blockedOn: null,
-  },
   inspect: {
     purpose:
       "Requests your apps make, with headers — secrets and cookies redacted "
@@ -90,6 +84,8 @@ import { usePlansData } from "./features/plans/usePlansData";
 import { RulesView } from "./features/rules/RulesView";
 import { useRulesData } from "./features/rules/useRulesData";
 import { CoreView } from "./features/core/CoreView";
+import { RiverView } from "./features/river/RiverView";
+import { useRiverData } from "./features/river/useRiverData";
 import { useAuditData } from "./features/audit/useAuditData";
 import { HomeView } from "./features/home/HomeView";
 import { useHomeData } from "./features/home/useHomeData";
@@ -273,6 +269,7 @@ export function App({
 
   // What the Home screen counts, and what the sidebar badges.
   const home = useHomeData(agent, { status, visual: visual.data, pollAlerts });
+  const river = useRiverData(agent);
 
   const goto = useCallback(
     (id: string, params?: Record<string, string>) => nav.go(id, params),
@@ -361,6 +358,12 @@ export function App({
       />
     ));
 
+    // The last five minutes, by lane. The lanes are the categories the Agent
+    // emitted — a lane exists because events arrived on it.
+    design("river", () => (
+      <RiverView events={river.events} alerts={home.alerts} nowMs={river.nowMs} />
+    ));
+
     design("rules", () => <RulesView rules={rules.rules} error={rules.error} />);
     design("audit", () => (
       <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
@@ -403,7 +406,7 @@ export function App({
 
     return r;
   }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto, audit, rules,
-      actions, plansData, planId]);
+      actions, plansData, planId, status, river.events, river.nowMs]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 

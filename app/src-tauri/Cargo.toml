@@ -6,6 +6,7 @@ description = "The Symbiot App's desktop shell"
 # A workspace member would inherit agent/'s lockfile and profiles; the App is
 # built separately, so it stands alone.
 [workspace]
+members = ["network"]
 
 [lib]
 name = "symbiot_app_lib"
@@ -21,6 +22,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+symbiot-network = { path = "network" }
 
 [profile.release]
 strip = true

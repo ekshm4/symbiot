@@ -1,187 +1,92 @@
-# Symbiot (code)
+# Symbiot — GPT working copy
 
-A local-first Linux security cockpit: the `symbiotd` Agent (Rust) and the
-Tauri App (React + TypeScript + Vite). Plans, specs and contracts live in
-`../symbiot-docs`, which is the source of truth.
+This independent copy uses the actual React frontend supplied in **Redesign preferences form**, connected to the existing Rust symbiotd Agent. The supplied layout, styles, navigation, Settings, globe and pointer interactions are preserved. All work is on branch gpt/frontend-replacement.
 
-Everything Symbiot captures stays on the machine it captured it from. There
-is no account, no telemetry and no cloud by default — the status bar's
-`127.0.0.1 ONLY · NOTHING LEAVES THIS MACHINE` is a statement about the
-running process, not a slogan.
+## Run the desktop app
 
----
+From this directory:
 
-## Run it
+```bash
+cd app
+npm ci
+npm run live
+```
 
-Three terminals. The first two are the product; the third is the window.
+The launcher builds the Agent, starts it from its rule directory, waits for its socket, then opens the Tauri window. Linux needs Rust, Node, GTK3 and WebKitGTK 4.1 development libraries. The launcher uses one Cargo build job. Press Ctrl+C to stop its processes.
 
-### 1. The Agent
+## Run in a browser
+
+```bash
+cd app
+npm run live:browser
+```
+
+Open **http://127.0.0.1:5183**. The development bridge uses port **5184** and the Agent uses **/tmp/symbiot-gpt/symbiotd.sock**, separate from the original repository's development session.
+
+The browser bridge is an operator: it reads data and proposes plans, and the Agent refuses human confirmation through it. Use the native desktop app for confirmations. A browser request cannot change the bridge's actor identity.
+
+## Start components separately
+
+Terminal 1, from this directory:
 
 ```bash
 cd agent/symbiotd
 cargo build --offline
-./target/debug/symbiotd --dev
+SYMBIOT_DEV_DIR=/tmp/symbiot-gpt ./target/debug/symbiotd --dev
 ```
 
-**Run it from `agent/symbiotd`.** The rule files are looked up at `rules/`
-relative to the working directory, so starting it anywhere else loads **zero
-rules** and raises no alerts. Check the startup line says:
-
-```
-symbiotd: 3 rules loaded
-```
-
-`--dev` puts the socket and the encrypted store under `/tmp/symbiot-dev`
-instead of the system paths, and lets your own uid connect without the
-`symbiot` group. Keep the path short: a Unix socket path over ~100 bytes
-fails to bind with `SUN_LEN`.
-
-### 2. The bridge
-
-```bash
-node tools/dev/bridge.mjs     # binds 127.0.0.1:5174
-```
-
-The App reaches the Agent's `actions.*`, `alerts.*` and `audit.query`
-methods through this. It exists because the desktop app's own transport
-(Tauri → `app/agent-client`) is **not wired yet** — see *Known gaps*.
-
-It connects as `operator:dev-bridge`, which may **propose** a plan and may
-**not confirm** one. So "Block it" opens the confirm dialog and the
-confirmation is refused with `DENIED_BY_ACTOR`. That is deliberate: a browser
-page reached over HTTP does not get to stand in for your consent.
-
-### 3. The App
+Terminal 2:
 
 ```bash
 cd app
-VITE_SYMBIOT_BRIDGE=http://127.0.0.1:5174 npm run app:dev   # desktop window
+SYMBIOT_SOCKET=/tmp/symbiot-gpt/symbiotd.sock npm run app:dev
 ```
 
-or, without building the Tauri shell (faster, and no webkit2gtk needed):
+For a browser, run the bridge from this directory in another terminal:
+
+```bash
+node tools/dev/bridge.mjs --socket /tmp/symbiot-gpt/symbiotd.sock --port 5184
+```
+
+Then run VITE_SYMBIOT_BRIDGE=http://127.0.0.1:5184 npm run dev from app/.
+
+Without an Agent the frontend shows disconnected/unavailable states and retries automatically with 1–30 second backoff. Retained data is labeled as a snapshot. There is no production demo mode.
+
+## Connected capabilities
+
+Home, notifications and alert details read real alerts. Globe and Services tree read destinations, program rollups and visible processes. Core and Modules show reported metrics and health. River and Event stream use recorded events. Rules, Plans, Audit log, and Review & label use their existing Agent methods. Supported changes go through plan and confirmation gates; triage reports whether it persisted.
+
+Settings preserves appearance and endpoint preferences. AI supports Ollama, OpenAI-compatible APIs and Anthropic through the supplied native HTTP transport. It starts disabled, discovery is user initiated, credentials remain session-only, and imports/exports exclude credentials. Context is opt-in and redacted; provider failures are shown. AI does not execute tools or commands.
+
+## Current limitations
+
+- The default stable-Rust development build uses the **/proc poller**. Short-lived processes/connections can be missed; the UI shows the Agent's capture-method note. Kernel probes need the separate eBPF toolchain and feature.
+- Destination counts are sightings, not open sockets. No GeoIP database/coordinates ship, so the globe retains its geography and destination list without fabricated pins or a home location. Process CPU is a lifetime average; signatures are not reported.
+- The frontend keeps at most 2,000 events. The Agent returns a newest-first window of at most 1,000 with a tail cursor rather than historical pagination. A large recovery gap is flagged.
+- Blocking/unblocking an address currently returns **applied: false**. Plans and step results show that limitation; the frontend never claims a firewall change that was only recorded.
+- Rule editing, module toggles, plan pause/resume and remote pairing are not served by this build. Plan cancellation/retry/skip, destination verdicts, client revocation and capture changes follow the Agent's profile and actor gates.
+- Deep inspection, Privacy policies, Training, Terminal, Diff & checkpoints, and Canvas remain navigable and explain the missing service. They perform no simulated operations.
+- Review decisions update alerts; there is no training backend. AI calls are not added to the Agent audit log because no AI activity-ingestion method exists; the interface does not claim otherwise.
+
+## Checks
 
 ```bash
 cd app
-VITE_SYMBIOT_BRIDGE=http://127.0.0.1:5174 npm run dev       # http://localhost:5173
+npm run build
+npm test -- --maxWorkers=1 --minWorkers=1
+npm run test:e2e
+cargo test --offline --workspace --manifest-path src-tauri/Cargo.toml
 ```
 
-Give it about ten seconds after the Agent starts: the `/proc` poller needs a
-cycle or two before the globe and the services tree have anything in them.
+Browser tests use Chrome by default; PLAYWRIGHT_CHANNEL=chromium selects installed Playwright Chromium. Tests generate an isolated reference frontend from the local checkpoint and do not modify sibling repositories. Comparisons cover the supplied shell and theme styling for all 17 original screens; live-data content and unavailable states have separate behavioral tests.
 
-### Just the App, with no Agent at all
+Agent checks, from this directory:
 
 ```bash
-cd app && npm run dev
+cd agent/symbiotd
+cargo test --offline -- --test-threads=1
 ```
 
-The screens fill with **demo data** so the design is judgeable with nothing
-else running. It is labelled, not disguised: the machine pill reads
-`demo data · no Agent`, the status bar still reads `OFFLINE`, and every
-address in it is a documentation range (RFC 5737 `192.0.2.0/24`, RFC 3849
-`2001:db8::/32`) that routes nowhere. Nothing in that mode is your traffic.
+With this copy's Agent and bridge running, node tools/dev/check-replacement.mjs checks real data, plan gates, an unapplied documentation-address firewall result, browser confirmation denial (including a spoofed actor), and audit-chain verification.
 
----
-
-## What you should see
-
-| Screen | What it shows |
-| --- | --- |
-| **Home** | The worst thing that is true, then the counts behind it. Leads with "Not connected" or "N things need you now" before "This machine is protected". |
-| **Globe** | Every address this machine has talked to, from `/proc/net`. |
-| **Services tree** | Every running process and what started it, from `/proc`. |
-| **Core** | The pipeline every event passes through, with the per-source counts the Agent keeps. A stage it does not count says "not measured"; the design's on-device model is drawn OFF, because this build has none. |
-| **River** | The last five minutes, one lane per event category, one dot per event at the time it happened. An alert's dot is a diamond on the event it cites. |
-| **Event stream** | Everything captured, newest first, redacted before it was written. |
-| **Alerts** | What the rules raised, with what to do about it. |
-| **Plans** | Plan → confirm → execute. "Run next step" is the only path to `actions.confirm`, and the Agent refuses a non-human. |
-| **Modules** | What is capturing (with the Agent's own note — eBPF or the `/proc` fallback) and the five switches `system.status` reports. Read-only: no tool changes them. |
-| **Review & label** | The triage queue, writing through `alerts.set_status`. Nothing learns from the labels yet; the screen says so. |
-| **Settings** | Appearance, AI endpoints, the model, import/export. The sidebar's foot, or <kbd>Ctrl</kbd>+<kbd>,</kbd>. |
-
-Every other entry in the sidebar is a real screen that says what it is for and
-what it is waiting on. A nav entry you cannot reach is worse than one that
-explains itself.
-
-### Giving the assistant a model
-
-Settings → Endpoints → add one (Ollama on this machine is the default), then
-**Find models**, then Settings → AI model → pick it and switch it on.
-
-Nothing is sent anywhere until that switch is on. Plain `http://` is accepted
-only for this machine and private LAN addresses; anything else must be HTTPS.
-API keys are held for the session only — they are never written to disk and
-never in an export.
-
-If you point it at a hosted provider, the status bar stops claiming
-"NOTHING LEAVES THIS MACHINE" and names the model instead. That is the point
-of the badge.
-
----
-
-## Tests
-
-```bash
-cd agent/symbiotd && cargo test --offline   # Agent
-cd app && npm test                          # App
-cd app && npx tsc --noEmit                  # types
-```
-
-**Stop any `symbiotd --dev` you left running first.** Two runtime tests spawn
-their own daemon and SIGHUP it; a stray one competing for the box makes them
-fail with nothing wrong in the code.
-
-Gates, all honest about failing:
-
-```bash
-make gates                      # the three below
-python3 tools/dev/check_tools.py      # every tool the App calls is served
-python3 tools/dev/check_release.py    # the release checklist
-python3 tools/dev/check_packaging.py  # version alignment, one-command release
-```
-
----
-
-## Layout
-
-```
-agent/symbiotd/     the Agent: capture, rules, alerts, the action executor
-  rules/default.yaml  the rules that ship
-app/                the Tauri App
-  src/shell/          top bar, sidebar, view registry
-  src/features/       home, visual (globe + tree), event stream, alerts, actions
-  src/ui/             design tokens, primitives, icons
-  src-tauri/          the desktop shell
-tools/dev/          the bridge, the app launcher, the gate scripts
-packaging/          licences, attribution, KNOWN-LIMITATIONS.md
-```
-
-The design system lives in `app/src/ui/tokens.css`. It has two layers: a raw
-scale (`--gray-1…12`, the brand, the semantic triplets) and the aliases every
-component uses (`--bg`, `--srf`, `--ink`, `--sp-3`). Components never name a
-colour — a test enforces it — which is what lets the whole look change from
-one file.
-
----
-
-## Known gaps
-
-Read `packaging/KNOWN-LIMITATIONS.md` for the full list. The ones that bite
-while running it:
-
-- **The desktop window needs the bridge.** Tauri → `app/agent-client` is not
-  wired, so without `VITE_SYMBIOT_BRIDGE` the App runs on the testkit fake
-  and shows demo data. Both adapters already take a plain
-  `(method, params) => Promise<unknown>`, so closing it is one Tauri command
-  forwarding a JSON-RPC call to the socket.
-- **`response.block_ip` does not block.** It computes the `nft` rule, records
-  it, and reports `applied: false` with the reason — changing the firewall
-  needs privilege this build does not have. It says so on screen rather than
-  claiming a block that did not happen.
-- **No DNS and no GeoIP.** Destinations show addresses, not names, and the
-  globe has no country names: DNS capture needs the kernel probe and no
-  `.mmdb` ships.
-- **Capture is a `/proc` poller, not a kernel probe.** A connection that opens
-  and closes between two polls is never seen, and processes belonging to other
-  users cannot be attributed without root.
-- **Pausing capture is denied by the default profile.** `routine-maintenance`
-  denies `capture_change` on purpose; switch to `full-control` to allow it.
+See docs/GPT-HANDOFF.md for the verification record.

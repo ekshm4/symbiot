@@ -1,3 +1,5 @@
+> GPT copy: the current frontend replacement and verified startup are documented in docs/GPT-HANDOFF.md. The historical increment report below predates that replacement.
+
 # Increment 0 — what is built, what is verified, what is not
 
 **Branch:** `build/inc-0-step-0` · `main` untouched · nothing merged.

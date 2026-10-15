@@ -6,11 +6,11 @@
 // machine and a browser cannot open a Unix socket. It implements the same
 // interface the screens already use, so nothing in them changes.
 //
-// Like the bridge, it is read-only: `call` refuses rather than pretending a
-// write happened.
+// Reads reach tools.call; writes use the action lifecycle over rpc. The
+// bridge remains an operator, so the Agent refuses human confirmation.
 
 import type {
-  AgentClient, AgentStatus, ActorType, Condition, EventQuery, Page,
+  AgentClient, AgentStatus, Condition, EventQuery, Page,
   SymbiotEvent, ToolDescriptor, ToolResult,
 } from "../contracts/types";
 
@@ -88,7 +88,7 @@ export class BridgeAgentClient implements AgentClient {
    * not an `Error`: the difference between DENIED_BY_ACTOR and NOT_FOUND is
    * what the confirm flow branches on, and a thrown string loses it.
    */
-  rpc = async (method: string, params: object): Promise<unknown> => {
+  rpc = async (method: string, params: object = {}): Promise<any> => {
     const r = await fetch(`${this.base}/rpc`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -115,15 +115,8 @@ export class BridgeAgentClient implements AgentClient {
     if (limit < 1 || limit > 1000) {
       throw Object.assign(new Error("limit must be 1..1000"), { code: "INVALID_ARGS" });
     }
-    const r = await fetch(`${this.base}/query?limit=${limit}`);
-    if (!r.ok) throw new Error(`query failed: ${r.status}`);
-    const page = (await r.json()) as { items: SymbiotEvent[]; cursor: string | null };
-    // `total` is deliberately absent. `events.query` answers with items and a
-    // cursor and never says how many events exist, so reporting the page size
-    // as the total would have a screen render "5 of 5" for a store holding
-    // thousands — a number that looks measured and is not. `Page.total` is
-    // optional precisely so an unknown total can be unknown.
-    return { items: page.items, cursor: page.cursor ?? null };
+    const page = await this.rpc('events.query', { ...q, limit });
+    return { items: page.items ?? [], cursor: page.cursor ?? null };
   }
 
   subscribe(
@@ -187,25 +180,17 @@ export class BridgeAgentClient implements AgentClient {
     };
   }
 
-  async tools(_actor?: ActorType): Promise<ToolDescriptor[]> {
-    // The bridge does not expose tools.list, and inventing an empty list would
-    // tell the App there are no tools rather than that it cannot see them.
-    throw Object.assign(new Error("the dev bridge does not expose tools.list"), {
-      code: "NOT_FOUND",
-    });
+  async tools(): Promise<ToolDescriptor[]> {
+    const r = await this.rpc('tools.list', {});
+    return (r as { tools?: ToolDescriptor[] }).tools ?? [];
   }
 
-  async call<T = unknown>(tool: string): Promise<ToolResult<T>> {
-    return {
-      ok: false,
-      error: {
-        code: "REMOTE_NOT_ALLOWED",
-        message:
-          `the dev bridge is read-only and will not call ${tool}; ` +
-          `use the symbiot CLI over the socket`,
-        retryable: false,
-      },
-    };
+  async call<T = unknown>(tool: string, args: object = {}): Promise<ToolResult<T>> {
+    try { return await this.rpc('tools.call', { tool, args }) as ToolResult<T>; }
+    catch (e) {
+      const err = e as { code?: string; message?: string };
+      return { ok: false, error: { code: (err.code ?? 'INTERNAL') as import('../contracts/types').ToolErrorCode, message: err.message ?? String(e), retryable: false } };
+    }
   }
 
   queryAlerts(): Promise<never> {

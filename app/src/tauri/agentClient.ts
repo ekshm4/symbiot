@@ -69,6 +69,7 @@ export class TauriAgentClient implements AgentClient {
   readonly id: string;
   readonly info: { hostname: string; version: string; role: "owner" | "viewer" };
 
+  private disposed = false;
   private current: AgentStatus = OFFLINE;
   private statusCbs = new Set<(s: AgentStatus) => void>();
   private poll: ReturnType<typeof setInterval> | null = null;
@@ -96,7 +97,7 @@ export class TauriAgentClient implements AgentClient {
       // must not see each other's events.
       if (handler) handler(p.items ?? [], p.dropped ?? 0);
     }).then((un) => {
-      this.unlisten = un;
+      if (this.disposed) un(); else this.unlisten = un;
     });
 
     void this.refresh();
@@ -165,7 +166,7 @@ export class TauriAgentClient implements AgentClient {
         };
         if (!r.subscription) return;
         if (cancelled) {
-          void this.rpc("events.unsubscribe", { subscription: r.subscription });
+          void this.rpc("events.unsubscribe", { subscription: r.subscription }).catch(() => {});
           return;
         }
         id = r.subscription;
@@ -183,7 +184,7 @@ export class TauriAgentClient implements AgentClient {
         // Unsubscribe on the Agent too: a connection lives as long as the
         // window, so a dropped handler alone would leave it producing
         // batches for a screen that closed.
-        void this.rpc("events.unsubscribe", { subscription: id });
+        void this.rpc("events.unsubscribe", { subscription: id }).catch(() => {});
       }
     };
   }
@@ -209,13 +210,13 @@ export class TauriAgentClient implements AgentClient {
       })) as ToolResult<T>;
       return r;
     } catch (e) {
-      const err = e as { code?: string; message?: string };
+      const err = e as { code?: string; data?: { code?: string }; message?: string };
       return {
         ok: false,
         error: {
           // The Agent's own code, kept: a caller branches on NOT_FOUND vs
           // DENIED_BY_ACTOR, and flattening both to INTERNAL loses that.
-          code: (err.code ?? "INTERNAL") as ToolErrorCode,
+          code: (err.data?.code ?? err.code ?? "INTERNAL") as ToolErrorCode,
           message: err.message ?? String(e),
           retryable: false,
         },
@@ -224,10 +225,12 @@ export class TauriAgentClient implements AgentClient {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.poll) clearInterval(this.poll);
     this.poll = null;
     this.unlisten?.();
     this.unlisten = null;
+    for (const id of this.subs.keys()) void this.rpc("events.unsubscribe", { subscription: id }).catch(() => {});
     this.subs.clear();
   }
 }

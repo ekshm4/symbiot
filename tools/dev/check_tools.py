@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DOCS = os.path.join(os.path.dirname(ROOT), "symbiot-docs")
@@ -82,7 +83,9 @@ RPC_METHODS = {
     "system.hello", "system.ping", "system.status", "system.push",
     "tools.list", "tools.call",
     "events.query", "events.subscribe", "events.unsubscribe", "events.push",
-    "alerts.query", "actions.plan", "actions.confirm", "actions.cancel",
+    "alerts.query", "alerts.get", "alerts.set_status",
+    "actions.plan", "actions.confirm", "actions.cancel", "actions.list",
+    "actions.get", "actions.retry_step", "actions.skip_step", "audit.query",
     "ai.record",
 }
 
@@ -130,22 +133,24 @@ def app_calls():
 
 
 def registry():
-    """The real registry, via the Agent's own --export-tools."""
-    out = subprocess.run(
-        ["cargo", "run", "--offline", "--quiet", "--bin", "symbiotd", "--",
-         "--export-tools", "/tmp/symbiot-tools-check"],
-        cwd=os.path.join(ROOT, "agent", "symbiotd"),
-        capture_output=True, text=True,
-        env={**os.environ, "CARGO_BUILD_JOBS": "2"},
-    )
-    if out.returncode != 0:
-        print("could not export tools:", out.stderr[-600:], file=sys.stderr)
-        sys.exit(2)
-    served = set()
-    for f in os.listdir("/tmp/symbiot-tools-check"):
-        if f.endswith(".json"):
-            served.add(json.load(open(os.path.join("/tmp/symbiot-tools-check", f)))["name"])
-    return served
+    """Export the real registry into a fresh directory for this check only."""
+    with tempfile.TemporaryDirectory(prefix="symbiot-gpt-tools-") as directory:
+        out = subprocess.run(
+            ["cargo", "run", "--offline", "--quiet", "--bin", "symbiotd", "--",
+             "--export-tools", directory],
+            cwd=os.path.join(ROOT, "agent", "symbiotd"),
+            capture_output=True, text=True,
+            env={**os.environ, "CARGO_BUILD_JOBS": "1"},
+        )
+        if out.returncode != 0:
+            print("could not export tools:", out.stderr[-600:], file=sys.stderr)
+            sys.exit(2)
+        served = set()
+        for filename in os.listdir(directory):
+            if filename.endswith(".json"):
+                with open(os.path.join(directory, filename)) as handle:
+                    served.add(json.load(handle)["name"])
+        return served
 
 
 def main():

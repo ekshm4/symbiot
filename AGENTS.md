@@ -1,3 +1,11 @@
+# Working in the GPT copy
+
+- All edits, builds, checkpoints and generated artifacts belong in symbiot-gpt/.
+- Treat sibling symbiot/, Redesign preferences form/, and symbiot-docs/ as read-only references.
+- The user authorized replacing the frontend with the actual React app from Redesign preferences form/. Preserve its presentation; documentation frontend designs are not the reference.
+- Connect existing backend capabilities. Show unavailable states for missing services. Never substitute sample observations or simulated successful actions.
+- Read docs/GPT-HANDOFF.md for startup, validation and limitations. Keep work on the GPT branch; do not push or merge.
+
 # Instructions for any agent working in this repo
 
 1. Read and follow `../symbiot-docs/AGENTS.md` first, every session.

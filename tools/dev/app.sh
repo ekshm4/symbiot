@@ -19,7 +19,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 
 # Sets up the sysroot on first run; just prints the env afterwards.
-eval "$("$HERE/tauri-sdk.sh")"
+if ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0; then
+    eval "$("$HERE/tauri-sdk.sh")"
+fi
 
 cd "$ROOT/app"
 case "${1:-dev}" in

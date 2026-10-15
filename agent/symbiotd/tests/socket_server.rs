@@ -822,3 +822,15 @@ fn a_client_that_never_said_who_it_is_cannot_write() {
     ]}));
     assert_eq!(reply["error"]["data"]["code"], "DENIED_BY_ACTOR", "{reply}");
 }
+
+#[test]
+fn qualified_actor_identity_does_not_hide_its_tools() {
+    let r = start("actor-tools");
+    for actor in ["human:local-app", "operator:dev-bridge"] {
+        let mut s = connect(&r);
+        assert!(hello_as(&mut s, actor).get("error").is_none());
+        let reply = rpc(&mut s, 1, "tools.list", json!({}));
+        let tools = reply["result"]["tools"].as_array().expect("tools array");
+        assert!(tools.iter().any(|t| t["name"] == "system_map.get_process_tree"), "qualified actor {actor} lost its read tools: {reply}");
+    }
+}

@@ -149,6 +149,8 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
         </>}
 
         {!!(vals.showContent) && <>
+    {!!vals.resourceNotice && <div role="status" style={{padding:'10px 14px',marginBottom:'16px',borderRadius:'var(--sym-r)',background:'var(--warning-bg)',color:'var(--warning-text)'}}>{vals.resourceNotice}</div>}
+    {!!vals.unavailable && <section aria-label={vals.screenLabel} style={{padding:'24px',background:'var(--sym-panel)',borderRadius:'var(--sym-r)',boxShadow:'var(--sym-shadow)'}}><h1 style={{margin:'0 0 12px',fontSize:'var(--sym-title)',letterSpacing:'-0.02em'}}>{vals.screenLabel}</h1><p style={{color:'var(--text-secondary)',maxWidth:560}}>{vals.unavailable}</p><DS.Button variant="secondary" size="sm" onClick={vals.goLive}>Check Agent again</DS.Button></section>}
         <div style={{ "flex": "1", "minHeight": "0", "display": "flex", "flexDirection": "column", "opacity": vals.contentOp, "transition": "opacity 300ms ease" } as React.CSSProperties}>
             {!!(vals.isHome) && <>
             <div style={{ "padding": "28px 32px 120px", "display": "flex", "flexDirection": "column", "gap": "24px", "width": "100%", "maxWidth": "1120px", "margin": "0 auto" } as React.CSSProperties}>
@@ -157,12 +159,12 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "display": "flex", "alignItems": "center", "gap": "10px" } as React.CSSProperties}>
             <span style={{ "width": "22px", "height": "22px", "flex": "none", "background": "var(--sym-brand)", "mask": "url(/icons/shield-check.svg) center/contain no-repeat" } as React.CSSProperties}></span>
 
-            <h1 style={{ "margin": "0", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em", "lineHeight": "1.2" } as React.CSSProperties}>{"This machine is protected"}</h1>
+            <h1 style={{ "margin": "0", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em", "lineHeight": "1.2" } as React.CSSProperties}>{renderText(vals.homeTitle)}</h1>
             </div>
 
             <div style={{ "fontSize": "16px", "fontWeight": "500", "color": vals.needHeadColor } as React.CSSProperties}>{renderText(vals.needHead)}</div>
 
-            <div style={{ "color": "var(--text-tertiary)", "fontVariantNumeric": "tabular-nums" } as React.CSSProperties}>{"Updated at "}{renderText(vals.clock)}{" · "}{renderText(vals.liveWord)}{" · laptop · Kigali"}</div>
+            <div style={{ "color": "var(--text-tertiary)", "fontVariantNumeric": "tabular-nums" } as React.CSSProperties}>{"Updated at "}{renderText(vals.clock)}{" · "}{renderText(vals.liveWord)}{" · "}{renderText(vals.machineLabel)}</div>
             </div>
 
             <DS.Button variant={"secondary"} onClick={vals.goGlobe}><span style={{ "width": "14px", "height": "14px", "flex": "none", "background": "currentColor", "mask": "url(/icons/globe.svg) center/contain no-repeat" } as React.CSSProperties}></span>
@@ -215,7 +217,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
                 </div>
                 </React.Fragment>)}
 
-            {!!(vals.noNeeds) && <><div style={{ "padding": "28px 16px", "textAlign": "center", "color": "var(--text-secondary)" } as React.CSSProperties}>{"All clear. Symbiot will tell you the moment something needs a decision."}</div></>}
+            {!!(vals.noNeeds) && <><div style={{ "padding": "28px 16px", "textAlign": "center", "color": "var(--text-secondary)" } as React.CSSProperties}>{renderText(vals.noNeedsText)}</div></>}
             </div>
             </div>
             </div>
@@ -255,10 +257,10 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "flex": "1", "minWidth": "0", "display": "flex", "flexDirection": "column" } as React.CSSProperties}>
             <div style={{ "display": "flex", "alignItems": "center", "gap": "16px", "padding": "20px 24px 12px", "flexWrap": "wrap" } as React.CSSProperties}>
             <div style={{ "flex": "1", "minWidth": "220px", "display": "flex", "flexDirection": "column", "gap": "4px" } as React.CSSProperties}>
-            <span style={{ "fontFamily": "var(--sym-lab)", "fontSize": "var(--sym-lab-size)", "textTransform": "var(--sym-lab-case)", "letterSpacing": "var(--sym-lab-track)", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Live traffic — geolocated by IP / DNS"}</span>
+            <span style={{ "fontFamily": "var(--sym-lab)", "fontSize": "var(--sym-lab-size)", "textTransform": "var(--sym-lab-case)", "letterSpacing": "var(--sym-lab-track)", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Agent destination sightings"}</span>
 
-            <span style={{ "fontSize": "15px", "fontWeight": "500" } as React.CSSProperties}>{"11 endpoints this session · "}
-            <span style={{ "color": "var(--error-text)" } as React.CSSProperties}>{"2 flagged"}</span></span>
+            <span style={{ "fontSize": "15px", "fontWeight": "500" } as React.CSSProperties}>{renderText(vals.endpointCount)}{" destinations observed · "}
+            <span style={{ "color": "var(--error-text)" } as React.CSSProperties}>{renderText(vals.flaggedEndpoints)}{" flagged"}</span></span>
             </div>
 
             <span style={{ "fontSize": "12px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{renderText(vals.gHint)}</span>
@@ -278,9 +280,10 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <span style={{ "fontFamily": "var(--font-mono)", "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{renderText(vals.gSelItem.ip)}</span>
 
             <span style={{ "fontSize": "12px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{renderText(vals.gSelItem.host)}</span>
+    <div style={{display:'flex',gap:6,flexWrap:'wrap',pointerEvents:'auto'}}><DS.Button variant="secondary" size="sm" disabled={!vals.gSelItem.id || vals.gSelItem.raw?.aggregate} title={vals.gSelItem.raw?.aggregate ? "Aggregate network buckets have no single address to block." : undefined} onClick={vals.blockDestination}>Block via plan</DS.Button><DS.Button variant="ghost" size="sm" disabled={!vals.gSelItem.id} onClick={vals.markDestination}>Mark known via plan</DS.Button></div>
 
             <span style={{ "display": "flex", "alignItems": "center", "gap": "5px", "marginTop": "4px", "paddingTop": "8px", "boxShadow": "inset 0 1px 0 var(--gray-4)", "fontSize": "11.5px", "color": "var(--text-tertiary)" } as React.CSSProperties}><span style={{ "width": "11px", "height": "11px", "background": "var(--sym-brand)", "mask": "url(/icons/lock.svg) center/contain no-repeat" } as React.CSSProperties}></span>
-            {"geoip computed locally · no lookup leaves"}</span>
+            {renderText(vals.geoNote)}</span>
             </div>
 
             <div style={{ "position": "absolute", "left": "12px", "right": "12px", "bottom": "12px", "display": "flex", "flexWrap": "wrap", "alignItems": "flex-end", "justifyContent": "space-between", "gap": "8px", "pointerEvents": "none" } as React.CSSProperties}>
@@ -319,17 +322,17 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "padding": "28px 32px 120px", "display": "flex", "flexDirection": "column", "gap": "20px" } as React.CSSProperties}>
             <div style={{ "display": "flex", "alignItems": "flex-start", "gap": "24px", "flexWrap": "wrap", "animation": "symIn 360ms var(--ease-out) both" } as React.CSSProperties}>
             <div style={{ "flex": "1", "minWidth": "280px" } as React.CSSProperties}><h1 style={{ "margin": "0 0 6px", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em" } as React.CSSProperties}>{"Services tree"}</h1>
-            <p style={{ "margin": "0", "color": "var(--text-secondary)", "maxWidth": "520px", "textWrap": "pretty" } as React.CSSProperties}>{"Every running process and what started it. Unsigned or unusual processes are called out."}</p></div>
+            <p style={{ "margin": "0", "color": "var(--text-secondary)", "maxWidth": "520px", "textWrap": "pretty" } as React.CSSProperties}>{"Every visible running process and what started it. CPU is a lifetime average; signature status is not reported."}</p></div>
 
             <div style={{ "display": "flex", "gap": "28px" } as React.CSSProperties}>
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "fontVariantNumeric": "tabular-nums" } as React.CSSProperties}>{"11"}</span>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "fontVariantNumeric": "tabular-nums" } as React.CSSProperties}>{renderText(vals.processCount)}</span>
             <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"processes"}</span></div>
 
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--error-text)" } as React.CSSProperties}>{"1"}</span>
-            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"unsigned"}</span></div>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--error-text)" } as React.CSSProperties}>{renderText(vals.signedCount)}</span>
+            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"signature status"}</span></div>
 
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--warning-text)" } as React.CSSProperties}>{"1"}</span>
-            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"watch"}</span></div>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--warning-text)" } as React.CSSProperties}>{renderText(vals.processWatch)}</span>
+            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"watch status"}</span></div>
             </div>
             </div>
 
@@ -415,11 +418,11 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "fontVariantNumeric": "tabular-nums" } as React.CSSProperties}>{renderText(vals.coreRate)}</span>
             <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"events/min"}</span></div>
 
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--error-text)" } as React.CSSProperties}>{"3"}</span>
-            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"anomalies"}</span></div>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--error-text)" } as React.CSSProperties}>{renderText(vals.needCount)}</span>
+            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"alerts in window"}</span></div>
 
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600" } as React.CSSProperties}>{"11"}</span>
-            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"sub-processes"}</span></div>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600" } as React.CSSProperties}>{"—"}</span>
+            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"not measured"}</span></div>
             </div>
             </div>
 
@@ -453,7 +456,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
 
             <span style={{ "fontWeight": "600", "letterSpacing": "-0.02em" } as React.CSSProperties}>{"Symbiot"}</span>
 
-            <span style={{ "fontFamily": "var(--font-mono)", "fontSize": "10.5px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"on-device"}</span>
+            <span style={{ "fontFamily": "var(--font-mono)", "fontSize": "10.5px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Agent pipeline"}</span>
             </div>
 
             <span style={{ "position": "absolute", "left": "480px", "top": "318px", "width": "200px", "textAlign": "center", "fontSize": "12px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"See everything. Share nothing."}</span>
@@ -482,16 +485,16 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "padding": "28px 32px 120px", "display": "flex", "flexDirection": "column", "gap": "20px" } as React.CSSProperties}>
             <div style={{ "display": "flex", "alignItems": "flex-start", "gap": "24px", "flexWrap": "wrap", "animation": "symIn 360ms var(--ease-out) both" } as React.CSSProperties}>
             <div style={{ "flex": "1", "minWidth": "280px" } as React.CSSProperties}><h1 style={{ "margin": "0 0 6px", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em" } as React.CSSProperties}>{"River"}</h1>
-            <p style={{ "margin": "0", "color": "var(--text-secondary)", "maxWidth": "520px", "textWrap": "pretty" } as React.CSSProperties}>{"Events flowing through each input right now. Anomalies are pinned where they happened. Click a lane for details."}</p></div>
+            <p style={{ "margin": "0", "color": "var(--text-secondary)", "maxWidth": "520px", "textWrap": "pretty" } as React.CSSProperties}>{"Events in the loaded five-minute window. Each dot is placed at its recorded timestamp."}</p></div>
 
             <div style={{ "display": "flex", "gap": "28px" } as React.CSSProperties}>
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600" } as React.CSSProperties}>{"506"}</span>
-            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"events/min"}</span></div>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600" } as React.CSSProperties}>{renderText(vals.riverCount)}</span>
+            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"events · last 5 min"}</span></div>
 
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--error-text)" } as React.CSSProperties}>{"1"}</span>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--error-text)" } as React.CSSProperties}>{"—"}</span>
             <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"flagged"}</span></div>
 
-            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--warning-text)" } as React.CSSProperties}>{"1"}</span>
+            <div style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-end" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "22px", "fontWeight": "600", "color": "var(--warning-text)" } as React.CSSProperties}>{"—"}</span>
             <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"watch"}</span></div>
             </div>
             </div>
@@ -537,7 +540,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "display": "flex", "alignItems": "center", "gap": "10px", "marginBottom": "6px" } as React.CSSProperties}><h1 style={{ "margin": "0", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em" } as React.CSSProperties}>{renderText(vals.tb.title)}</h1>
 
                 {!!(vals.tb.verified) && <><span style={{ "display": "inline-flex", "alignItems": "center", "gap": "5px", "height": "22px", "padding": "0 8px", "borderRadius": "999px", "fontSize": "12px", "fontWeight": "500", "background": "var(--success-bg)", "color": "var(--success-text)", "boxShadow": "0 0 0 1px var(--success-border)" } as React.CSSProperties}><span style={{ "width": "12px", "height": "12px", "background": "currentColor", "mask": "url(/icons/circle-check.svg) center/contain no-repeat" } as React.CSSProperties}></span>
-                {"Hash chain verified"}</span></>}
+                {renderText(vals.tb.verified ? "Hash chain verified" : "Verification unavailable")}</span></>}
             </div>
 
             <p style={{ "margin": "0", "color": "var(--text-secondary)", "maxWidth": "520px", "textWrap": "pretty" } as React.CSSProperties}>{renderText(vals.tb.desc)}</p>
@@ -634,7 +637,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "display": "flex", "flexDirection": "column", "gap": "10px", "animation": "symIn 360ms var(--ease-out) both" } as React.CSSProperties}>
             <h1 style={{ "margin": "0", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em" } as React.CSSProperties}>{"Plans"}</h1>
 
-            <p style={{ "margin": "0 0 6px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"Plan → confirm → execute. Nothing runs on its own."}</p>
+            <p style={{ "margin": "0 0 6px", "color": "var(--text-secondary)" } as React.CSSProperties}>{"Plan → confirm → execute. The Agent enforces the active profile and each step’s gate."}</p>
 
                 {(vals.plans || []).map((p: any, index: number) => <React.Fragment key={p.id ?? index}>
                 <button onClick={p.pick} style={{ "display": "flex", "flexDirection": "column", "alignItems": "flex-start", "gap": "8px", "padding": "14px", "border": "0", "textAlign": "left", "font": "inherit", "color": "inherit", "cursor": "pointer", "borderRadius": "var(--sym-r)", "background": "var(--sym-panel)", "boxShadow": p.ring, "animation": "symIn 360ms var(--ease-out) both", "animationDelay": p.delay, "transition": "transform 160ms var(--ease-out),box-shadow 150ms ease" } as React.CSSProperties} className={["sym-pseudo-36"].filter(Boolean).join(' ')}>
@@ -675,6 +678,8 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
                 <code style={{ "display": "block", "padding": "8px 10px", "borderRadius": "6px", "background": "var(--gray-2)", "boxShadow": "0 0 0 1px var(--black-a8)", "fontSize": "12px", "color": "var(--text-secondary)", "whiteSpace": "pre-wrap", "wordBreak": "break-all" } as React.CSSProperties}>{"$ "}{renderText(s.cmd)}</code>
 
                 {!!(s.hasNote) && <><span style={{ "fontSize": "12.5px", "color": s.noteColor } as React.CSSProperties}>{renderText(s.note)}</span></>}
+                {!!s.canUndo && <DS.Button variant="secondary" size="sm" onClick={s.undo}>Undo via plan</DS.Button>}
+                {!!s.canRetry && <div style={{display:"flex",gap:8}}><DS.Button variant="secondary" size="sm" onClick={s.retry}>Retry step</DS.Button><DS.Button variant="ghost" size="sm" onClick={s.skip}>Skip step</DS.Button></div>}
                 </div>
                 </div>
                 </React.Fragment>)}
@@ -685,7 +690,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
                 <DS.Button variant={"primary"} onClick={vals.runStep} disabled={vals.planBusy}><span style={{ "width": "14px", "height": "14px", "flex": "none", "background": "currentColor", "mask": "url(/icons/play.svg) center/contain no-repeat" } as React.CSSProperties}></span>
                 {renderText(vals.runLabel)}</DS.Button>
 
-                <DS.Button variant={"secondary"} onClick={vals.pausePlan}>{"Pause"}</DS.Button>
+                <DS.Button variant={"secondary"} onClick={vals.pausePlan} disabled title="Plan pause is not served by this Agent">{"Pause unavailable"}</DS.Button>
 
                 <DS.HoldToConfirm onConfirm={vals.cancelPlan} confirm-label={"Cancelling plan"} duration={1200}>{"Hold to cancel plan"}</DS.HoldToConfirm>
 
@@ -798,7 +803,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <span style={{ "fontFamily": "var(--font-mono)", "fontSize": "11.5px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{renderText(vals.md.sel.meta)}</span>
             </div>
 
-            <DS.Button variant={"secondary"} onClick={vals.md.sel.toggle}>{renderText(vals.md.sel.toggleLabel)}</DS.Button>
+            <DS.Button variant={"secondary"} onClick={vals.md.sel.toggle} disabled>{renderText(vals.md.sel.toggleLabel)}</DS.Button>
             </div>
 
                 {!!(vals.md.sel.isOn) && <>
@@ -834,14 +839,14 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "padding": "28px 32px 120px", "display": "flex", "flexWrap": "wrap", "gap": "20px", "alignItems": "flex-start" } as React.CSSProperties}>
             <div style={{ "flex": "999 1 540px", "minWidth": "0", "display": "flex", "flexDirection": "column", "gap": "16px" } as React.CSSProperties}>
             <div style={{ "animation": "symIn 360ms var(--ease-out) both" } as React.CSSProperties}><h1 style={{ "margin": "0 0 6px", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em" } as React.CSSProperties}>{"Review & label"}</h1>
-            <p style={{ "margin": "0", "color": "var(--text-secondary)", "maxWidth": "560px", "textWrap": "pretty" } as React.CSSProperties}>{"Label events as normal or suspicious. The model trains only on what you confirm."}</p></div>
+            <p style={{ "margin": "0", "color": "var(--text-secondary)", "maxWidth": "560px", "textWrap": "pretty" } as React.CSSProperties}>{"Review real alerts. Mark a false positive or acknowledge it for investigation; these decisions do not train a model."}</p></div>
 
             <div style={{ "display": "grid", "gridTemplateColumns": "repeat(auto-fit,minmax(220px,1fr))", "gap": "16px" } as React.CSSProperties}>
             <div style={{ "display": "flex", "flexDirection": "column", "gap": "10px", "padding": "18px 20px", "background": "var(--sym-panel)", "borderRadius": "var(--sym-r)", "boxShadow": "var(--sym-shadow)", "animation": "symIn 420ms var(--ease-out) 40ms both" } as React.CSSProperties}>
-            <span style={{ "fontFamily": "var(--sym-lab)", "fontSize": "var(--sym-lab-size)", "textTransform": "var(--sym-lab-case)", "letterSpacing": "var(--sym-lab-track)", "color": "var(--text-secondary)" } as React.CSSProperties}>{"Dataset"}</span>
+            <span style={{ "fontFamily": "var(--sym-lab)", "fontSize": "var(--sym-lab-size)", "textTransform": "var(--sym-lab-case)", "letterSpacing": "var(--sym-lab-track)", "color": "var(--text-secondary)" } as React.CSSProperties}>{"Alert decisions"}</span>
 
             <div style={{ "display": "flex", "alignItems": "baseline", "gap": "6px" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-num)", "fontSize": "30px", "fontWeight": "600", "letterSpacing": "-0.03em", "lineHeight": "1", "fontVariantNumeric": "tabular-nums" } as React.CSSProperties}>{renderText(vals.rv.labeled)}</span>
-            <span style={{ "color": "var(--text-tertiary)" } as React.CSSProperties}>{"/ 1,000"}</span></div>
+            <span style={{ "color": "var(--text-tertiary)" } as React.CSSProperties}>{"training unavailable"}</span></div>
 
             <div style={{ "display": "flex", "gap": "3px" } as React.CSSProperties}>{(vals.rv.segs || []).map((g: any, index: number) => <React.Fragment key={g.id ?? index}><span style={{ "flex": "1", "height": "6px", "borderRadius": "2px", "background": g.bg, "transition": "background-color 400ms ease" } as React.CSSProperties}></span></React.Fragment>)}</div>
 
@@ -880,15 +885,15 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
                 <span style={{ "display": "flex", "alignItems": "center", "justifyContent": "flex-end", "gap": "4px" } as React.CSSProperties}>
                 {!!(r.hasLabel) && <><span style={{ "height": "20px", "display": "inline-flex", "alignItems": "center", "padding": "0 7px", "borderRadius": "999px", "fontSize": "12px", "fontWeight": "500", "background": r.c.bg, "color": r.c.fg, "boxShadow": "0 0 0 1px " + String(r.c.ring ?? '') + "", "animation": "symIn 200ms var(--ease-out) both" } as React.CSSProperties}>{renderText(r.label)}</span></>}
 
-                    {!!(r.noLabel) && <><DS.Button variant={"ghost"} size={"sm"} onClick={r.normal}>{"Normal"}</DS.Button>
-                    <DS.Button variant={"ghost"} size={"sm"} onClick={r.susp}>{"Suspicious"}</DS.Button></>}
+                    {!!(r.noLabel) && <><DS.Button variant={"ghost"} size={"sm"} onClick={r.normal}>{"False positive"}</DS.Button>
+                    <DS.Button variant={"ghost"} size={"sm"} onClick={r.susp}>{"Acknowledge"}</DS.Button></>}
                 </span>
                 </div>
                 </React.Fragment>)}
             </div>
             </div>
 
-            <span style={{ "fontSize": "12px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Labels stay in ~/.local/share/symbiot/labels.db"}</span>
+            <span style={{ "fontSize": "12px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Decisions are sent to the Agent. Persistence is reported after each update."}</span>
             </div>
 
             <div style={{ "flex": "1 1 300px", "minWidth": "280px", "display": "flex", "flexDirection": "column", "gap": "12px", "padding": "20px", "background": "var(--sym-panel)", "borderRadius": "var(--sym-r)", "boxShadow": "var(--sym-shadow)", "animation": "symIn 420ms var(--ease-out) 100ms both" } as React.CSSProperties}>
@@ -912,7 +917,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
                 </div>
                 </React.Fragment>)}
 
-            {!!(vals.rv.noCards) && <><div style={{ "padding": "20px", "textAlign": "center", "color": "var(--text-secondary)" } as React.CSSProperties}>{"All suggestions handled."}</div></>}
+            {!!(vals.rv.noCards) && <><div style={{ "padding": "20px", "textAlign": "center", "color": "var(--text-secondary)" } as React.CSSProperties}>{"Model suggestions are unavailable."}</div></>}
 
             <span style={{ "fontSize": "12px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Copilot only suggests. Nothing is labeled until you approve."}</span>
             </div>
@@ -1235,7 +1240,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             </div>
 
                 {!!(vals.al.isResolved) && <><div style={{ "display": "flex", "alignItems": "center", "gap": "10px", "padding": "10px 14px", "borderRadius": "8px", "background": "var(--success-bg)", "color": "var(--success-text)", "boxShadow": "0 0 0 1px var(--success-border)", "animation": "symIn 300ms var(--ease-out) both" } as React.CSSProperties}><span style={{ "width": "16px", "height": "16px", "background": "currentColor", "mask": "url(/icons/circle-check.svg) center/contain no-repeat" } as React.CSSProperties}></span>
-                <span style={{ "fontWeight": "500" } as React.CSSProperties}>{"Resolved — logged to the audit log."}</span></div></>}
+                <span style={{ "fontWeight": "500" } as React.CSSProperties}>{"Alert status updated by the Agent."}</span></div></>}
 
             <div style={{ "background": "var(--sym-panel)", "borderRadius": "var(--sym-r)", "boxShadow": "var(--sym-shadow)", "overflow": "hidden", "animation": "symIn 420ms var(--ease-out) 80ms both" } as React.CSSProperties}>
             <div style={{ "padding": "12px 16px", "boxShadow": "inset 0 -1px 0 var(--gray-4)", "fontWeight": "600" } as React.CSSProperties}>{"Evidence"}</div>
@@ -1255,7 +1260,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "display": "flex", "flexDirection": "column", "gap": "4px" } as React.CSSProperties}><span style={{ "fontFamily": "var(--sym-lab)", "fontSize": "var(--sym-lab-size)", "textTransform": "var(--sym-lab-case)", "letterSpacing": "var(--sym-lab-track)", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Suggested plan"}</span>
             <span style={{ "fontSize": "16px", "fontWeight": "600", "letterSpacing": "-0.01em" } as React.CSSProperties}>{renderText(vals.al.goal)}</span>
             <span style={{ "display": "flex", "alignItems": "center", "gap": "6px", "fontSize": "12.5px", "color": "var(--text-secondary)" } as React.CSSProperties}><span style={{ "width": "13px", "height": "13px", "flex": "none", "background": "currentColor", "mask": "url(/icons/sparkles.svg) center/contain no-repeat" } as React.CSSProperties}></span>
-            {"AI proposed this · you confirm before anything runs"}</span></div>
+            {"Suggested by the detector · the Agent computes the plan and confirmation gates"}</span></div>
 
                 {(vals.al.steps || []).map((st: any, index: number) => <React.Fragment key={st.id ?? index}>
                 <div style={{ "display": "flex", "gap": "12px", "alignItems": "flex-start" } as React.CSSProperties}><span style={{ "width": "22px", "height": "22px", "flex": "none", "display": "grid", "placeItems": "center", "borderRadius": "999px", "boxShadow": "0 0 0 1px var(--black-a8)", "fontSize": "11.5px", "fontWeight": "600" } as React.CSSProperties}>{renderText(st.n)}</span>
@@ -1265,12 +1270,12 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
 
                 {!!(vals.al.isOpen) && <>
                 <div style={{ "display": "flex", "gap": "8px", "flexWrap": "wrap", "paddingTop": "14px", "boxShadow": "inset 0 1px 0 var(--gray-4)" } as React.CSSProperties}>
-                <DS.Button variant={"primary"} onClick={vals.al.approve}>{"Review & approve"}</DS.Button>
+                <DS.Button variant={"primary"} disabled={!vals.al.hasActions} onClick={vals.al.approve}>{"Review & approve"}</DS.Button>
 
                 <DS.Button variant={"secondary"} onClick={vals.al.explain}><span style={{ "width": "14px", "height": "14px", "flex": "none", "background": "currentColor", "mask": "url(/icons/sparkles.svg) center/contain no-repeat" } as React.CSSProperties}></span>
                 {"Explain"}</DS.Button>
 
-                <DS.Button variant={"ghost"} onClick={vals.al.dismiss}>{"Dismiss as normal"}</DS.Button>
+                <DS.Button variant="secondary" onClick={vals.al.ack}>Acknowledge</DS.Button><DS.Button variant="secondary" onClick={vals.al.resolve}>Resolve</DS.Button><DS.Button variant={"ghost"} onClick={vals.al.dismiss}>{"Dismiss as normal"}</DS.Button>
                 </div>
                 </>}
             </div>
@@ -1459,10 +1464,10 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
 
     <code style={{ "display": "block", "padding": "8px 10px", "borderRadius": "6px", "background": "var(--gray-2)", "boxShadow": "0 0 0 1px var(--black-a8)", "fontSize": "12px", "color": "var(--text-secondary)", "whiteSpace": "pre-wrap", "wordBreak": "break-all" } as React.CSSProperties}>{"$ "}{renderText(vals.cf.cmd)}</code>
 
-    <span style={{ "fontSize": "12.5px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"Logged to the audit log. A checkpoint is saved first, so you can undo it from Diff & checkpoints."}</span>
+    <span style={{ "fontSize": "12.5px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{"The Agent records the result in its audit log. Undo is available only when the returned step provides it."}</span>
 
-    <div style={{ "display": "flex", "justifyContent": "flex-end", "gap": "8px" } as React.CSSProperties}><DS.Button variant={"secondary"} onClick={vals.cfCancel}>{"Cancel"}</DS.Button>
-    <DS.Button variant={"primary"} onClick={vals.cfOk}>{renderText(vals.cf.cta)}</DS.Button></div>
+    <div style={{ "display": "flex", "justifyContent": "flex-end", "gap": "8px" } as React.CSSProperties}><DS.Button variant={"secondary"} disabled={vals.planBusy} onClick={vals.cfCancel}>{"Cancel"}</DS.Button>
+    <DS.Button variant={"primary"} disabled={vals.planBusy} onClick={vals.cfOk}>{renderText(vals.cf.cta)}</DS.Button></div>
     </div>
     </div>
 

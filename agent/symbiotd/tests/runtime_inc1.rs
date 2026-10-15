@@ -123,6 +123,7 @@ fn sighup_reload() {
     }
     assert!(sock.exists(), "the Agent never started");
 
+    wait_until_serving(&sock);
     std::fs::write(&cfg, "[capture]\nrate_limit_eps = 4321\n").unwrap();
     extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
@@ -171,6 +172,7 @@ fn sighup_with_a_broken_config_keeps_the_running_one() {
     }
     assert!(sock.exists(), "the Agent never started");
 
+    wait_until_serving(&sock);
     std::fs::write(&cfg, "[capture\nthis is not toml").unwrap();
     extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
@@ -258,4 +260,17 @@ fn wait_for_stderr(
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+// Socket bind precedes signal-handler installation. A successful handshake
+// proves startup is complete before the test sends SIGHUP.
+fn wait_until_serving(path: &std::path::Path) {
+    use std::io::{BufRead, Write};
+    let mut stream = std::os::unix::net::UnixStream::connect(path).expect("connect");
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+    writeln!(stream, "{}", json!({"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"protocol":"1.0"}})).unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(stream).read_line(&mut line).expect("ready handshake");
+    let reply: serde_json::Value = serde_json::from_str(&line).expect("hello reply");
+    assert!(reply.get("result").is_some(), "startup handshake failed: {reply}");
 }

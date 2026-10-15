@@ -639,7 +639,7 @@ fn dispatch(
         }
         "system.ping" => ok(id, json!({"pong": true})),
         "system.status" => ok(id, svc.health.status()),
-        "tools.list" => ok(id, json!({"tools": svc.registry.list(actor, false)})),
+        "tools.list" => ok(id, json!({"tools": svc.registry.list(actor.map(actor_kind), false)})),
         "tools.call" => {
             let name = params["tool"].as_str().unwrap_or("");
             let Some(d) = svc.registry.get(name) else {

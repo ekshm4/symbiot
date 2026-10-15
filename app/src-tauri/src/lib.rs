@@ -98,10 +98,47 @@ pub fn run() {
         .manage(agent::AgentState::default())
         .invoke_handler(tauri::generate_handler![
             window_close,
+            endpoint_request,
             agent::agent_connect,
             agent::agent_rpc,
             agent::agent_socket,
         ])
         .run(tauri::generate_context!())
         .expect("the Symbiot window could not start");
+}
+
+#[tauri::command]
+async fn endpoint_request(mut request: symbiot_network::EndpointRequest) -> Result<serde_json::Value, String> {
+    if let Some(body) = request.body.as_mut() { redact_model_body(body); }
+    let mut response = symbiot_network::endpoint_request(request).await?;
+    redact_model_body(&mut response);
+    Ok(response)
+}
+
+// Scan text fields, never API credentials or the model/endpoint identifiers.
+fn redact_model_body(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::Object(fields) => for (key, value) in fields {
+            if matches!(key.as_str(), "content" | "text" | "system") {
+                if let Some(text) = value.as_str() {
+                    *value = Value::String(ai::guard::guard(text, "", ai::guard::Locality::Cloud, &Default::default()).text);
+                } else { redact_model_body(value); }
+            } else if value.is_object() || value.is_array() { redact_model_body(value); }
+        },
+        Value::Array(items) => for item in items { redact_model_body(item); },
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    #[test]
+    fn prompts_and_answers_are_scanned_without_corrupting_model_identifiers() {
+        let mut body = serde_json::json!({"model":"ghp_model-name", "messages":[{"role":"user","content":"TOKEN=secret"}],"content":[{"type":"text","text":"ghp_secret-token"}]});
+        super::redact_model_body(&mut body);
+        assert_eq!(body["model"], "ghp_model-name");
+        assert!(!body.to_string().contains("TOKEN=secret"));
+        assert!(!body.to_string().contains("ghp_secret-token"));
+    }
 }

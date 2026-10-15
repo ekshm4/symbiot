@@ -34,6 +34,7 @@ function connect() {
     const pushHandlers = new Set();
 
     sock.on("error", reject);
+    sock.on('close', () => { for (const { rej } of waiters.values()) rej(new Error('Agent disconnected')); waiters.clear(); });
     sock.on("data", (chunk) => {
       buf += chunk.toString("utf8");
       let nl;
@@ -89,6 +90,15 @@ function connect() {
   });
 }
 
+let shared = null;
+async function sharedAgent() {
+  if (!shared) shared = connect().then(agent => {
+    agent.sock.once('close', () => { shared = null; });
+    return agent;
+  }).catch(error => { shared = null; throw error; });
+  return shared;
+}
+
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "content-type",
@@ -96,12 +106,13 @@ const cors = {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
+  if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' }); res.end(); return; }
 
   if (url.pathname === "/status") {
     try {
-      const agent = await connect();
+      const agent = await sharedAgent();
       const status = await agent.call("system.status", {});
-      agent.sock.end();
+
       res.writeHead(200, { "content-type": "application/json", ...cors });
       res.end(JSON.stringify(status));
     } catch (e) {
@@ -114,9 +125,9 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/query") {
     try {
       const limit = Number(url.searchParams.get("limit") ?? 200);
-      const agent = await connect();
+      const agent = await sharedAgent();
       const page = await agent.call("events.query", { limit });
-      agent.sock.end();
+
       res.writeHead(200, { "content-type": "application/json", ...cors });
       res.end(JSON.stringify(page));
     } catch (e) {
@@ -139,9 +150,11 @@ const server = http.createServer(async (req, res) => {
     try {
       const { method, params } = JSON.parse(body || "{}");
       if (typeof method !== "string") throw new Error("method must be a string");
-      const agent = await connect();
-      const result = await agent.call(method, params ?? {});
-      agent.sock.end();
+      const agent = await sharedAgent();
+      // A browser request cannot change the connection's operator identity.
+      const safeParams = { ...(params ?? {}) }; delete safeParams.actor;
+      const result = await agent.call(method, safeParams);
+
       res.writeHead(200, { "content-type": "application/json", ...cors });
       res.end(JSON.stringify({ result }));
     } catch (e) {

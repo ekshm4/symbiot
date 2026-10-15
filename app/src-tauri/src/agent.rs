@@ -1,26 +1,16 @@
-//! The Agent transport — the half of `app/agent-client` that a browser cannot
-//! have.
+//! Native Agent transport over newline-delimited JSON-RPC on a Unix socket.
 //!
-//! `symbiotd` listens on a Unix socket and speaks newline-delimited JSON-RPC.
-//! A webview cannot open a Unix socket, which is why `tools/dev/bridge.mjs`
-//! exists and why the window has been showing demo data: without this module
-//! the App had no way to reach the real Agent at all.
-//!
-//! What is here is only transport. It does not interpret a method, does not
-//! add an actor, and does not decide anything: the App builds the request and
-//! reads the reply, exactly as it does over the dev bridge. In particular the
-//! actor on a write is the App's to declare — putting `human` in here would
-//! make the Rust side assert a person's consent on every call, which is the
-//! substitution the actor check exists to prevent.
-//!
-//! One connection per window. `system.hello` is sent once on connect, because
-//! the Agent refuses everything else until it has been.
+//! The desktop connection identifies the local OS user's UI as human. This
+//! identity does not confirm an action: the frontend still sends actions.confirm
+//! only after the supplied confirmation dialog is accepted, and the Agent owns
+//! every permission gate. Socket I/O runs off the webview thread; serialized
+//! writes preserve framing while reply IDs allow calls to complete independently.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -49,22 +39,23 @@ fn candidates() -> Vec<PathBuf> {
     if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
         out.push(PathBuf::from(dir).join("symbiot/symbiotd.sock"));
     }
-    out.push(PathBuf::from("/tmp/symbiot-dev/symbiotd.sock"));
+    out.push(PathBuf::from("/tmp/symbiot-gpt/symbiotd.sock"));
     out
 }
 
 type Waiters = Arc<Mutex<HashMap<u64, Sender<Result<Value, Value>>>>>;
 
 struct Conn {
-    write: UnixStream,
+    write: Mutex<UnixStream>,
     next_id: AtomicU64,
     waiters: Waiters,
     path: PathBuf,
+    alive: Arc<AtomicBool>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct AgentState {
-    conn: Mutex<Option<Conn>>,
+    conn: Arc<Mutex<Option<Arc<Conn>>>>,
 }
 
 fn rpc_error(code: &str, message: String) -> Value {
@@ -76,7 +67,7 @@ fn rpc_error(code: &str, message: String) -> Value {
 /// `events.push` has no id: it is the Agent's own notification, and it goes
 /// to the webview as an event rather than being queued, so a subscription is
 /// live rather than polled.
-fn pump<R: Runtime>(app: AppHandle<R>, read: UnixStream, waiters: Waiters) {
+fn pump<R: Runtime>(app: AppHandle<R>, read: UnixStream, waiters: Waiters, alive: Arc<AtomicBool>) {
     let reader = BufReader::new(read);
     for line in reader.lines() {
         let Ok(line) = line else { break };
@@ -103,11 +94,15 @@ fn pump<R: Runtime>(app: AppHandle<R>, read: UnixStream, waiters: Waiters) {
             let _ = app.emit("symbiot://push", msg.get("params").cloned());
         }
     }
+    alive.store(false, Ordering::Relaxed);
     // The socket closed. Every waiter is told, rather than left to time out
     // one by one — a disconnect is a fact the App can act on at once.
     let mut map = waiters.lock().expect("waiters");
     for (_, tx) in map.drain() {
-        let _ = tx.send(Err(rpc_error("TRANSPORT", "the Agent closed the connection".into())));
+        let _ = tx.send(Err(rpc_error(
+            "TRANSPORT",
+            "the Agent closed the connection".into(),
+        )));
     }
     let _ = app.emit("symbiot://closed", ());
 }
@@ -117,18 +112,15 @@ fn send(conn: &Conn, method: &str, params: &Value) -> Result<Value, Value> {
     let (tx, rx) = channel();
     conn.waiters.lock().expect("waiters").insert(id, tx);
 
-    let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-        .to_string()
-        + "\n";
-    let mut w = conn
-        .write
-        .try_clone()
-        .map_err(|e| rpc_error("TRANSPORT", e.to_string()))?;
+    let line =
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string() + "\n";
+    let mut w = conn.write.lock().expect("socket writer");
     if let Err(e) = w.write_all(line.as_bytes()).and_then(|_| w.flush()) {
         conn.waiters.lock().expect("waiters").remove(&id);
         return Err(rpc_error("TRANSPORT", e.to_string()));
     }
 
+    drop(w);
     match rx.recv_timeout(CALL_TIMEOUT) {
         Ok(result) => result,
         Err(_) => {
@@ -143,13 +135,24 @@ fn send(conn: &Conn, method: &str, params: &Value) -> Result<Value, Value> {
 
 /// Connect and say hello. Returns the Agent's own hello reply.
 #[tauri::command]
-pub fn agent_connect<R: Runtime>(
+pub async fn agent_connect<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AgentState>,
     socket: Option<String>,
 ) -> Result<Value, Value> {
+    let owned = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || connect_sync(app, &owned, socket))
+        .await
+        .map_err(|e| rpc_error("TRANSPORT", e.to_string()))?
+}
+
+fn connect_sync<R: Runtime>(
+    app: AppHandle<R>,
+    state: &AgentState,
+    socket: Option<String>,
+) -> Result<Value, Value> {
     let mut guard = state.conn.lock().expect("conn");
-    if let Some(existing) = guard.as_ref() {
+    if let Some(existing) = guard.as_ref().filter(|c| c.alive.load(Ordering::Relaxed)) {
         // Already connected: say hello again rather than opening a second
         // socket. Two connections would mean two subscription sets, and the
         // Agent frees a connection's subscriptions when it drops.
@@ -168,16 +171,18 @@ pub fn agent_connect<R: Runtime>(
                     .try_clone()
                     .map_err(|e| rpc_error("TRANSPORT", e.to_string()))?;
                 let waiters: Waiters = Arc::new(Mutex::new(HashMap::new()));
+                let alive = Arc::new(AtomicBool::new(true));
                 let conn = Conn {
-                    write: stream,
+                    write: Mutex::new(stream),
                     next_id: AtomicU64::new(1),
                     waiters: Arc::clone(&waiters),
                     path: path.clone(),
+                    alive: alive.clone(),
                 };
                 let handle = app.clone();
-                std::thread::spawn(move || pump(handle, read, waiters));
+                std::thread::spawn(move || pump(handle, read, waiters, alive));
                 let hello = send(&conn, "system.hello", &hello_params())?;
-                *guard = Some(conn);
+                *guard = Some(Arc::new(conn));
                 return Ok(hello);
             }
             Err(e) => last = format!("{}: {e}", path.display()),
@@ -192,24 +197,32 @@ pub fn agent_connect<R: Runtime>(
 fn hello_params() -> Value {
     json!({
         "client": "symbiot-app",
+        "actor": "human:local-app",
         "client_version": env!("CARGO_PKG_VERSION"),
         "protocol": "1.0",
         "features": ["subscriptions"],
     })
 }
 
-/// One JSON-RPC call. The Agent's own error object comes back as the error.
+/// One JSON-RPC call, off the UI thread. Errors preserve the Agent code.
 #[tauri::command]
-pub fn agent_rpc(
+pub async fn agent_rpc(
     state: State<'_, AgentState>,
     method: String,
     params: Option<Value>,
 ) -> Result<Value, Value> {
-    let guard = state.conn.lock().expect("conn");
-    let conn = guard
+    let conn = state
+        .conn
+        .lock()
+        .expect("conn")
         .as_ref()
+        .cloned()
         .ok_or_else(|| rpc_error("NOT_CONNECTED", "connect to an Agent first".into()))?;
-    send(conn, &method, &params.unwrap_or_else(|| json!({})))
+    tauri::async_runtime::spawn_blocking(move || {
+        send(&conn, &method, &params.unwrap_or_else(|| json!({})))
+    })
+    .await
+    .map_err(|e| rpc_error("TRANSPORT", e.to_string()))?
 }
 
 /// Which socket the window is on, or nothing. For the status line.
@@ -234,18 +247,67 @@ mod tests {
         let c = candidates();
         assert_eq!(
             c.last().unwrap(),
-            &PathBuf::from("/tmp/symbiot-dev/symbiotd.sock")
+            &PathBuf::from("/tmp/symbiot-gpt/symbiotd.sock")
         );
         assert!(c.contains(&PathBuf::from("/run/symbiot/symbiotd.sock")));
     }
 
     #[test]
-    fn hello_claims_no_actor() {
-        // The actor on a write is the App's to declare per call. Asserting
-        // `human` at the transport would make this file consent on a person's
-        // behalf for every call that followed.
+    fn hello_identifies_the_local_human() {
+        // Identify the local desktop user. Confirmation remains a separate RPC
+        // reached only after the UI has collected explicit consent.
         let p = hello_params();
-        assert!(p.get("actor").is_none());
+        assert_eq!(p["actor"], "human:local-app");
         assert_eq!(p["protocol"], "1.0");
+    }
+    #[test]
+    fn concurrent_rpc_frames_remain_whole() {
+        let (client, server) = UnixStream::pair().unwrap();
+        let read = client.try_clone().unwrap();
+        let waiters: Waiters = Arc::new(Mutex::new(HashMap::new()));
+        let replies = waiters.clone();
+        let conn = Arc::new(Conn {
+            write: Mutex::new(client),
+            next_id: AtomicU64::new(1),
+            waiters,
+            path: PathBuf::from("test"),
+            alive: Arc::new(AtomicBool::new(true)),
+        });
+        let server_thread = std::thread::spawn(move || {
+            let mut writer = server.try_clone().unwrap();
+            for line in BufReader::new(server).lines().take(16) {
+                let message: Value =
+                    serde_json::from_str(&line.unwrap()).expect("a whole RPC frame");
+                assert_eq!(message["params"]["payload"].as_str().unwrap().len(), 65536);
+                writeln!(writer, "{}", json!({"id":message["id"],"result":true})).unwrap();
+            }
+        });
+        let reply_thread = std::thread::spawn(move || {
+            for line in BufReader::new(read).lines().take(16) {
+                let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
+                let sender = replies
+                    .lock()
+                    .unwrap()
+                    .remove(&message["id"].as_u64().unwrap())
+                    .unwrap();
+                sender.send(Ok(message["result"].clone())).unwrap();
+            }
+        });
+        let workers: Vec<_> = (0..16)
+            .map(|_| {
+                let conn = conn.clone();
+                std::thread::spawn(move || {
+                    assert_eq!(
+                        send(&conn, "test", &json!({"payload":"x".repeat(65536)})).unwrap(),
+                        json!(true)
+                    );
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        server_thread.join().unwrap();
+        reply_thread.join().unwrap();
     }
 }

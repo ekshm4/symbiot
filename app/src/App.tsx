@@ -33,22 +33,10 @@ import { NotBuilt } from "./shell/NotBuilt";
  * and reads differently.
  */
 const NOT_BUILT: Record<string, { purpose: string; blockedOn?: string | null }> = {
-  core: {
-    purpose:
-      "How events flow on this machine — inputs, the services that feed them, "
-      + "and the local pipeline.",
-    blockedOn:
-      "per-stage counters the Agent does not keep yet. The modules and the "
-      + "event rate are already served; the throughput between stages is not.",
-  },
   river: {
     purpose:
       "Events flowing through each input right now. Anomalies are pinned where "
       + "they happened.",
-    blockedOn: null,
-  },
-  plans: {
-    purpose: "Plan → confirm → execute. Nothing runs on its own.",
     blockedOn: null,
   },
   inspect: {
@@ -101,6 +89,7 @@ import { PlansView } from "./features/plans/PlansView";
 import { usePlansData } from "./features/plans/usePlansData";
 import { RulesView } from "./features/rules/RulesView";
 import { useRulesData } from "./features/rules/useRulesData";
+import { CoreView } from "./features/core/CoreView";
 import { useAuditData } from "./features/audit/useAuditData";
 import { HomeView } from "./features/home/HomeView";
 import { useHomeData } from "./features/home/useHomeData";
@@ -358,6 +347,17 @@ export function App({
               }
             : undefined
         }
+      />
+    ));
+
+    // The pipeline diagram, fed by `system.status` (per-source counts, the
+    // event rate, the drops), the loaded rule count and the open alerts. Every
+    // other figure the design shows renders as "not measured".
+    design("core", () => (
+      <CoreView
+        status={status}
+        rules={rules.rules.length > 0 ? rules.rules.filter((x) => x.enabled).length : null}
+        alerts={home.connected || home.alerts.length > 0 ? home.alerts.length : null}
       />
     ));
 

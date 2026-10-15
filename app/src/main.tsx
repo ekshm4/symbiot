@@ -8,7 +8,7 @@ import { createActionsAgent } from "./features/actions/socketAgent";
 import { queryAlerts } from "./features/user-layer";
 import {
   DEMO_AUDIT, DEMO_DESTINATIONS, DEMO_MACHINE, DEMO_ROLLUPS, DEMO_RULES,
-  DEMO_PLANS, DEMO_TREE, demoAlerts,
+  DEMO_PLANS, DEMO_STATUS, DEMO_TREE, demoAlerts,
 } from "./testkit/demo";
 import "./ui/tokens.css";
 import "./app.css";
@@ -38,6 +38,9 @@ const agent = new FakeAgentClient("dev", {
   offsets: Array.from({ length: 40 }, (_, i) => i * 1500),
   speed: 1,
   batchSize: 1,
+  // So Core draws its per-source counts in the no-Agent run. With a bridge
+  // these come from the real `system.status` and this is never read.
+  status: { ...DEMO_STATUS },
 });
 
 // With VITE_SYMBIOT_BRIDGE set, the screens run against the REAL Agent through

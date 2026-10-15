@@ -141,6 +141,21 @@ export interface ModuleHealth {
   enabled: boolean;
   health: "ok" | "degraded" | "failed" | "disabled";
   last_error?: string | null;
+  /** The Agent's own one-line explanation, e.g. why it fell back to /proc. */
+  note?: string | null;
+}
+
+/**
+ * Per capture source, from `Budgets::metrics()`.
+ *
+ * `admitted` and `dropped` are cumulative since the Agent started, and
+ * `eps_limit` is the shed threshold. Optional because an older Agent does not
+ * send it, and Core draws "not measured" rather than a zero in that case.
+ */
+export interface CaptureSourceMetrics {
+  eps_limit: number;
+  dropped: number;
+  admitted: number;
 }
 
 /** The shape `system.status` returns; consumed by the status bar. */
@@ -156,6 +171,13 @@ export interface AgentStatus {
   cloud_sources_enabled: boolean;
   deep_inspection: { enabled: boolean; apps: number };
   route_probes_enabled: boolean;
+  /** Events a second over the last 5 s. Absent on an Agent that omits it. */
+  events_per_sec?: number;
+  /** Per source: `process`, `network`, `dns`, `syscall`, `file`. */
+  capture_sources?: Record<string, CaptureSourceMetrics>;
+  queue_depth?: number;
+  cpu_pct?: number;
+  rss_mb?: number;
 }
 
 // ---------------------------------------------------------------- app-feature-interface.md §3

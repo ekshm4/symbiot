@@ -319,3 +319,26 @@ export const DEMO_PLANS: readonly Plan[] = [
     ],
   },
 ] as Plan[];
+
+/**
+ * What `system.status` would report, for the screens that draw its figures.
+ *
+ * Only the fields a real Agent sends and the demo run would otherwise leave
+ * blank: Core's whole point is the per-source counts, and a demo in which
+ * every stage reads "not measured" demonstrates the empty state rather than
+ * the screen. Labelled demo like everything else here — the machine pill says
+ * so and the status bar still reads OFFLINE.
+ */
+export const DEMO_STATUS = {
+  events_per_sec: 4.2,
+  capture_sources: {
+    process: { eps_limit: 500, dropped: 0, admitted: 1842 },
+    network: { eps_limit: 500, dropped: 14, admitted: 9603 },
+    dns: { eps_limit: 200, dropped: 0, admitted: 411 },
+    // Off in this profile, which is the state the screen must render
+    // differently from "has seen nothing".
+    syscall: { eps_limit: 0, dropped: 0, admitted: 0 },
+    file: { eps_limit: 300, dropped: 0, admitted: 128 },
+  },
+  dropped: 14,
+} as const;

@@ -104,14 +104,14 @@
 
   /* Type: the design's own faces, with a system fallback.
    *
-   * The prototype embeds Space Grotesk and IBM Plex Mono as woff2. We do NOT
-   * bundle them yet, so on a machine without them installed this falls back
-   * to the system stack and the design is close but not exact. Both are OFL
-   * and bundling them is a packaging job (the files, `packaging/LICENSES.md`,
-   * and a `@font-face` with `font-display: swap`) — tracked, not done.
+   * Both are BUNDLED, as woff2 files in the build — `@fontsource/*`, imported
+   * in main.tsx, latin only and only the weights used. Not a Google Fonts
+   * link: P1 means the window renders identically with no network, and a face
+   * fetched at runtime is both a request leaving the machine and a fallback
+   * nobody tested.
    *
-   * Naming them first is still right: where they exist, the typography is
-   * the design's. */
+   * Both are SIL OFL 1.1; see `packaging/LICENSES.md`. The system stack stays
+   * behind them for the moment before the file loads. */
   --font-ui: "Space Grotesk", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 

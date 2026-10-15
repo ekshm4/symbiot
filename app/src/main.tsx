@@ -11,6 +11,16 @@ import {
   DEMO_AUDIT, DEMO_DESTINATIONS, DEMO_MACHINE, DEMO_ROLLUPS, DEMO_RULES,
   DEMO_PLANS, DEMO_STATUS, DEMO_TREE, demoAlerts,
 } from "./testkit/demo";
+// The design's two faces, as FILES in the bundle — not a Google Fonts link.
+// P1: the window must render identically with no network, and a webfont
+// fetched at runtime is both a request leaving the machine and a fallback
+// nobody tested. Latin only, and only the weights the stylesheet asks for.
+import "@fontsource/space-grotesk/latin-400.css";
+import "@fontsource/space-grotesk/latin-500.css";
+import "@fontsource/space-grotesk/latin-600.css";
+import "@fontsource/space-grotesk/latin-700.css";
+import "@fontsource/ibm-plex-mono/latin-400.css";
+import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./ui/tokens.css";
 import "./app.css";
 

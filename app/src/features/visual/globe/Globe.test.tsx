@@ -660,7 +660,13 @@ describe("no_network", () => {
       /\bWebSocket\b/,
       /EventSource/,
       /sendBeacon/,
-      /\burl\(/,
+      // `url(` that is NOT a same-document fragment. `url(#symHatch)` points
+      // at a `<pattern>` in the very same SVG and fetches nothing; `url(http…)`
+      // or `url(/tiles/…)` is the thing this guard exists for. The rule was
+      // `/\burl\(/` and it failed on the hatch the design fills a flagged
+      // country with — a false positive that would have been "fixed" by
+      // deleting the check.
+      /\burl\((?!#)/,
       /@import/,
       /import\s*\(/,
       /new\s+URL\s*\(/,

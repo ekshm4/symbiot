@@ -20,8 +20,7 @@
 
 import { createElement } from "react";
 import type { ViewDef } from "../../shell/views";
-import { Globe } from "./globe/Globe";
-import { GlobePanels } from "./globe/panels/GlobePanels";
+import { GlobeView } from "./globe/GlobeView";
 import { ServicesTree } from "./services/ServicesTree";
 import type { ActionUi } from "../../services/actionui";
 import type {
@@ -70,28 +69,16 @@ export function createVisualViews(data: VisualViewData): ViewDef[] {
       area: "main",
       // The design's own position in its NAV group.
       order: 1,
+      // The design's two-pane Globe: the endpoint list beside the map, with
+      // the Map / 3D toggle. `GlobePanels` is folded into the left pane.
       render: () =>
-        createElement(
-          "div",
-          { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 360px" } },
-          createElement(Globe, {
-            key: "globe",
-            destinations: data.destinations,
-            geo: data.geo,
-            selectedId: data.selectedId ?? null,
-            onSelect: data.onSelectDestination,
-          }),
-          createElement(GlobePanels, {
-            key: "panels",
-            destinations: data.destinations,
-            rollups: data.rollups,
-            selectedId: data.selectedId ?? null,
-            programFilter: data.programFilter ?? null,
-            onSelectEndpoint: data.onSelectDestination,
-            onSelectProgram: data.onSelectProgram,
-            actionUi: data.actionUi,
-          }),
-        ),
+        createElement(GlobeView, {
+          destinations: data.destinations,
+          rollups: data.rollups,
+          geo: data.geo,
+          selectedId: data.selectedId ?? null,
+          onSelect: data.onSelectDestination,
+        }),
     },
     {
       id: "services",

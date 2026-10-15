@@ -16,9 +16,18 @@ import { Button, Chip, IconButton, Pill } from "./components";
 const SRC = join(__dirname, "..");
 const TOKENS = join(SRC, "ui", "tokens.css");
 
+/**
+ * `src/design/` is the design's own React app, moved in whole. It carries its
+ * own design system (`styles/design-system/`) with its own tokens, so these
+ * lints — which are about THIS directory's tokens.css — do not apply to it and
+ * would otherwise fail on every literal in a file we did not write.
+ */
+const NOT_OURS = ["design"];
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
+    if (NOT_OURS.includes(name) && dir === SRC) continue;
     if (statSync(p).isDirectory()) walk(p, out);
     else out.push(p);
   }

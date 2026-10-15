@@ -1,0 +1,20 @@
+/* Preserve the baseline visuals; adapt only when the user requests assistance. */
+html, body, #root { height: 100%; margin: 0; }
+button, a, input { touch-action: manipulation; }
+.ek-toaster { pointer-events: none; }
+.ek-toast { pointer-events: auto; }
+[data-sym] :focus-visible { outline: 2px solid var(--sym-brand); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  [data-sym] *, [data-sym] *::before, [data-sym] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-sym] .ek-popover, [data-sym] .ek-modal { backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  [data-sym] { --text-tertiary: var(--gray-11); --focus-ring: var(--sym-brand); }
+}

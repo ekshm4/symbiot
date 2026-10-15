@@ -1,0 +1,13 @@
+/* Semi-transparent shadows over solid borders. */
+:root{
+--radius-4:4px;--radius-6:6px;--radius-8:8px;--radius-12:12px;--radius-16:16px;--radius-full:999px;
+--radius-control:var(--radius-6);--radius-toast:var(--radius-8);--radius-popover:var(--radius-8);--radius-modal:var(--radius-12);--radius-sheet:var(--radius-16);
+--shadow-border:0 0 0 1px var(--black-a8);
+--shadow-sm:0 0 0 1px var(--black-a8),0 1px 2px var(--black-a4);
+--shadow-toast:0 4px 12px rgba(0,0,0,.1);
+--shadow-popover:0 0 0 1px var(--black-a8),0 8px 24px var(--black-a12),0 2px 6px var(--black-a4);
+--shadow-modal:0 0 0 1px var(--black-a8),0 16px 48px var(--black-a24);
+--shadow-glass:0 0 0 1px var(--white-a8) inset,0 8px 24px var(--black-a24),0 2px 6px var(--black-a12);
+--blur-glass:blur(12px) saturate(1.4);/* @kind other */
+--blur-crossfade:blur(2px);/* @kind other */
+}

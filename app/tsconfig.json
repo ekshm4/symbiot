@@ -12,6 +12,8 @@
       "node",
       "vite/client"
     ],
+    "allowJs": true,
+    "checkJs": false,
     "strict": true,
     "noUncheckedIndexedAccess": false,
     "noUnusedLocals": true,

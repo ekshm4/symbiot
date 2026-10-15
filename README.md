@@ -89,8 +89,32 @@ address in it is a documentation range (RFC 5737 `192.0.2.0/24`, RFC 3849
 | **Home** | The worst thing that is true, then the counts behind it. Leads with "Not connected" or "N things need you now" before "This machine is protected". |
 | **Globe** | Every address this machine has talked to, from `/proc/net`. |
 | **Services tree** | Every running process and what started it, from `/proc`. |
+| **Core** | The pipeline every event passes through, with the per-source counts the Agent keeps. A stage it does not count says "not measured"; the design's on-device model is drawn OFF, because this build has none. |
+| **River** | The last five minutes, one lane per event category, one dot per event at the time it happened. An alert's dot is a diamond on the event it cites. |
 | **Event stream** | Everything captured, newest first, redacted before it was written. |
 | **Alerts** | What the rules raised, with what to do about it. |
+| **Plans** | Plan → confirm → execute. "Run next step" is the only path to `actions.confirm`, and the Agent refuses a non-human. |
+| **Modules** | What is capturing (with the Agent's own note — eBPF or the `/proc` fallback) and the five switches `system.status` reports. Read-only: no tool changes them. |
+| **Review & label** | The triage queue, writing through `alerts.set_status`. Nothing learns from the labels yet; the screen says so. |
+| **Settings** | Appearance, AI endpoints, the model, import/export. The sidebar's foot, or <kbd>Ctrl</kbd>+<kbd>,</kbd>. |
+
+Every other entry in the sidebar is a real screen that says what it is for and
+what it is waiting on. A nav entry you cannot reach is worse than one that
+explains itself.
+
+### Giving the assistant a model
+
+Settings → Endpoints → add one (Ollama on this machine is the default), then
+**Find models**, then Settings → AI model → pick it and switch it on.
+
+Nothing is sent anywhere until that switch is on. Plain `http://` is accepted
+only for this machine and private LAN addresses; anything else must be HTTPS.
+API keys are held for the session only — they are never written to disk and
+never in an export.
+
+If you point it at a hosted provider, the status bar stops claiming
+"NOTHING LEAVES THIS MACHINE" and names the model instead. That is the point
+of the badge.
 
 ---
 

@@ -225,7 +225,7 @@ describe("stories_visual (behaviour 5)", () => {
     const css = readFileSync(join(UI, "tokens.css"), "utf8");
     const light = css.match(/:root\[data-theme="light"\]\s*\{([\s\S]*?)\n\}/);
     expect(light, "tokens.css must define a light theme").toBeTruthy();
-    for (const token of ["--gray-1", "--gray-12", "--page", "--brand", "--error-text"]) {
+    for (const token of ["--page", "--panel", "--ink-1", "--brand", "--accent-hot"]) {
       expect(light![1], `the light theme must redefine ${token}`).toContain(token);
     }
 
@@ -234,7 +234,7 @@ describe("stories_visual (behaviour 5)", () => {
     const dark = css.match(/:root\s*\{([\s\S]*?)\n\}/);
     const valueOf = (block: string, name: string) =>
       block.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim();
-    for (const token of ["--gray-1", "--gray-12", "--page"]) {
+    for (const token of ["--page", "--ink-1", "--brand"]) {
       expect(valueOf(light![1], token), `${token} must differ between the themes`)
         .not.toBe(valueOf(dark![1], token));
     }

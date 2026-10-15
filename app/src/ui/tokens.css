@@ -7,7 +7,8 @@
  *
  * TWO LAYERS, and the split is deliberate:
  *
- *   1. the RAW scale — `--gray-1…12`, the brand, the semantic triplets.
+ *   1. the RAW scale — the prototype's own `THEMES` values, named as it
+ *      names them (`--page`/`bg`, `--panel`/`pn`, `--ink-1`/`ink`).
  *      These are the design system's, named as it names them.
  *   2. the SEMANTIC aliases — `--bg`, `--srf`, `--ink`, `--hot`, `--sp-3`…
  *      These are Symbiot's, and they are what every component already uses.
@@ -21,44 +22,46 @@
  */
 
 :root {
-  /* ---------------------------------------------------------------- scale */
-  /* The prototype's dark 12-step. #111 is the darkest surface, #eee the ink. */
-  --gray-1: #111111;
-  --gray-2: #161616;
-  --gray-3: #1f1f1f;
-  --gray-4: #262626;
-  --gray-5: #2e2e2e;
-  --gray-6: #363636;
-  --gray-7: #444444;
-  --gray-8: #5c5c5c;
-  --gray-9: #6e6e6e;
-  --gray-10: #7b7b7b;
-  --gray-11: #b4b4b4;
-  --gray-12: #eeeeee;
-  --page: #0a0a0a;
-  --panel: #121212;
+  /* ---------------------------------------------------------------- scale
+   *
+   * VERBATIM from the prototype's own `THEMES.dark` (`design/prototype.js`).
+   *
+   * These were briefly replaced with the neutral 12-step grey from
+   * `Redesign preferences form/_ds/tokens/colors.css`. That was the wrong
+   * file: `_ds` is the GENERIC system the design was distilled from — it has
+   * no teal and no pink anywhere — while the Symbiot design carries its own
+   * palette, which is this. The screenshots have teal and pink in them, so
+   * they could never have come from `_ds`.
+   *
+   * The prototype's short names are kept as a comment on each line, so a port
+   * reading `--pn` in `design/prototype.js` can find its way here.
+   */
+  --page: #0C0B0E;        /* bg   */
+  --panel: #15141A;       /* pn   */
+  --raised: #1C1B22;      /* rz   */
+  --hover: rgba(255, 255, 255, 0.05);   /* hv */
+  --ink-1: #EDEAE3;       /* ink  */
+  --ink-2: rgba(237, 234, 227, 0.72);   /* mut */
+  --ink-3: rgba(237, 234, 227, 0.56);   /* dim */
+  --line: rgba(255, 255, 255, 0.14);    /* ln */
+  --divider: rgba(255, 255, 255, 0.08); /* dv */
 
-  /* The brand. `oklch` because the design states it that way and the hue
-   * stays put across the two themes — light is the same hue at a different
-   * lightness, not a second colour picked by eye. */
-  --brand: oklch(0.78 0.11 185);
-  --brand-dim: oklch(0.62 0.09 185);
+  --brand: #17A398;       /* br   */
+  --brand-hover: #3BBFB3; /* brH  */
+  --on-brand: #0C0B0E;    /* onBr */
+  --accent-hot: #F5256F;  /* hot  */
+  --on-hot: #0C0B0E;      /* onHot */
+  --accent-warn: #D98E2B; /* warnT */
+  --accent-info: #4C8DFF; /* infoT */
 
-  /* Semantic triplets from the design system's dark set. Each is a
-   * background, a border and a text colour that work together, used as a set
-   * and never mixed across rows. */
-  --success-bg: hsl(150, 100%, 6%);
-  --success-border: hsl(147, 100%, 12%);
-  --success-text: hsl(150, 86%, 65%);
-  --info-bg: hsl(215, 100%, 6%);
-  --info-border: hsl(223, 43%, 17%);
-  --info-text: hsl(216, 87%, 65%);
-  --warning-bg: hsl(64, 100%, 6%);
-  --warning-border: hsl(60, 100%, 9%);
-  --warning-text: hsl(46, 87%, 65%);
-  --error-bg: hsl(358, 76%, 10%);
-  --error-border: hsl(357, 89%, 16%);
-  --error-text: hsl(358, 100%, 81%);
+  /* Map and graph surfaces — the Globe's landmass, borders and graticule,
+   * and the dotted canvas the Services tree and Core are drawn on. */
+  --land: #34333B;        /* land */
+  --map-border: #77768A;  /* mbd  */
+  --graticule: rgba(237, 234, 227, 0.05); /* grat */
+  --canvas-dot: rgba(237, 234, 227, 0.20); /* dot */
+  --skeleton: rgba(255, 255, 255, 0.06);   /* sk */
+  --brand-tint: rgba(23, 163, 152, 0.18);  /* cTint */
 
   --white-a4: rgba(255, 255, 255, 0.04);
   --white-a8: rgba(255, 255, 255, 0.08);
@@ -67,47 +70,50 @@
   /* ---------------------------------------------- Symbiot semantic aliases */
   --bg: var(--page);
   --srf: var(--panel);
-  /* The translucent chrome material. */
-  --srf-2: rgba(18, 18, 18, 0.72);
-  --ink: var(--gray-12);
-  --mut: var(--gray-11);
-  --dim: var(--gray-9);
-  --ln: var(--white-a8);
-  --ln-soft: var(--white-a4);
+  /* The translucent chrome material: the panel at 72%, so what scrolls under
+   * the bars shows through without the text on them losing contrast. */
+  --srf-2: rgba(21, 20, 26, 0.72);
+  --ink: var(--ink-1);
+  --mut: var(--ink-2);
+  --dim: var(--ink-3);
+  --ln: var(--line);
+  --ln-soft: var(--divider);
 
-  /* `--hot` is the colour of something that needs the user. The design uses
-   * its error triplet for exactly that — the pink on "2 things need you" and
-   * on the ACT NOW count — so the alias points there rather than at a second
-   * red nobody chose. */
-  --hot: var(--error-text);
-  --hot-hover: hsl(358, 100%, 88%);
-  --hot-bg: var(--error-bg);
+  /* `--hot` is the colour of something that needs the user: the pink on
+   * "2 things need you" and on the ACT NOW count. */
+  --hot: var(--accent-hot);
+  --hot-hover: #FF6398;
+  --hot-bg: rgba(245, 37, 111, 0.12);
   --ok: var(--brand);
-  --ok-bg: var(--success-bg);
-  --warn: var(--warning-text);
-  --warn-bg: var(--warning-bg);
-  --info: var(--info-text);
-  --neutral-bg: var(--gray-3);
-  --on-accent: var(--page);
-
-  /* The design is FLAT: no gradients, no textures, and a glow is not part of
-   * it. These stay defined because components reference them, and they are
-   * now a hairline ring rather than a bloom. */
-  --glow-hot: 0 0 0 1px var(--error-border);
-  --glow-ok: 0 0 0 1px var(--success-border);
+  --ok-bg: rgba(23, 163, 152, 0.14);
+  --warn: var(--accent-warn);
+  --warn-bg: rgba(217, 142, 43, 0.14);
+  --info: var(--accent-info);
+  --info-bg: rgba(76, 141, 255, 0.14);
+  --neutral-bg: var(--raised);
+  --on-accent: var(--on-brand);
 
   /* Elevation: a semi-transparent shadow OVER a hairline ring, never a solid
    * border on its own. */
-  --shadow-border: 0 0 0 1px var(--white-a8);
-  --shadow: 0 0 0 1px var(--white-a8), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 0 0 1px var(--white-a8), 0 16px 48px rgba(0, 0, 0, 0.6);
-  --shadow-popover: 0 0 0 1px var(--white-a8), 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-border: 0 0 0 1px var(--line);
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 0 0 1px var(--line), 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-popover: 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.4);
+  --glow-hot: 0 0 26px rgba(245, 37, 111, 0.28);
+  --glow-ok: 0 0 26px rgba(23, 163, 152, 0.4);
 
-  /* Type: the system stack. The design names it as the only typeface, and it
-   * already ships optical sizing and legibility tuning on every platform —
-   * which is the reason to prefer it, not the download saved. */
-  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  /* Type: the design's own faces, with a system fallback.
+   *
+   * The prototype embeds Space Grotesk and IBM Plex Mono as woff2. We do NOT
+   * bundle them yet, so on a machine without them installed this falls back
+   * to the system stack and the design is close but not exact. Both are OFL
+   * and bundling them is a packaging job (the files, `packaging/LICENSES.md`,
+   * and a `@font-face` with `font-display: swap`) — tracked, not done.
+   *
+   * Naming them first is still right: where they exist, the typography is
+   * the design's. */
+  --font-ui: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Spacing: the design's exact steps, in rem so a larger text setting scales
    * the layout WITH the text rather than overflowing it. The px equivalents
@@ -178,61 +184,59 @@
    * the contrast a changing backdrop needs. Setting it equal to `--mut` —
    * which it was, until a test said so — made `.vibrant-mut` a class that
    * changed the weight and nothing else. */
-  --mut-chrome: #d4d4d4;
+  --mut-chrome: rgba(237, 234, 227, 0.88);
 }
 
 /* ---------------------------------------------------------------- light */
 :root[data-theme="light"] {
-  --gray-1: #fcfcfc;
-  --gray-2: #f9f9f9;
-  --gray-3: #f0f0f0;
-  --gray-4: #e8e8e8;
-  --gray-5: #e0e0e0;
-  --gray-6: #d9d9d9;
-  --gray-7: #cecece;
-  --gray-8: #bbbbbb;
-  --gray-9: #8d8d8d;
-  --gray-10: #838383;
-  --gray-11: #646464;
-  --gray-12: #202020;
-  --page: #ffffff;
-  --panel: #ffffff;
+  /* VERBATIM from the prototype's `THEMES.light`. Warm paper, not white: the
+   * design pairs #F2EDE4 with white panels, so a panel reads as raised
+   * against the page rather than merging into it. */
+  --page: #F2EDE4;
+  --panel: #FFFFFF;
+  --raised: #FAF8F4;
+  --hover: rgba(23, 19, 14, 0.04);
+  --ink-1: #17130E;
+  --ink-2: rgba(23, 19, 14, 0.72);
+  --ink-3: rgba(23, 19, 14, 0.58);
+  --line: rgba(23, 19, 14, 0.14);
+  --divider: rgba(23, 19, 14, 0.08);
 
-  --brand: oklch(0.56 0.1 185);
-  --brand-dim: oklch(0.46 0.09 185);
+  --brand: #0B7A71;
+  --brand-hover: #096A62;
+  --on-brand: #FFFFFF;
+  --accent-hot: #C8104F;
+  --on-hot: #FFFFFF;
+  --accent-warn: #9A5B0B;
+  --accent-info: #1D4ED8;
 
-  --success-bg: hsl(143, 85%, 96%);
-  --success-border: hsl(145, 92%, 87%);
-  --success-text: hsl(140, 100%, 27%);
-  --info-bg: hsl(208, 100%, 97%);
-  --info-border: hsl(221, 91%, 93%);
-  --info-text: hsl(210, 92%, 45%);
-  --warning-bg: hsl(49, 100%, 97%);
-  --warning-border: hsl(49, 91%, 84%);
-  --warning-text: hsl(31, 92%, 45%);
-  --error-bg: hsl(359, 100%, 97%);
-  --error-border: hsl(359, 100%, 94%);
-  --error-text: hsl(360, 100%, 45%);
+  --land: #E4DED3;
+  --map-border: #8F8573;
+  --graticule: rgba(23, 19, 14, 0.06);
+  --canvas-dot: rgba(23, 19, 14, 0.20);
+  --skeleton: rgba(23, 19, 14, 0.06);
+  --brand-tint: rgba(11, 122, 113, 0.14);
 
-  --bg: var(--gray-2);
-  --srf: var(--panel);
   --srf-2: rgba(255, 255, 255, 0.78);
-  --ln: rgba(0, 0, 0, 0.09);
-  --ln-soft: rgba(0, 0, 0, 0.04);
-  --on-accent: #ffffff;
+  --hot-bg: rgba(200, 16, 79, 0.1);
+  --ok-bg: rgba(11, 122, 113, 0.12);
+  --warn-bg: rgba(154, 91, 11, 0.12);
+  --info-bg: rgba(29, 78, 216, 0.1);
 
-  --shadow-border: 0 0 0 1px rgba(0, 0, 0, 0.08);
-  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 16px 48px rgba(0, 0, 0, 0.24);
-  --shadow-popover: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
+  --shadow: 0 6px 20px rgba(23, 19, 14, 0.18);
+  --shadow-lg: 0 0 0 1px var(--line), 0 16px 48px rgba(23, 19, 14, 0.24);
+  --shadow-popover: 0 0 0 1px var(--line), 0 8px 24px rgba(23, 19, 14, 0.12);
+  --glow-hot: 0 0 26px rgba(200, 16, 79, 0.22);
+  --glow-ok: 0 0 26px rgba(11, 122, 113, 0.3);
 
   /* A scrim dims in BOTH themes. It was once the chrome material, which in
    * light is a WHITE veil — a light translucent surface with a white dialog
    * on it, the one stack that destroys legibility. */
   --scrim: rgba(0, 0, 0, 0.42);
   --edge-light: rgba(255, 255, 255, 0.7);
-  /* Light's equivalent: darker than `--mut` (#646464), short of full ink. */
-  --mut-chrome: #3d3d3d;
+  /* Darker than `--mut`, short of full ink: secondary text on the chrome
+   * keeps its rank while gaining the contrast a changing backdrop needs. */
+  --mut-chrome: rgba(23, 19, 14, 0.88);
 }
 
 /* ---------------------------------------------------------------- base */

@@ -5,14 +5,18 @@
 // printing a zero for a number nobody measured.
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HomeView } from "./HomeView";
-import { headlineFor, type HomeData } from "./useHomeData";
+import { headlineFor, useHomeData, type HomeData } from "./useHomeData";
 
 function data(over: Partial<HomeData> = {}): HomeData {
   const base: HomeData = {
     alerts: [],
+  topPrograms: [],
+  topCountries: [],
+  unplaced: 0,
+  health: [],
     needYou: 0,
     actNow: 0,
     watch: 0,
@@ -123,5 +127,56 @@ describe("HomeView", () => {
   it("names the flagged destinations rather than only counting them", () => {
     render(<HomeView data={data({ destinations: 9, flagged: 2 })} onOpen={vi.fn()} />);
     expect(screen.getByText("2 marked worth a look")).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------- the panels
+
+describe("the lower half", () => {
+  const visual = {
+    destinations: [
+      { id: "d1", ip: "203.0.113.4", domain: null, port: 443, verdict: "ok" as const,
+        isPrivate: false, geo: { lat: 0, lon: 0, city: "", country: "DE" },
+        asn: null, asOwner: null, program: "chrome", pid: 1,
+        connections: 5, firstSeen: "", lastSeen: "" },
+      { id: "d2", ip: "198.51.100.9", domain: null, port: 443, verdict: "flagged" as const,
+        isPrivate: false, geo: null, asn: null, asOwner: null, program: "node", pid: 2,
+        connections: 2, firstSeen: "", lastSeen: "" },
+      { id: "d3", ip: "192.168.1.5", domain: null, port: 53, verdict: "ok" as const,
+        isPrivate: true, geo: null, asn: null, asOwner: null, program: "resolved", pid: 3,
+        connections: 9, firstSeen: "", lastSeen: "" },
+    ],
+    rollups: [
+      { program: "chrome", pid: 1, connections: 45,
+        byVerdict: { ok: 40, watch: 3, flagged: 2 } },
+      { program: "node", pid: 2, connections: 3, byVerdict: { ok: 3, watch: 0, flagged: 0 } },
+    ],
+    tree: [],
+    geo: { databasePresent: false, home: null },
+  } as never;
+
+  it("ranks programs by connections, and counts what is worth a look", () => {
+    const d = renderHook(() => useHomeData({}, { status: null, visual })).result.current;
+    expect(d.topPrograms.map((p) => p.program)).toEqual(["chrome", "node"]);
+    expect(d.topPrograms[0].flagged).toBe(5);
+  });
+
+  it("counts countries, and counts what it could not place rather than guessing", () => {
+    // A destination with no country is a gap in the GeoIP database. Putting
+    // it anywhere would invent the one fact this screen is asked for.
+    const d = renderHook(() => useHomeData({}, { status: null, visual })).result.current;
+    expect(d.topCountries).toEqual([{ code: "DE", name: "Germany", connections: 5 }]);
+    expect(d.unplaced).toBe(1);
+  });
+
+  it("never counts the local network as somewhere it talks to", () => {
+    const d = renderHook(() => useHomeData({}, { status: null, visual })).result.current;
+    expect(d.topCountries.some((c) => c.connections === 9)).toBe(false);
+  });
+
+  it("a health figure that was not read is an em dash, not a zero", () => {
+    const d = renderHook(() => useHomeData({}, { status: null, visual })).result.current;
+    expect(d.health.find((h) => h.id === "rules")?.value).toBe("—");
+    expect(d.health.find((h) => h.id === "modules")?.note).toBe("no Agent connected");
   });
 });

@@ -14,6 +14,9 @@ import { useEffect, useState } from "react";
 import type { AgentStatus } from "../../contracts/types";
 import type { Alert } from "../user-layer/types";
 import type { VisualViewData } from "../visual/views";
+import type { Plan } from "../actions/types";
+import type { RuleRow } from "../rules/RulesView";
+import { COUNTRY_NAMES } from "../visual/globe/world";
 
 /** How often Home re-reads the alerts. The globe polls faster; this is a summary. */
 export const HOME_POLL_MS = 5_000;
@@ -45,12 +48,33 @@ export interface HomeData {
    * show 2.
    */
   alerts: readonly Alert[];
+  /**
+   * The programs opening the most connections, from the SAME rollups the
+   * globe and the services tree draw. Six, which is the design's count.
+   */
+  topPrograms: readonly {
+    program: string; pid: number | null; connections: number; flagged: number;
+  }[];
+  /**
+   * Where those connections went, by country. Only destinations the local
+   * GeoIP could place — the rest are counted in `unplaced` rather than being
+   * lumped into one wrong country.
+   */
+  topCountries: readonly { code: string; name: string; connections: number }[];
+  unplaced: number;
+  /** The design's health strip: a figure per screen that can prove it. */
+  health: readonly {
+    id: string; label: string; value: string; note: string; viewId: string;
+  }[];
 }
 
 export interface HomeInputs {
   status: AgentStatus | null;
   visual: VisualViewData;
   pollAlerts?: () => Promise<readonly Alert[]>;
+  /** For the health strip. Absent means that tile reads "—". */
+  plans?: readonly Plan[];
+  rules?: readonly RuleRow[];
 }
 
 /**
@@ -91,9 +115,51 @@ export function headlineFor(
   return { text: "This machine is protected", tone: "ok" };
 }
 
+/** The six busiest programs, worst-first within equal traffic. */
+export function topPrograms(visual: VisualViewData): HomeData["topPrograms"] {
+  return [...visual.rollups]
+    .sort((a, b) => b.connections - a.connections)
+    .slice(0, 6)
+    .map((r) => ({
+      program: r.program,
+      pid: r.pid,
+      connections: r.connections,
+      flagged: (r.byVerdict.flagged ?? 0) + (r.byVerdict.watch ?? 0),
+    }));
+}
+
+/** Connections per country, from the destinations the GeoIP could place. */
+export function topCountries(visual: VisualViewData): {
+  countries: HomeData["topCountries"];
+  unplaced: number;
+} {
+  const by = new Map<string, number>();
+  let unplaced = 0;
+  for (const d of visual.destinations) {
+    if (d.isPrivate) continue;
+    const code = d.geo?.country;
+    if (!code) {
+      // Counted, not guessed. A destination with no country is a gap in the
+      // GeoIP database, and putting it anywhere would be an invented fact.
+      unplaced += 1;
+      continue;
+    }
+    by.set(code, (by.get(code) ?? 0) + Math.max(1, d.connections));
+  }
+  return {
+    countries: [...by.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([code, connections]) => ({
+        code, name: COUNTRY_NAMES[code] ?? code, connections,
+      })),
+    unplaced,
+  };
+}
+
 export function useHomeData(
   agent: unknown,
-  { status, visual, pollAlerts }: HomeInputs,
+  { status, visual, pollAlerts, plans, rules }: HomeInputs,
 ): HomeData {
   const [alerts, setAlerts] = useState<readonly Alert[]>([]);
 
@@ -138,8 +204,42 @@ export function useHomeData(
   if (open.length > 0) badges.alerts = open.length;
   if (flagged > 0) badges.globe = flagged;
 
+  const { countries, unplaced } = topCountries(visual);
+
+  const awaiting = plans?.filter(
+    (p) => p.steps.some((st) => st.state === "awaiting_confirm"),
+  ).length;
+  const failed = plans?.filter((p) => p.steps.some((st) => st.state === "failed")).length ?? 0;
+  const rulesOn = rules?.filter((r) => r.enabled).length;
+
+  const health: HomeData["health"] = [
+    {
+      id: "rules", label: "Rules", viewId: "rules",
+      value: rules === undefined ? "—" : `${rulesOn}/${rules.length}`,
+      note: rules === undefined ? "not read"
+        : rules.length - (rulesOn ?? 0) === 0 ? "all on"
+          : `${rules.length - (rulesOn ?? 0)} off`,
+    },
+    {
+      id: "plans", label: "Plans awaiting you", viewId: "plans",
+      value: awaiting === undefined ? "—" : String(awaiting),
+      note: awaiting === undefined ? "not read"
+        : failed > 0 ? `${failed} with a failed step` : "nothing stuck",
+    },
+    {
+      id: "modules", label: "Capture modules", viewId: "modules",
+      value: status ? String(status.modules.length) : "—",
+      note: !status ? "no Agent connected"
+        : status.modules.some((m) => m.health !== "ok") ? "one is degraded" : "running",
+    },
+  ];
+
   return {
     alerts: open,
+    topPrograms: topPrograms(visual),
+    topCountries: countries,
+    unplaced,
+    health,
     needYou: open.length,
     actNow,
     watch,

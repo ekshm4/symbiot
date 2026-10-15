@@ -271,7 +271,12 @@ export function App({
     : liveRules;
 
   // What the Home screen counts, and what the sidebar badges.
-  const home = useHomeData(agent, { status, visual: visual.data, pollAlerts });
+  const home = useHomeData(agent, {
+    status, visual: visual.data, pollAlerts,
+    // The health strip reads the SAME plans and rules those screens show, so
+    // a figure on Home and the screen it links to cannot disagree.
+    plans: plansData.plans, rules: rules.rules,
+  });
   const river = useRiverData(agent);
 
   const goto = useCallback(

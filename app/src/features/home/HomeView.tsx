@@ -115,6 +115,143 @@ export function HomeView({ data, onOpen }: HomeViewProps) {
           footer="127.0.0.1 only · no cloud model configured"
         />
       </div>
+
+      {/* The design's lower half: who is talking, where to, and a figure per
+          screen that can prove itself. All derived from data already on
+          screen elsewhere — nothing here is a second fetch. */}
+      {data.topPrograms.length > 0 || data.topCountries.length > 0 ? (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(20rem, 1fr))",
+            gap: "var(--sp-4)",
+          }}
+        >
+          <Panel title="Programs using the network" testId="top-programs"
+                 onOpen={() => onOpen("services")} openLabel="Open the services tree">
+            {data.topPrograms.length === 0 ? (
+              <p className="t-body" style={{ margin: 0, color: "var(--dim)" }}>
+                Nothing has opened a connection yet.
+              </p>
+            ) : (
+              <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "var(--sp-2)" }}>
+                {data.topPrograms.map((p, i) => (
+                  <li key={`${p.program}-${p.pid}`}
+                      data-testid={`program-${p.program}`}
+                      style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-3)" }}>
+                    <span className="t-meta" style={{ color: "var(--dim)", width: "1rem" }}>{i + 1}</span>
+                    <span className="t-body" style={{ color: "var(--ink)", flex: 1, minWidth: 0 }}>
+                      {p.program}
+                      <span className="t-meta" style={{ color: "var(--dim)" }}>
+                        {p.pid === null ? "" : ` · pid ${p.pid}`}
+                      </span>
+                    </span>
+                    <span
+                      className="t-meta"
+                      style={{
+                        color: p.flagged > 0 ? "var(--warn)" : "var(--mut)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {p.connections}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Panel>
+
+          <Panel title="Where it talks to" testId="top-countries"
+                 onOpen={() => onOpen("globe")} openLabel="Open the globe">
+            {data.topCountries.length === 0 ? (
+              <p className="t-body" style={{ margin: 0, color: "var(--dim)" }}>
+                {data.unplaced > 0
+                  ? "No destination could be placed: there is no GeoIP database on this machine."
+                  : "Nothing has left this machine yet."}
+              </p>
+            ) : (
+              <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "var(--sp-2)" }}>
+                {data.topCountries.map((c) => (
+                  <li key={c.code} data-testid={`country-${c.code}`}
+                      style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-3)" }}>
+                    <span className="t-body" style={{ color: "var(--ink)", flex: 1 }}>{c.name}</span>
+                    <span className="t-meta"
+                          style={{ color: "var(--mut)", fontVariantNumeric: "tabular-nums" }}>
+                      {c.connections}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {data.unplaced > 0 && data.topCountries.length > 0 ? (
+              <p className="t-meta" data-testid="home-unplaced"
+                 style={{ margin: "var(--sp-2) 0 0", color: "var(--dim)" }}>
+                {data.unplaced} more could not be placed: no GeoIP database.
+              </p>
+            ) : null}
+          </Panel>
+        </div>
+      ) : null}
+
+      <div
+        data-testid="home-health"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))",
+          gap: "var(--sp-3)",
+        }}
+      >
+        {data.health.map((h) => (
+          <button
+            key={h.id}
+            type="button"
+            className="card press"
+            data-testid={`health-${h.id}`}
+            aria-label={`Open ${h.label}`}
+            onClick={() => onOpen(h.viewId)}
+            style={{
+              display: "grid", gap: 2, textAlign: "left", border: "none",
+              font: "inherit", cursor: "pointer", padding: "var(--sp-3)",
+            }}
+          >
+            <span className="t-meta" style={{ color: "var(--dim)" }}>{h.label}</span>
+            <strong className="t-h2" style={{ color: "var(--ink)" }}>{h.value}</strong>
+            <span className="t-meta" style={{ color: "var(--mut)" }}>{h.note}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Panel({
+  title, testId, children, onOpen, openLabel,
+}: {
+  title: string;
+  testId: string;
+  children: ReactNode;
+  onOpen: () => void;
+  openLabel: string;
+}) {
+  return (
+    <section className="card" data-testid={testId}
+             style={{ display: "grid", gap: "var(--sp-3)", alignContent: "start" }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "var(--sp-2)" }}>
+        <h2 className="t-body" style={{ margin: 0, color: "var(--mut)" }}>{title}</h2>
+        <button
+          type="button"
+          className="t-meta press"
+          onClick={onOpen}
+          aria-label={openLabel}
+          style={{
+            border: "none", background: "transparent", color: "var(--brand)",
+            cursor: "pointer", padding: 0, font: "inherit",
+          }}
+        >
+          See all
+        </button>
+      </div>
+      {children}
     </section>
   );
 }

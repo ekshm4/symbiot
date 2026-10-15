@@ -95,6 +95,7 @@ import type { Alert } from "./features/user-layer/types";
 import { createVisualViews, type VisualViewData } from "./features/visual/views";
 import { useVisualData } from "./features/visual/useVisualData";
 import { useActionRunner } from "./features/actions/ActionRunner";
+import { AssistantPanel } from "./features/assistant/AssistantPanel";
 import { AuditView } from "./features/audit/AuditView";
 import { PlansView } from "./features/plans/PlansView";
 import { usePlansData } from "./features/plans/usePlansData";
@@ -194,6 +195,12 @@ export function App({
   );
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
   const [collapsed, setCollapsed] = useState(false);
+  // `#ask=1` opens the Assistant with the window, which is what makes a
+  // screenshot or a bug report able to point AT it rather than at the button
+  // that opens it.
+  const [askOpen, setAskOpen] = useState(
+    () => typeof location !== "undefined" && /[#&]ask=1/.test(location.hash),
+  );
 
   // `Navigator` rather than a `useState`, which is what this was.
   //
@@ -422,6 +429,7 @@ export function App({
         machine={machineName ?? (agent ? `this machine · ${agent.info.hostname}` : undefined)}
         alertCount={home.needYou}
         onOpenAlerts={() => goto("alerts")}
+        onAsk={() => setAskOpen(true)}
       />
 
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
@@ -446,6 +454,32 @@ export function App({
               inside `main`, so they sit with the screen that proposed. */}
           {action.overlay}
         </main>
+
+        {askOpen ? (
+          <AssistantPanel
+            page={active}
+            ai={noModel}
+            alerts={home.alerts}
+            // What the assistant is looking at. The screen is always in it,
+            // because "what am I looking at" is the first thing anyone asks.
+            context={[
+              { kind: "screen", label: navItem(active)?.title ?? active },
+              {
+                kind: "machine",
+                label: machineName ?? (agent ? agent.info.hostname : "no Agent"),
+              },
+            ]}
+            onClose={() => setAskOpen(false)}
+            onOpenAlert={() => {
+              setAskOpen(false);
+              goto("alerts");
+            }}
+            onOpenAudit={() => {
+              setAskOpen(false);
+              goto("audit");
+            }}
+          />
+        ) : null}
       </div>
 
       <StatusBar

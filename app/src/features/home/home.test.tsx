@@ -12,6 +12,7 @@ import { headlineFor, type HomeData } from "./useHomeData";
 
 function data(over: Partial<HomeData> = {}): HomeData {
   const base: HomeData = {
+    alerts: [],
     needYou: 0,
     actNow: 0,
     watch: 0,

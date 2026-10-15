@@ -37,6 +37,14 @@ export interface HomeData {
   connected: boolean;
   /** The worst thing true right now, as the headline. */
   headline: { text: string; tone: "ok" | "warn" | "hot" };
+  /**
+   * The alerts still wanting attention.
+   *
+   * Exposed because the Assistant's "Needs you" tab reads the SAME list the
+   * Home counts came from — two polls would let the bell say 3 and the tab
+   * show 2.
+   */
+  alerts: readonly Alert[];
 }
 
 export interface HomeInputs {
@@ -131,6 +139,7 @@ export function useHomeData(
   if (flagged > 0) badges.globe = flagged;
 
   return {
+    alerts: open,
     needYou: open.length,
     actNow,
     watch,

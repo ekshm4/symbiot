@@ -8,7 +8,7 @@ import { createActionsAgent } from "./features/actions/socketAgent";
 import { queryAlerts } from "./features/user-layer";
 import {
   DEMO_AUDIT, DEMO_DESTINATIONS, DEMO_MACHINE, DEMO_ROLLUPS, DEMO_RULES,
-  DEMO_TREE, demoAlerts,
+  DEMO_PLANS, DEMO_TREE, demoAlerts,
 } from "./testkit/demo";
 import "./ui/tokens.css";
 import "./app.css";
@@ -99,6 +99,7 @@ createRoot(document.getElementById("root")!).render(
           : { records: DEMO_AUDIT, chain: { ok: true, checked: DEMO_AUDIT.length } }
       }
       demoRules={bridgeClient ? undefined : DEMO_RULES}
+      demoPlans={bridgeClient ? undefined : DEMO_PLANS}
       demoVisual={
         bridgeClient
           ? undefined

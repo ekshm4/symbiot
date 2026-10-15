@@ -91,6 +91,7 @@ describe("the increment 0 shell", () => {
       retryStep: async () => { throw new Error("x"); },
       skipStep: async () => { throw new Error("x"); },
       get: async () => null,
+      list: async () => [],
       subscribePlans: () => () => {},
       dryRun: async () => ({ ok: false as const,
         error: { code: "CONFLICT" as const, message: "x", retryable: false } }),

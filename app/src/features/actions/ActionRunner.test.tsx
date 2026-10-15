@@ -57,6 +57,7 @@ function fakeAgent(over: Partial<ActionsAgent> = {}): ActionsAgent {
     retryStep: vi.fn(async () => plan()),
     skipStep: vi.fn(async () => plan()),
     get: vi.fn(async () => plan()),
+    list: vi.fn(async () => [plan()]),
     subscribePlans: () => () => {},
     dryRun: vi.fn(async () => ({
       ok: true as const, output: { summary: "would block 9.9.9.9" },

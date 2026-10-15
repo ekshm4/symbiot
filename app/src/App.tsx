@@ -96,6 +96,8 @@ import { createVisualViews, type VisualViewData } from "./features/visual/views"
 import { useVisualData } from "./features/visual/useVisualData";
 import { useActionRunner } from "./features/actions/ActionRunner";
 import { AuditView } from "./features/audit/AuditView";
+import { PlansView } from "./features/plans/PlansView";
+import { usePlansData } from "./features/plans/usePlansData";
 import { RulesView } from "./features/rules/RulesView";
 import { useRulesData } from "./features/rules/useRulesData";
 import { useAuditData } from "./features/audit/useAuditData";
@@ -107,7 +109,7 @@ import { StatusBar } from "./features/status-bar/StatusBar";
 import { EventStreamView } from "./features/event-stream/EventStreamView";
 import { EmptyState } from "./ui/components";
 import type { AgentClient, AgentStatus } from "./contracts/types";
-import type { ActionsAgent, AuditRecord, ChainStatus } from "./features/actions/types";
+import type { ActionsAgent, AuditRecord, ChainStatus, Plan } from "./features/actions/types";
 import type { RuleRow } from "./features/rules/RulesView";
 
 export interface AppProps {
@@ -139,6 +141,7 @@ export interface AppProps {
   /** Demo rows for the two screens that read through their own hooks. */
   demoAudit?: { records: readonly AuditRecord[]; chain: ChainStatus };
   demoRules?: readonly RuleRow[];
+  demoPlans?: readonly Plan[];
   /**
    * Stand-in data for the Globe and the Services Tree.
    *
@@ -174,7 +177,7 @@ function UserLayerNow({
 
 export function App({
   agent, windowApi, closeToTray = false, actions = null, pollAlerts,
-  machineName, demoVisual, demoAudit, demoRules,
+  machineName, demoVisual, demoAudit, demoRules, demoPlans,
 }: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   // One service for the window: the status bar's Dark and Pro toggles both
@@ -258,6 +261,11 @@ export function App({
 
   const liveAudit = useAuditData(actions);
   const liveRules = useRulesData(agent);
+  const livePlans = usePlansData(actions);
+  const plansData = demoPlans && livePlans.plans.length === 0
+    ? { ...livePlans, plans: demoPlans, error: null }
+    : livePlans;
+  const [planId, setPlanId] = useState<string | null>(null);
   // Same rule as the visual demo: the caller decides it is a demo run, and
   // the stand-in applies only while nothing real has arrived.
   const audit = demoAudit && liveAudit.records.length === 0
@@ -314,6 +322,38 @@ export function App({
         </EmptyState>
       ));
 
+    design("plans", () => (
+      <PlansView
+        plans={plansData.plans}
+        selectedId={planId}
+        onSelect={setPlanId}
+        error={plansData.error}
+        // Confirming goes through the SAME path as every other write: the
+        // runner's dialog, then `confirmStep`, which is the only module that
+        // reaches `actions.confirm` and the one that refuses a non-human.
+        onRunNext={
+          actions
+            ? (plan, step) => {
+                void actions
+                  .confirm(plan.id, { step_id: step.id }, plan.requested_by, "app")
+                  .then(() => plansData.refresh())
+                  .catch(() => plansData.refresh());
+              }
+            : undefined
+        }
+        onCancel={
+          actions
+            ? (plan) => {
+                void actions
+                  .cancel(plan.id, plan.requested_by)
+                  .then(() => plansData.refresh())
+                  .catch(() => plansData.refresh());
+              }
+            : undefined
+        }
+      />
+    ));
+
     design("rules", () => <RulesView rules={rules.rules} error={rules.error} />);
     design("audit", () => (
       <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
@@ -355,7 +395,8 @@ export function App({
     }
 
     return r;
-  }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto, audit, rules]);
+  }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto, audit, rules,
+      actions, plansData, planId]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 

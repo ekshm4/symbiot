@@ -267,6 +267,14 @@ export interface ActionsAgent {
   skipStep(planId: string, stepId: string, by: Actor): Promise<Plan>;
   /** `actions.get` */
   get(planId: string): Promise<Plan | null>;
+  /**
+   * `actions.list` — every plan the Agent is holding.
+   *
+   * The Plans screen needs it and nothing else does: a plan arrives at every
+   * other screen as the answer to something the user just did, while Plans
+   * is the one place that asks "what is outstanding".
+   */
+  list(): Promise<Plan[]>;
   /** `actions.subscribe`: live plan updates (`actions.push`). */
   subscribePlans(onPlan: (plan: Plan) => void): () => void;
   /** `tools.call` with `dry_run`, for the Preview button. */

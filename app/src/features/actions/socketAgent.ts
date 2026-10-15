@@ -320,6 +320,12 @@ export function createActionsAgent(rpc: Rpc, opts: ActionsAgentOptions): Actions
       );
     },
 
+    async list(): Promise<Plan[]> {
+      const reply = asRaw(await rpc("actions.list", {}));
+      const items = Array.isArray(reply.items) ? reply.items : [];
+      return items.map((p) => parsePlan(p, agentId));
+    },
+
     async get(planId: string): Promise<Plan | null> {
       try {
         return planOf(await rpc("actions.get", { plan: planId }), agentId);

@@ -19,7 +19,7 @@
 // It is only reached when there is no bridge. With a bridge the App shows the
 // real Agent and none of this is loaded.
 
-import type { AuditRecord } from "../features/actions/types";
+import type { AuditRecord, Plan } from "../features/actions/types";
 import type { RuleRow } from "../features/rules/RulesView";
 import type { Alert } from "../features/user-layer/types";
 import type { DestinationRecord, ProcessNode, ProcessRollup } from "../features/visual/types";
@@ -175,13 +175,21 @@ function node(
   return { pid, name, description, cpuPercent: cpu, children };
 }
 
+/**
+ * The tree, with the rollups attached to the processes that have them.
+ *
+ * Attached rather than left off, because the Services tree counts "on the
+ * network" from exactly this and the Globe lists the same three programs —
+ * a demo whose two screens disagree about how many programs use the network
+ * teaches the reader to trust neither.
+ */
 export const DEMO_TREE: readonly ProcessNode[] = [
   node(1, "systemd", "sleeping · 1 thread", 0.1, [
     node(820, "systemd-journal", "sleeping · 1 thread", 0.2),
-    node(1820, "apt", "sleeping · 2 threads", 0.4),
+    { ...node(1820, "apt", "sleeping · 2 threads", 0.4), rollup: DEMO_ROLLUPS[0] },
     node(2100, "gnome-shell", "sleeping · 23 threads", 1.1, [
-      node(2210, "python3", "running · 4 threads", 0.8),
-      node(4120, "curl", "sleeping · 1 thread", 0.0),
+      { ...node(2210, "python3", "running · 4 threads", 0.8), rollup: DEMO_ROLLUPS[2] },
+      { ...node(4120, "curl", "sleeping · 1 thread", 0.0), rollup: DEMO_ROLLUPS[1] },
     ]),
   ]),
 ];
@@ -241,3 +249,73 @@ export const DEMO_RULES: readonly RuleRow[] = [
     suppressed: 2, created_by: null, error: null,
   },
 ];
+
+// ---------------------------------------------------------------- plans
+
+/**
+ * Two plans in the states the design shows: one waiting for a human, one
+ * that failed a step. Both are AI-proposed, because that is the case the
+ * screen exists for — P3 turns on a person seeing which it is before they
+ * agree to anything.
+ */
+export const DEMO_PLANS: readonly Plan[] = [
+  {
+    id: "plan-0002",
+    title: "Stop talking to 192.0.2.77",
+    goal: "block the address the globe flagged",
+    created: "2026-10-15T09:12:00.000Z",
+    requested_by: {
+      type: "operator", id: "operator:llama", display: "Operator",
+      model: "llama-3.1-8b (local)",
+    },
+    source: "copilot_draft",
+    profile: "routine-maintenance",
+    state: "proposed",
+    agent_id: "demo",
+    steps: [
+      {
+        id: "s1", index: 1, tool: "destinations.set_verdict",
+        args: { ip: "192.0.2.77", verdict: "flagged" },
+        description: "mark 192.0.2.77 as a problem — this changes what Symbiot shows, not what the machine does",
+        technical: 'destinations.set_verdict {"ip":"192.0.2.77","verdict":"flagged"}',
+        category: "policy_change", effect: "write", reversible: true,
+        gate: "auto", state: "succeeded",
+        result: { summary: "marked" },
+      },
+      {
+        id: "s2", index: 2, tool: "response.block_ip",
+        args: { ip: "192.0.2.77", direction: "out" },
+        description: "stop outgoing traffic to 192.0.2.77 until it is unblocked",
+        technical: 'response.block_ip {"direction":"out","ip":"192.0.2.77"}',
+        category: "network_block", effect: "destructive", reversible: true,
+        gate: "confirm", state: "awaiting_confirm",
+        dry_run_supported: true,
+      },
+    ],
+  },
+  {
+    id: "plan-0001",
+    title: "Revoke the paired laptop",
+    goal: "",
+    created: "2026-10-15T08:40:00.000Z",
+    requested_by: {
+      type: "operator", id: "operator:llama", display: "Operator",
+      model: "llama-3.1-8b (local)",
+    },
+    source: "copilot_draft",
+    profile: "routine-maintenance",
+    state: "paused",
+    agent_id: "demo",
+    steps: [
+      {
+        id: "s1", index: 1, tool: "pairing.revoke_client",
+        args: { client_id: "client-2" },
+        description: "take away the access of the paired device client-2",
+        technical: 'pairing.revoke_client {"client_id":"client-2"}',
+        category: "device_change", effect: "destructive", reversible: false,
+        gate: "confirm", state: "failed",
+        error: { code: "NOT_FOUND", message: "no client client-2" },
+      },
+    ],
+  },
+] as Plan[];

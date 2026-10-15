@@ -177,6 +177,13 @@ export function fakeActionsAgent(
       return plan && plan.id === planId ? plan : null;
     },
 
+    async list() {
+      note("list");
+      // The one plan this fake holds, or none. A fake that invented a second
+      // would have the Plans screen pass against a list nothing produced.
+      return plan ? [plan] : [];
+    },
+
     subscribePlans(onPlan) {
       note("subscribePlans");
       subs.add(onPlan);

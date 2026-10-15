@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Pill } from "../../ui/components";
+import { PageHeader } from "../../ui/page";
 import type { AgentClient, SymbiotEvent } from "../../contracts/types";
 import {
   createBuffer, newCount, pause, receive, resume, type StreamBufferState,
@@ -88,7 +89,14 @@ export function EventStreamView({
   const held = newCount(buf);
 
   return (
-    <section style={{ display: "grid", gap: "var(--sp-3)", padding: "var(--sp-4)" }}>
+    <section style={{ display: "grid", gap: "var(--sp-3)", padding: "var(--sp-6)", maxWidth: "84rem" }}>
+      {/* The design's page header. The line below it is behaviour 2's,
+          specified verbatim, so it stays — as the strip over the table it
+          describes rather than as the page's title. */}
+      <PageHeader
+        title="Event stream"
+        description="Everything Symbiot captured, newest first. Secrets are masked before anything is written."
+      />
       <header style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         {/* Behaviour 2: the header text is specified verbatim. */}
         <h2 className="t-label" style={{ color: "var(--ink)", margin: 0 }}>

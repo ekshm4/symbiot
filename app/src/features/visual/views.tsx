@@ -21,7 +21,7 @@
 import { createElement } from "react";
 import type { ViewDef } from "../../shell/views";
 import { GlobeView } from "./globe/GlobeView";
-import { ServicesTree } from "./services/ServicesTree";
+import { ServicesView } from "./services/ServicesView";
 import type { ActionUi } from "../../services/actionui";
 import type {
   DestinationRecord,
@@ -87,7 +87,7 @@ export function createVisualViews(data: VisualViewData): ViewDef[] {
       section: "See",
       area: "main",
       order: 2,
-      render: () => createElement(ServicesTree, { tree: data.tree }),
+      render: () => createElement(ServicesView, { tree: data.tree }),
     },
   ];
 }

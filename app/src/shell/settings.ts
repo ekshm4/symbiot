@@ -70,3 +70,57 @@ export function createMemorySettings(
     },
   };
 }
+
+/**
+ * The store backed by the webview's localStorage.
+ *
+ * Not the `app.toml` the interface describes — that needs the Tauri side — but
+ * it is the difference between a preference that survives closing the window
+ * and one that does not, and the keys are the same dotted paths, so the file
+ * can take over later without anything else moving.
+ *
+ * Every read and write is guarded: localStorage throws in a private window and
+ * when site data is blocked, and a settings read is not worth taking the App
+ * down for. The fallback is the in-memory store, which is what the session
+ * already had.
+ */
+export function createLocalSettings(prefix = "symbiot."): SettingsStore {
+  const mem = createMemorySettings();
+  let usable = true;
+  try {
+    const probe = `${prefix}__probe`;
+    localStorage.setItem(probe, "1");
+    localStorage.removeItem(probe);
+  } catch {
+    usable = false;
+  }
+  if (!usable) return mem;
+
+  const listeners = new Set<(key: string) => void>();
+  return {
+    get<T>(key: string): T | undefined {
+      try {
+        const raw = localStorage.getItem(prefix + key);
+        return raw === null ? undefined : (JSON.parse(raw) as T);
+      } catch {
+        // A damaged value reads as "not set", so the documented default wins
+        // rather than the screen failing to render.
+        return undefined;
+      }
+    },
+    set<T>(key: string, value: T): void {
+      try {
+        localStorage.setItem(prefix + key, JSON.stringify(value));
+      } catch {
+        // Out of quota or blocked: keep it for the session so the UI still
+        // reflects what the user chose.
+        mem.set(key, value);
+      }
+      for (const cb of listeners) cb(key);
+    },
+    onChange(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+}

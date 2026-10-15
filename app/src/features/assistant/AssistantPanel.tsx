@@ -37,6 +37,14 @@ export interface AssistantPanelProps {
   onOpenAlert?: (alert: Alert) => void;
   /** Where "See all AI activity" goes. */
   onOpenAudit?: () => void;
+  /**
+   * Ask the configured model. Absent means there is nothing to ask — the
+   * composer is then not rendered at all rather than accepting a question it
+   * would silently drop.
+   */
+  onAsk?: (question: string) => Promise<string>;
+  /** Where the "no model" note sends someone to configure one. */
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -78,17 +86,43 @@ export function suggestionsFor(page: string): readonly string[] {
 }
 
 export function AssistantPanel({
-  page, ai, alerts, context, onClose, onOpenAlert, onOpenAudit,
+  page, ai, alerts, context, onClose, onOpenAlert, onOpenAudit, onAsk,
+  onOpenSettings,
 }: AssistantPanelProps) {
   const [tab, setTab] = useState<"needs" | "assistant">("assistant");
   const [draft, setDraft] = useState("");
+  const [turns, setTurns] = useState<readonly { role: "you" | "model"; text: string }[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState("");
   const { leaving, dismiss } = useDismiss(onClose);
+
+  const send = async () => {
+    const q = draft.trim();
+    if (!q || !onAsk || asking) return;
+    setDraft("");
+    setFailed("");
+    setTurns((t) => [...t, { role: "you", text: q }]);
+    setAsking(true);
+    try {
+      const answer = await onAsk(q);
+      setTurns((t) => [...t, { role: "model", text: answer }]);
+    } catch (e) {
+      // The endpoint's own words. "Something went wrong" would leave a user
+      // unable to tell a wrong address from a model that is still loading.
+      setFailed(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAsking(false);
+    }
+  };
 
   const needs = useMemo(
     () => alerts.filter((a) => a.alert.risk_label !== "FYI"),
     [alerts],
   );
-  const available = ai.available();
+  // One truth for the whole panel: can it answer? A model that is configured
+  // but unreachable from here (no `onAsk`) cannot, and showing a composer for
+  // it would accept questions nothing will ever read.
+  const available = ai.available() && !!onAsk;
 
   return (
     <aside
@@ -181,6 +215,12 @@ export function AssistantPanel({
             context={context}
             draft={draft}
             onDraft={setDraft}
+            turns={turns}
+            asking={asking}
+            failed={failed}
+            onSend={() => void send()}
+            canSend={!!onAsk}
+            onOpenSettings={onOpenSettings}
           />
         )}
       </div>
@@ -255,13 +295,21 @@ function NeedsYou({
 }
 
 function Assistant({
-  page, available, context, draft, onDraft,
+  page, available, context, draft, onDraft, turns, asking, failed, onSend,
+  canSend, onOpenSettings,
 }: {
   page: string;
   available: boolean;
   context: readonly AssistantContext[];
   draft: string;
   onDraft: (v: string) => void;
+  turns: readonly { role: "you" | "model"; text: string }[];
+  asking: boolean;
+  failed: string;
+  onSend: () => void;
+  /** False when nothing can answer, so the composer is not rendered. */
+  canSend: boolean;
+  onOpenSettings?: () => void;
 }) {
   return (
     <div style={{ display: "grid", gap: "var(--sp-3)", alignContent: "start" }}>
@@ -337,7 +385,46 @@ function Assistant({
               </button>
             ))}
           </div>
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+          {turns.length > 0 ? (
+            <ol
+              data-testid="assistant-transcript"
+              style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "var(--sp-2)" }}
+            >
+              {turns.map((t, i) => (
+                <li
+                  key={`${i}-${t.role}`}
+                  data-testid={`turn-${t.role}`}
+                  style={{
+                    padding: "var(--sp-2) var(--sp-3)", borderRadius: "var(--r-md)",
+                    background: t.role === "you" ? "var(--neutral-bg)" : "var(--bg)",
+                    border: "1px solid var(--ln)",
+                    color: t.role === "you" ? "var(--mut)" : "var(--ink)",
+                    whiteSpace: "pre-wrap",
+                  }}
+                  className="t-body"
+                >
+                  {/* The model's text, rendered as text. It is not markup and
+                      it is not an instruction to this App. */}
+                  {t.text}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {asking ? (
+            <span className="t-meta" data-testid="assistant-asking" style={{ color: "var(--dim)" }}>
+              Asking the model…
+            </span>
+          ) : null}
+          {failed ? (
+            <span className="t-meta" data-testid="assistant-failed" style={{ color: "var(--hot)" }}>
+              {failed}
+            </span>
+          ) : null}
+          {canSend ? (
+          <form
+            style={{ display: "flex", gap: "var(--sp-2)" }}
+            onSubmit={(e) => { e.preventDefault(); onSend(); }}
+          >
             <input
               className="t-body"
               data-testid="assistant-input"
@@ -352,7 +439,23 @@ function Assistant({
                 color: "var(--ink)",
               }}
             />
-          </div>
+            <button
+              type="submit"
+              className="t-body press"
+              data-testid="assistant-send"
+              disabled={asking || draft.trim() === ""}
+              style={{
+                height: "var(--control-lg)", padding: "0 var(--sp-3)",
+                border: "none", borderRadius: "var(--r-md)",
+                background: "var(--brand)", color: "var(--on-accent)",
+                cursor: asking ? "not-allowed" : "pointer",
+                opacity: asking || draft.trim() === "" ? 0.5 : 1,
+              }}
+            >
+              Ask
+            </button>
+          </form>
+          ) : null}
         </>
       ) : (
         <div
@@ -373,6 +476,21 @@ function Assistant({
             Symbiot at a local model to turn this on — nothing is sent anywhere
             until you do.
           </p>
+          {onOpenSettings ? (
+            <button
+              type="button"
+              className="t-body press"
+              data-testid="assistant-open-settings"
+              onClick={onOpenSettings}
+              style={{
+                justifySelf: "start", height: "var(--hit-min)", padding: "0 var(--sp-3)",
+                border: "1px solid var(--ln)", borderRadius: "var(--r-md)",
+                background: "transparent", color: "var(--ink)", cursor: "pointer",
+              }}
+            >
+              Open settings
+            </button>
+          ) : null}
         </div>
       )}
     </div>

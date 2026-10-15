@@ -84,11 +84,48 @@ describe("with a model", () => {
   it("offers the screen's own suggestions, and fills the composer", async () => {
     render(
       <AssistantPanel page="plans" ai={WITH_MODEL} alerts={[]} context={[]}
-                      onClose={vi.fn()} />,
+                      onAsk={async () => "an answer"} onClose={vi.fn()} />,
     );
     expect(screen.getByTestId("model-badge").textContent).toContain("LOCAL");
     await userEvent.click(screen.getByText("How do I undo this?"));
     expect(screen.getByTestId("assistant-input")).toHaveValue("How do I undo this?");
+  });
+});
+
+describe("asking", () => {
+  it("shows the question, then the answer", async () => {
+    render(
+      <AssistantPanel page="home" ai={WITH_MODEL} alerts={[]} context={[]}
+                      onAsk={async (q) => `you asked: ${q}`} onClose={vi.fn()} />,
+    );
+    await userEvent.type(screen.getByTestId("assistant-input"), "what is open?");
+    await userEvent.click(screen.getByTestId("assistant-send"));
+    const turns = screen.getByTestId("assistant-transcript").textContent ?? "";
+    expect(turns).toContain("what is open?");
+    expect(turns).toContain("you asked: what is open?");
+  });
+
+  it("a failure says what the endpoint said", async () => {
+    // "Something went wrong" leaves a user unable to tell a wrong address
+    // from a model that is still loading.
+    render(
+      <AssistantPanel
+        page="home" ai={WITH_MODEL} alerts={[]} context={[]} onClose={vi.fn()}
+        onAsk={async () => { throw new Error("No answer after 60 seconds."); }}
+      />,
+    );
+    await userEvent.type(screen.getByTestId("assistant-input"), "hello");
+    await userEvent.click(screen.getByTestId("assistant-send"));
+    expect(screen.getByTestId("assistant-failed").textContent)
+      .toBe("No answer after 60 seconds.");
+  });
+
+  it("a configured model with no way to reach it offers no composer", () => {
+    render(
+      <AssistantPanel page="home" ai={WITH_MODEL} alerts={[]} context={[]}
+                      onClose={vi.fn()} />,
+    );
+    expect(screen.queryByTestId("assistant-input")).toBeNull();
   });
 });
 

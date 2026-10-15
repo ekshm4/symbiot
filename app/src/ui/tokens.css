@@ -260,6 +260,61 @@ input, textarea, select {
   font-size: 1rem;
 }
 
+/* Form controls, in the design's own surfaces.
+ *
+ * Unstyled, a <select> is the OS widget: a white box with a blue tick in the
+ * middle of a near-black cockpit. These rules are the design system applied
+ * where the browser would otherwise apply its own — base elements rather than
+ * a component, because every screen that grows a field should get it without
+ * remembering to. */
+input[type="text"], input[type="password"], input[type="search"],
+input[type="number"], input[type="url"], input:not([type]), textarea, select {
+  min-height: var(--control-lg);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--ln);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.8125rem;
+}
+
+textarea {
+  padding: var(--sp-2) var(--sp-3);
+  line-height: 1.5;
+}
+
+select {
+  /* The native arrow is drawn in the OS colour, which is the one part of the
+   * widget that cannot be themed; this replaces it. */
+  appearance: none;
+  padding-right: var(--sp-6);
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) calc(50% + 2px),
+    calc(100% - 13px) calc(50% + 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+input[type="checkbox"], input[type="radio"] {
+  /* The brand colour on the tick, in both themes, rather than the OS blue. */
+  accent-color: var(--brand);
+  width: 1.125rem;
+  height: 1.125rem;
+  justify-self: start;
+}
+
+input::placeholder, textarea::placeholder {
+  color: var(--dim);
+}
+
+input:disabled, select:disabled, textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 button, [role="button"] {
   user-select: none;
   -webkit-user-select: none;

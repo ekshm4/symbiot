@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ResizeBorders } from "./shell/TitleBar";
 import { createThemeService } from "./shell/ThemeService";
-import { createMemorySettings } from "./shell/settings";
+import { createLocalSettings } from "./shell/settings";
+import type { SettingsStore } from "./shell/settings";
 import { TopBar } from "./shell/TopBar";
 import { Sidebar } from "./shell/Sidebar";
 import { createFakeWindowApi, type WindowApi } from "./shell/windowApi";
@@ -63,7 +64,7 @@ const NOT_BUILT: Record<string, { purpose: string; blockedOn?: string | null }> 
   },
 };
 import { createNavigator, initialView } from "./shell/Navigator";
-import { useNavigatorShortcuts } from "./shell/shortcuts";
+import { useNavigatorShortcuts, useSettingsShortcut } from "./shell/shortcuts";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
 import type { Alert } from "./features/user-layer/types";
 import { createVisualViews, type VisualViewData } from "./features/visual/views";
@@ -78,6 +79,11 @@ import { useRulesData } from "./features/rules/useRulesData";
 import { CoreView } from "./features/core/CoreView";
 import { ModulesView } from "./features/modules/ModulesView";
 import { ReviewView } from "./features/review/ReviewView";
+import { SettingsView } from "./features/settings/SettingsView";
+import { loadAi, saveAi, staysOnThisMachine } from "./features/settings/ai";
+import type { AiSettings } from "./features/settings/ai";
+import { createAiExplainer } from "./features/settings/explainer";
+import { complete } from "./features/settings/connection";
 import type { TriageAction } from "./features/user-layer/alerts/live";
 import { RiverView } from "./features/river/RiverView";
 import { useRiverData } from "./features/river/useRiverData";
@@ -125,6 +131,8 @@ export interface AppProps {
    * went nowhere would be worse than none.
    */
   setAlertStatus?: (alert: Alert, action: TriageAction) => Promise<void>;
+  /** The settings store. Injected by tests; the window uses localStorage. */
+  settings?: SettingsStore;
   /** Shown in the top bar's machine pill. */
   machineName?: string;
   /** Demo rows for the two screens that read through their own hooks. */
@@ -166,7 +174,8 @@ function UserLayerNow({
 
 export function App({
   agent, windowApi, closeToTray = false, actions = null, pollAlerts,
-  setAlertStatus, machineName, demoVisual, demoAudit, demoRules, demoPlans,
+  setAlertStatus, settings, machineName, demoVisual, demoAudit, demoRules,
+  demoPlans,
 }: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   // One service for the window: the status bar's Dark and Pro toggles both
@@ -177,10 +186,24 @@ export function App({
   // real limitation rather than a stub: the alternative is a toggle that
   // silently does nothing, and this one at least does what it says until the
   // window closes.
+  // One store for the window, backed by localStorage so a preference survives
+  // closing it. Still not the `app.toml` the interface describes — that needs
+  // the Tauri side — but the keys are the same dotted paths, so the file can
+  // take over later without a screen moving.
+  const settingsStore = useMemo(() => settings ?? createLocalSettings(), [settings]);
   const themeService = useMemo(
-    () => createThemeService({ settings: createMemorySettings(), root: document.documentElement }),
-    [],
+    () => createThemeService({ settings: settingsStore, root: document.documentElement }),
+    [settingsStore],
   );
+
+  // What the Assistant is allowed to use. `enabled` is false until a human
+  // turns it on, so the App starts with nothing that could leave the machine.
+  const [ai, setAi] = useState<AiSettings>(() => loadAi(settingsStore));
+  const saveAiSettings = useCallback((next: AiSettings): boolean => {
+    // `saveAi` throws with the reason; the screen catches it and shows it.
+    setAi(saveAi(settingsStore, next));
+    return true;
+  }, [settingsStore]);
   const [status, setStatus] = useState<AgentStatus | null>(agent?.status() ?? null);
   const [collapsed, setCollapsed] = useState(false);
   // `#ask=1` opens the Assistant with the window, which is what makes a
@@ -206,6 +229,7 @@ export function App({
   const [target, setTarget] = useState(() => nav.current());
   useEffect(() => nav.onChange(setTarget), [nav]);
   useNavigatorShortcuts({ nav });
+  useSettingsShortcut(useCallback(() => nav.go("settings"), [nav]));
   const activeId = target.viewId;
 
   useEffect(() => {
@@ -231,6 +255,14 @@ export function App({
       },
     }),
     [],
+  );
+
+  // The explainer the alert cards use. It is the no-model one until Settings
+  // has an endpoint, a model AND the switch on — so every Explain button goes
+  // back to the honest route the moment any of the three is missing.
+  const explainer = useMemo<AiExplainer>(
+    () => (ai.enabled ? createAiExplainer(ai) : noModel),
+    [ai, noModel],
   );
 
   // Live data for the Globe and the Services Tree.
@@ -382,6 +414,34 @@ export function App({
       <ReviewView alerts={home.alerts} onLabel={setAlertStatus} />
     ));
 
+    // Settings is not in `NAV` — the design keeps it off the nav list and
+    // reaches it from the sidebar's foot and Ctrl+, — so it is registered
+    // directly, with `area: "none"`, which keeps it out of the sidebar while
+    // leaving it a real, deep-linkable view.
+    r.register({
+      id: "settings",
+      title: "Settings",
+      icon: "Settings",
+      area: "settings",
+      order: 0,
+      render: () => (
+        <SettingsView
+          ai={ai}
+          onAi={saveAiSettings}
+          appearance={{
+            theme: themeService.theme(),
+            viewMode: themeService.viewMode(),
+            motion: themeService.motion(),
+          }}
+          onAppearance={(next) => {
+            themeService.setTheme(next.theme);
+            themeService.setViewMode(next.viewMode);
+            themeService.setMotion(next.motion);
+          }}
+        />
+      ),
+    });
+
     design("rules", () => <RulesView rules={rules.rules} error={rules.error} />);
     design("audit", () => (
       <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
@@ -395,7 +455,7 @@ export function App({
         // `Date.now()` in the factory froze every relative time on the page at
         // the moment the App started, so "2 minutes ago" stayed 2 minutes ago
         // for the rest of the session.
-        <UserLayerNow agent={agent} ai={noModel} pollAlerts={pollAlerts} />
+        <UserLayerNow agent={agent} ai={explainer} pollAlerts={pollAlerts} />
       )),
     );
 
@@ -424,14 +484,21 @@ export function App({
 
     return r;
   }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto, audit, rules,
-      actions, plansData, planId, status, river.events, river.nowMs, setAlertStatus]);
+      actions, plansData, planId, status, river.events, river.nowMs, setAlertStatus,
+      ai, saveAiSettings, themeService]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 
   // A view that was registered and then went away (a feature failed to
   // register) would leave `activeId` pointing at nothing, so the host falls
   // back to the first view rather than rendering a blank pane.
-  const active = views.some((v) => v.id === activeId) ? activeId : views[0]?.id ?? "";
+  // A view the sidebar does not list is still a view: Settings is reached
+  // from the sidebar's foot, from Ctrl+, and from `#view=settings`, and
+  // falling back to Home because it is not IN the list would make all three
+  // silently land somewhere else.
+  const active = registry.get(activeId)
+    ? activeId
+    : views.some((v) => v.id === activeId) ? activeId : views[0]?.id ?? "";
 
   return (
     <div
@@ -461,6 +528,8 @@ export function App({
           badges={home.badges}
           collapsed={collapsed}
           onToggleCollapse={() => setCollapsed((c) => !c)}
+          onOpenSettings={() => goto("settings")}
+          settingsActive={active === "settings"}
         />
         <main
           style={{
@@ -479,7 +548,7 @@ export function App({
         {askOpen ? (
           <AssistantPanel
             page={active}
-            ai={noModel}
+            ai={explainer}
             alerts={home.alerts}
             // What the assistant is looking at. The screen is always in it,
             // because "what am I looking at" is the first thing anyone asks.
@@ -490,6 +559,21 @@ export function App({
                 label: machineName ?? (agent ? agent.info.hostname : "no Agent"),
               },
             ]}
+            onAsk={
+              ai.enabled
+                ? async (q) => complete(
+                    ai,
+                    [{ role: "user", content: q }],
+                    // P5: the screen name is context, and it is sent only
+                    // when the user asked for context to be sent.
+                    `${navItem(active)?.title ?? active} in Symbiot`,
+                  )
+                : undefined
+            }
+            onOpenSettings={() => {
+              setAskOpen(false);
+              goto("settings");
+            }}
             onClose={() => setAskOpen(false)}
             onOpenAlert={() => {
               setAskOpen(false);
@@ -511,7 +595,13 @@ export function App({
         // cannot check for themselves, so a caller that forgot to pass these
         // gets no badge rather than a reassuring one. Both are false today
         // because no cloud model and no remote Agent are configured.
-        outbound={{ cloudModels: [], remoteAgents: [] }}
+        // The one claim a user cannot check for themselves, so it is DERIVED.
+        // A model on a hosted endpoint makes "nothing leaves this machine"
+        // false, and the badge has to say so while it is on.
+        outbound={{
+          cloudModels: ai.enabled && !staysOnThisMachine(ai) ? [ai.model] : [],
+          remoteAgents: [],
+        }}
         theme={themeService}
         onProposeCapture={
           agent

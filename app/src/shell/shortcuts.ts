@@ -94,3 +94,28 @@ export function useNavigatorShortcuts({
     return () => host.removeEventListener("keydown", onKeyDown);
   }, [nav, enabled, target]);
 }
+
+/**
+ * Ctrl/⌘+, — the settings shortcut every desktop app has.
+ *
+ * Separate from `useNavigatorShortcuts` because it is not navigation history:
+ * it is one key opening one screen, and folding it in would make a hook named
+ * for the Navigator do something else as well.
+ */
+export function useSettingsShortcut(
+  open: () => void,
+  { enabled = true, target }: { enabled?: boolean; target?: NavigatorShortcutOptions["target"] } = {},
+): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const host = target ?? window;
+    const onKeyDown = (e: Event) => {
+      const ev = e as KeyboardEvent;
+      if (ev.key !== "," || !(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+      ev.preventDefault();
+      open();
+    };
+    host.addEventListener("keydown", onKeyDown);
+    return () => host.removeEventListener("keydown", onKeyDown);
+  }, [open, enabled, target]);
+}

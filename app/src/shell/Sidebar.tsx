@@ -22,6 +22,15 @@ export interface SidebarProps {
   badges?: Readonly<Record<string, number>>;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  /**
+   * Open Settings. Its own control at the foot rather than a nav entry,
+   * because the design keeps it out of the seven groups — and because a
+   * settings screen in the middle of the "See" list is a settings screen
+   * people stop finding.
+   */
+  onOpenSettings?: () => void;
+  /** True while Settings is the screen on display. */
+  settingsActive?: boolean;
 }
 
 /** Views grouped by `section`, in registry order, sections in first-seen order. */
@@ -44,6 +53,7 @@ export function groupBySection(
 
 export function Sidebar({
   views, activeId, onSelect, badges = {}, collapsed = false, onToggleCollapse,
+  onOpenSettings, settingsActive = false,
 }: SidebarProps) {
   const groups = groupBySection(views);
 
@@ -99,6 +109,34 @@ export function Sidebar({
           </div>
         ))}
       </div>
+
+      {onOpenSettings ? (
+        <button
+          type="button"
+          className="t-body press"
+          data-testid="open-settings"
+          onClick={onOpenSettings}
+          aria-label="Settings"
+          aria-current={settingsActive ? "page" : undefined}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "var(--sp-2)",
+            width: "100%",
+            minHeight: "var(--hit-min)",
+            padding: "0 var(--sp-3)",
+            border: "none",
+            borderTop: "1px solid var(--ln-soft)",
+            background: settingsActive ? "var(--brand-tint)" : "transparent",
+            color: settingsActive ? "var(--ink)" : "var(--mut)",
+            cursor: "pointer",
+            textAlign: "left",
+          }}
+        >
+          <span style={{ display: "flex" }}><Icon name="Settings" size={16} /></span>
+          {collapsed ? null : <span>Settings</span>}
+        </button>
+      ) : null}
 
       {onToggleCollapse ? (
         <button

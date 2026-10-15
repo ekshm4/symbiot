@@ -19,6 +19,7 @@
 // It is only reached when there is no bridge. With a bridge the App shows the
 // real Agent and none of this is loaded.
 
+import type { AgentStatus } from "../contracts/types";
 import type { AuditRecord, Plan } from "../features/actions/types";
 import type { RuleRow } from "../features/rules/RulesView";
 import type { Alert } from "../features/user-layer/types";
@@ -329,8 +330,19 @@ export const DEMO_PLANS: readonly Plan[] = [
  * the screen. Labelled demo like everything else here — the machine pill says
  * so and the status bar still reads OFFLINE.
  */
-export const DEMO_STATUS = {
+export const DEMO_STATUS: Partial<AgentStatus> = {
   events_per_sec: 4.2,
+  // The fallback capture path, which is what an unprivileged run really gets.
+  modules: [
+    {
+      id: "capture.process_poll",
+      enabled: true,
+      health: "degraded",
+      note:
+        "/proc poller — NOT ebpf-process: it MISSES processes that live and "
+        + "exit between two passes",
+    },
+  ],
   capture_sources: {
     process: { eps_limit: 500, dropped: 0, admitted: 1842 },
     network: { eps_limit: 500, dropped: 14, admitted: 9603 },
@@ -341,4 +353,4 @@ export const DEMO_STATUS = {
     file: { eps_limit: 300, dropped: 0, admitted: 128 },
   },
   dropped: 14,
-} as const;
+};

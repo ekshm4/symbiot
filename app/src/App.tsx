@@ -45,14 +45,6 @@ const NOT_BUILT: Record<string, { purpose: string; blockedOn?: string | null }> 
     purpose: "What each program may reach, and what Symbiot itself may send.",
     blockedOn: "the policy store, which is a later increment.",
   },
-  modules: {
-    purpose: "The detectors and responders this Agent is running.",
-    blockedOn: null,
-  },
-  review: {
-    purpose: "Label what Symbiot got wrong, so the next model learns from it.",
-    blockedOn: "the training label store, which arrives with the anomaly model.",
-  },
   training: {
     purpose: "What the local model has learnt from this machine.",
     blockedOn: "the anomaly model — there is no ML detector in this build.",
@@ -84,6 +76,9 @@ import { usePlansData } from "./features/plans/usePlansData";
 import { RulesView } from "./features/rules/RulesView";
 import { useRulesData } from "./features/rules/useRulesData";
 import { CoreView } from "./features/core/CoreView";
+import { ModulesView } from "./features/modules/ModulesView";
+import { ReviewView } from "./features/review/ReviewView";
+import type { TriageAction } from "./features/user-layer/alerts/live";
 import { RiverView } from "./features/river/RiverView";
 import { useRiverData } from "./features/river/useRiverData";
 import { useAuditData } from "./features/audit/useAuditData";
@@ -122,6 +117,14 @@ export interface AppProps {
    * showing an empty inbox.
    */
   pollAlerts?: () => Promise<readonly Alert[]>;
+  /**
+   * Record a triage decision, for Review & label. Supplied by the host for the
+   * same reason as `pollAlerts`: `alerts.set_status` is a top-level method.
+   *
+   * Absent, the review queue is read-only and says so — labels that silently
+   * went nowhere would be worse than none.
+   */
+  setAlertStatus?: (alert: Alert, action: TriageAction) => Promise<void>;
   /** Shown in the top bar's machine pill. */
   machineName?: string;
   /** Demo rows for the two screens that read through their own hooks. */
@@ -163,7 +166,7 @@ function UserLayerNow({
 
 export function App({
   agent, windowApi, closeToTray = false, actions = null, pollAlerts,
-  machineName, demoVisual, demoAudit, demoRules, demoPlans,
+  setAlertStatus, machineName, demoVisual, demoAudit, demoRules, demoPlans,
 }: AppProps) {
   const api = useMemo(() => windowApi ?? createFakeWindowApi(), [windowApi]);
   // One service for the window: the status bar's Dark and Pro toggles both
@@ -364,6 +367,16 @@ export function App({
       <RiverView events={river.events} alerts={home.alerts} nowMs={river.nowMs} />
     ));
 
+    // PROTECT — what is capturing and what is switched on, from
+    // `system.status`. Read-only: no tool changes any of these.
+    design("modules", () => <ModulesView status={status} />);
+
+    // LEARN — the triage queue. The same open alerts Home counted, so a
+    // decision taken here changes the number on Home at the next poll.
+    design("review", () => (
+      <ReviewView alerts={home.alerts} onLabel={setAlertStatus} />
+    ));
+
     design("rules", () => <RulesView rules={rules.rules} error={rules.error} />);
     design("audit", () => (
       <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
@@ -406,7 +419,7 @@ export function App({
 
     return r;
   }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto, audit, rules,
-      actions, plansData, planId, status, river.events, river.nowMs]);
+      actions, plansData, planId, status, river.events, river.nowMs, setAlertStatus]);
 
   const views = useMemo(() => registry.visible("main", new Set()), [registry]);
 

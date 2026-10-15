@@ -6,6 +6,7 @@ import { FakeAgentClient } from "./testkit/fakeAgent";
 import { BridgeAgentClient } from "./dev/bridgeAgent";
 import { createActionsAgent } from "./features/actions/socketAgent";
 import { queryAlerts } from "./features/user-layer";
+import { setAlertStatus } from "./features/user-layer/alerts/live";
 import {
   DEMO_AUDIT, DEMO_DESTINATIONS, DEMO_MACHINE, DEMO_ROLLUPS, DEMO_RULES,
   DEMO_PLANS, DEMO_STATUS, DEMO_TREE, demoAlerts,
@@ -90,6 +91,16 @@ createRoot(document.getElementById("root")!).render(
       agent={client}
       actions={actions}
       pollAlerts={pollAlerts}
+      // Review & label writes through the same bridge. Without one there is
+      // nothing to record a decision, and the queue says so instead of
+      // offering buttons that would go nowhere.
+      setAlertStatus={
+        bridgeClient
+          ? async (alert, action) => {
+              await setAlertStatus(bridgeClient.rpc, alert.alert.id, action);
+            }
+          : undefined
+      }
       // Without a bridge there is no Agent, so the screens stand on demo
       // data — labelled as such in the machine pill, with the status bar
       // still reading OFFLINE. Every address in it is a documentation range

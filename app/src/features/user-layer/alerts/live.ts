@@ -161,3 +161,28 @@ export async function queryAlerts(rpc: Rpc, limit = 100): Promise<Alert[]> {
   const items = Array.isArray(reply.items) ? reply.items : [];
   return items.map(toAlert).filter((a): a is Alert => a !== null);
 }
+
+/** The three decisions `alerts.set_status` takes. */
+export type TriageAction = "ack" | "resolve" | "false-positive";
+
+/**
+ * Record a triage decision.
+ *
+ * The Agent owns alert status, so this returns the alert it sends BACK rather
+ * than the one the caller hoped for — and `persisted: false` is passed on, not
+ * swallowed: a decision that is only in the Agent's memory is one a restart
+ * undoes, and the user has to be told which they got.
+ *
+ * `false-positive` is human-only and the Agent enforces it. A caller that is
+ * not a human gets `DENIED_BY_ACTOR` back, which is the correct answer and
+ * must reach the screen as itself.
+ */
+export async function setAlertStatus(
+  rpc: Rpc, id: string, action: TriageAction,
+): Promise<{ alert: Alert | null; persisted: boolean }> {
+  const reply = obj(await rpc("alerts.set_status", { id, action }));
+  return {
+    alert: toAlert(reply.alert),
+    persisted: reply.persisted === true,
+  };
+}

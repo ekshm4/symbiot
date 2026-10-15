@@ -11,7 +11,7 @@ import {
   EmptyRows, FilterChips, FilterInput, Page, PageHeader, PageTabs, StatusChip,
 } from "../../ui/page";
 import { DataTable } from "../../ui/composites";
-import { IconAsk, IconLock, IconRules, IconShield } from "../../ui/icons";
+import { Icon } from "../../ui/icons";
 import type { AuditRecord, ChainStatus } from "../actions/types";
 
 export interface AuditViewProps {
@@ -44,10 +44,10 @@ const TABS = [
 ] as const;
 
 const ACTORS = [
-  { id: "human", label: "You", icon: <IconShield size={14} /> },
-  { id: "system", label: "Symbiot", icon: <IconLock size={14} /> },
-  { id: "operator", label: "Operator", icon: <IconAsk size={14} /> },
-  { id: "rule", label: "Rules", icon: <IconRules size={14} /> },
+  { id: "human", label: "You", icon: <Icon name="ShieldCheck" size={14} /> },
+  { id: "system", label: "Symbiot", icon: <Icon name="Lock" size={14} /> },
+  { id: "operator", label: "Operator", icon: <Icon name="Sparkles" size={14} /> },
+  { id: "rule", label: "Rules", icon: <Icon name="ShieldCheck" size={14} /> },
 ];
 
 /** The actor TYPE, which is what the record stores before the colon. */
@@ -176,7 +176,7 @@ function ChainChip({ chain }: { chain: ChainStatus | null }) {
     // nothing — and a verifier whose only answer is a tick is worse than
     // none: it is a false assurance about the one log that is evidence.
     return (
-      <StatusChip tone="ok" icon={<IconShield size={13} />}>
+      <StatusChip tone="ok" icon={<Icon name="ShieldCheck" size={13} />}>
         {chain.checked === 0
           ? "nothing to verify yet"
           : `hash chain verified · ${chain.checked} entries`}

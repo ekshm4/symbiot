@@ -15,7 +15,7 @@
 // Nothing here fetches or decides. A screen passes what it has.
 
 import type { ReactNode } from "react";
-import { IconSearch } from "./icons";
+import { Icon } from "./icons";
 
 // ---------------------------------------------------------------- header
 
@@ -162,7 +162,7 @@ export function FilterInput({
         color: "var(--dim)",
       }}
     >
-      <IconSearch size={15} />
+      <Icon name="Search" size={15} />
       {/* The visible placeholder is not a label: it disappears the moment
           someone types, and a screen reader may never announce it. */}
       <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>

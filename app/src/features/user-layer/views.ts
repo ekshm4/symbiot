@@ -34,11 +34,16 @@ export function userLayerViews(render: UserLayerViewFactory): ViewDef[] {
       // Sentence case: the redesign labels navigation the way it labels
       // everything else, and SHOUTING one item in a list of ten is noise.
       title: "Alerts",
+      icon: "Bell",
       area: "main",
       // ACT is the sidebar's third group — what needs the user, after what
       // the machine is doing.
       section: "Act",
-      order: 50,
+      // After the three the design lists under Act, because this is the one
+      // screen it does not name: the design reaches alerts through Home's
+      // "Needs you" panel and the bell. A user looking for "my alerts" goes
+      // to Act, so it lives there.
+      order: 9,
       // `requires: ["agent"]` is deliberately NOT set: the inbox's empty state
       // and the "no Agent" case are different sentences, and hiding the tab
       // when no Agent is connected would tell a worried user nothing at all.

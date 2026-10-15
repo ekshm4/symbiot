@@ -7,12 +7,22 @@
 // so this file must never grow a hardcoded list of ids.
 
 import type { ReactNode } from "react";
+import type { IconName } from "../ui/icons";
 
 export type ViewArea = "main" | "canvas-mode" | "settings" | "side-panel";
 
 export interface ViewDef {
   id: string;
   title: string;
+  /**
+   * The Lucide icon the sidebar draws, by name.
+   *
+   * On the view rather than in a lookup the sidebar owns, because the
+   * design's own `NAV` carries it per view (`['globe', 'Globe', 'Globe']`) —
+   * and a feature that registers a view should not have to edit the shell to
+   * be drawn.
+   */
+  icon?: IconName;
   area: ViewArea;
   /** Tabs are sorted by this (behaviour 1). */
   order: number;

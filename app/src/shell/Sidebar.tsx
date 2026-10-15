@@ -12,7 +12,7 @@
 // forgot its section should be visibly mis-filed instead of invisible.
 
 import type { ViewDef } from "./views";
-import { VIEW_ICONS, IconChevronLeft, IconCore } from "../ui/icons";
+import { Icon } from "../ui/icons";
 
 export interface SidebarProps {
   views: readonly ViewDef[];
@@ -132,7 +132,7 @@ export function Sidebar({
               transition: "transform var(--dur-tabs) var(--ease-out)",
             }}
           >
-            <IconChevronLeft size={16} />
+            <Icon name="ArrowLeft" size={16} />
           </span>
           {collapsed ? null : <span>Collapse sidebar</span>}
         </button>
@@ -150,7 +150,7 @@ function SidebarItem({
   collapsed: boolean;
   onSelect: (id: string) => void;
 }) {
-  const Icon = VIEW_ICONS[view.id] ?? IconCore;
+
   return (
     <button
       type="button"
@@ -201,8 +201,8 @@ function SidebarItem({
           }}
         />
       ) : null}
-      <span style={{ color: active ? "var(--brand)" : "var(--dim)", display: "flex" }}>
-        <Icon size={18} />
+      <span style={{ color: active ? "var(--brand)" : "currentColor", display: "flex" }}>
+        <Icon name={view.icon ?? "Cpu"} size={18} />
       </span>
       {collapsed ? null : <span style={{ flex: 1, minWidth: 0 }}>{view.title}</span>}
       {badge !== undefined && badge > 0 ? (

@@ -16,7 +16,7 @@ import {
 } from "../../ui/page";
 import { DataTable } from "../../ui/composites";
 import { RiskBadge } from "../../ui/primitives";
-import { IconAsk, IconShield } from "../../ui/icons";
+import { Icon } from "../../ui/icons";
 
 /** One row of `rules.list`. */
 export interface RuleRow {
@@ -50,8 +50,8 @@ const TABS = [
 ] as const;
 
 const SOURCES = [
-  { id: "builtin", label: "Built-in", icon: <IconShield size={14} /> },
-  { id: "copilot", label: "Copilot", icon: <IconAsk size={14} /> },
+  { id: "builtin", label: "Built-in", icon: <Icon name="ShieldCheck" size={14} /> },
+  { id: "copilot", label: "Copilot", icon: <Icon name="Sparkles" size={14} /> },
 ];
 
 /** Where a rule came from. Anything the Agent did not attribute is built in. */

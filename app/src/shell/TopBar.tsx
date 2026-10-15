@@ -12,10 +12,7 @@
 
 import type { ReactNode } from "react";
 import { IconButton } from "../ui/components";
-import {
-  IconAlerts, IconAsk, IconChevron, IconClose, IconLogo, IconMaximize,
-  IconMinimize, IconSearch,
-} from "../ui/icons";
+import { Icon, IconLogo } from "../ui/icons";
 import type { WindowApi } from "./windowApi";
 
 export interface TopBarProps {
@@ -96,7 +93,7 @@ export function TopBar({
           }}
         >
           <span style={{ color: "var(--brand)", display: "flex" }}>
-            <IconAsk size={15} />
+            <Icon name="Sparkles" size={15} />
           </span>
           Ask
         </button>
@@ -126,7 +123,7 @@ export function TopBar({
             cursor: "pointer",
           }}
         >
-          <IconAlerts size={17} />
+          <Icon name="Bell" size={17} />
           {alertCount > 0 ? (
             <span
               aria-hidden="true"
@@ -156,9 +153,9 @@ export function TopBar({
 
       <div style={{ display: "flex", gap: 2, marginLeft: "var(--sp-1)" }}>
         {/* Each has an accessible label, enforced by IconButton's types. */}
-        <IconButton label="Minimize" icon={<IconMinimize size={16} />}
+        <IconButton label="Minimize" icon={<Icon name="Minus" size={16} />}
                     onClick={() => void api.minimize()} />
-        <IconButton label="Maximize" icon={<IconMaximize size={14} />}
+        <IconButton label="Maximize" icon={<Icon name="Square" size={14} />}
                     onClick={() => void api.toggleMaximize()} />
         {/* "Close" in both branches: `window-and-titlebar` behaviour 3 names
             it that, and whether it hides or quits is what the button does,
@@ -166,7 +163,7 @@ export function TopBar({
             name a screen-reader user cannot learn. */}
         <IconButton
           label="Close"
-          icon={<IconClose size={16} />}
+          icon={<Icon name="X" size={16} />}
           tone="hot"
           onClick={() => void api.close({ closeToTray })}
         />
@@ -203,7 +200,7 @@ function MachinePill({ machine }: { machine: string }) {
         {machine}
       </span>
       <span style={{ color: "var(--dim)", display: "flex" }}>
-        <IconChevron size={14} />
+        <Icon name="ChevronDown" size={14} />
       </span>
     </span>
   );
@@ -233,7 +230,7 @@ function CommandSearch({ onOpen }: { onOpen: () => void }) {
         textAlign: "left",
       }}
     >
-      <IconSearch size={15} />
+      <Icon name="Search" size={15} />
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" }}>
         Search actions, views, events…
       </span>

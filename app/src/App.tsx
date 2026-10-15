@@ -20,6 +20,74 @@ import { TopBar } from "./shell/TopBar";
 import { Sidebar } from "./shell/Sidebar";
 import { createFakeWindowApi, type WindowApi } from "./shell/windowApi";
 import { createViewRegistry } from "./shell/views";
+import { NAV, navItem, orderOf, sectionOf } from "./shell/nav";
+import { NotBuilt } from "./shell/NotBuilt";
+
+/**
+ * What each unbuilt screen is for, and what it is waiting on.
+ *
+ * The purposes are the design's own one-liners from `design/prototype.js`.
+ * The blockers are facts about this build, so a user reading one knows the
+ * gap is real rather than a forgotten button — and `null` means the data is
+ * already there and only the screen is missing, which is a much smaller gap
+ * and reads differently.
+ */
+const NOT_BUILT: Record<string, { purpose: string; blockedOn?: string | null }> = {
+  core: {
+    purpose:
+      "How events flow on this machine — inputs, the services that feed them, "
+      + "and the local pipeline.",
+    blockedOn:
+      "per-stage counters the Agent does not keep yet. The modules and the "
+      + "event rate are already served; the throughput between stages is not.",
+  },
+  river: {
+    purpose:
+      "Events flowing through each input right now. Anomalies are pinned where "
+      + "they happened.",
+    blockedOn: null,
+  },
+  plans: {
+    purpose: "Plan → confirm → execute. Nothing runs on its own.",
+    blockedOn: null,
+  },
+  inspect: {
+    purpose:
+      "Requests your apps make, with headers — secrets and cookies redacted "
+      + "before display.",
+    blockedOn:
+      "TLS interception, which this build does not do, and the HTTP capture "
+      + "that would feed it.",
+  },
+  privacy: {
+    purpose: "What each program may reach, and what Symbiot itself may send.",
+    blockedOn: "the policy store, which is a later increment.",
+  },
+  modules: {
+    purpose: "The detectors and responders this Agent is running.",
+    blockedOn: null,
+  },
+  review: {
+    purpose: "Label what Symbiot got wrong, so the next model learns from it.",
+    blockedOn: "the training label store, which arrives with the anomaly model.",
+  },
+  training: {
+    purpose: "What the local model has learnt from this machine.",
+    blockedOn: "the anomaly model — there is no ML detector in this build.",
+  },
+  terminal: {
+    purpose: "A shell the Agent watches, with every command recorded.",
+    blockedOn: "command capture, which needs the kernel probe.",
+  },
+  diff: {
+    purpose: "What changed on this machine, and how to put it back.",
+    blockedOn: "file capture and the checkpoint store.",
+  },
+  canvas: {
+    purpose: "Wire detections to responses without writing a rule by hand.",
+    blockedOn: "the rule editor, which is a later increment.",
+  },
+};
 import { createNavigator, initialView } from "./shell/Navigator";
 import { useNavigatorShortcuts } from "./shell/shortcuts";
 import { UserLayerView, userLayerViews } from "./features/user-layer";
@@ -210,61 +278,49 @@ export function App({
   const registry = useMemo(() => {
     const r = createViewRegistry();
 
+    // Register a view the design names. The section, the order and the icon
+    // all come from `NAV`, so a screen cannot drift out of the place the
+    // design put it — and adding one is a render function, not four fields.
+    const design = (id: string, render: () => React.ReactNode) => {
+      const item = navItem(id);
+      r.register({
+        id,
+        title: item?.title ?? id,
+        icon: item?.icon,
+        area: "main",
+        order: orderOf(id),
+        section: sectionOf(id) ?? undefined,
+        render,
+      });
+    };
+
     // OVERVIEW — the screen the window opens on. It answers "is this machine
     // all right" before anything asks the user to go looking.
-    r.register({
-      id: "home",
-      title: "Home",
-      area: "main",
-      order: 0,
-      section: "Overview",
-      render: () => <HomeView data={home} onOpen={goto} />,
-    });
+    design("home", () => <HomeView data={home} onOpen={goto} />);
 
-    // SEE — what the machine is doing.
+    // SEE. The Globe and the Services tree bring their own definitions; the
+    // helper cannot reach inside `createVisualViews`, so their section and
+    // order are set there, from the same `NAV`.
     r.registerAll(createVisualViews({ ...visual.data, actionUi: action.ui }));
 
-    r.register({
-      id: "stream",
-      title: "Event stream",
-      area: "main",
-      // After the Globe and the tree: the design puts the raw feed last in
-      // SEE, because it is where you go when the summaries were not enough.
-      order: 45,
-      section: "See",
-      render: () =>
-        agent ? (
-          <EventStreamView agent={agent} />
-        ) : (
-          <EmptyState title="No Agent connected">
-            <p className="t-body" style={{ color: "var(--mut)" }}>
-              Nothing is being recorded. The App is waiting for `symbiotd`.
-            </p>
-          </EmptyState>
-        ),
-    });
+    design("stream", () =>
+      agent ? (
+        <EventStreamView agent={agent} />
+      ) : (
+        <EmptyState title="No Agent connected">
+          <p className="t-body" style={{ color: "var(--mut)" }}>
+            Nothing is being recorded. The App is waiting for `symbiotd`.
+          </p>
+        </EmptyState>
+      ));
 
-    r.register({
-      id: "rules",
-      title: "Rules",
-      area: "main",
-      order: 55,
-      section: "Act",
-      render: () => <RulesView rules={rules.rules} error={rules.error} />,
-    });
+    design("rules", () => <RulesView rules={rules.rules} error={rules.error} />);
+    design("audit", () => (
+      <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
+    ));
 
-    r.register({
-      id: "audit",
-      title: "Audit log",
-      area: "main",
-      order: 60,
-      section: "Act",
-      render: () => (
-        <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
-      ),
-    });
-
-    // ACT — what needs the user.
+    // ACT — what needs the user. `userLayerViews` owns the alerts screen's
+    // definition, so its section and order live there.
     r.registerAll(
       userLayerViews(() => (
         // `nowMs` is read at RENDER, not captured when the registry is built.
@@ -274,6 +330,29 @@ export function App({
         <UserLayerNow agent={agent} ai={noModel} pollAlerts={pollAlerts} />
       )),
     );
+
+    // Everything else the design names. A nav entry with no screen shows what
+    // it is for and what it is waiting on, rather than being absent — a user
+    // cannot ask for what they cannot see, and meeting a whole section later
+    // by accident is worse than being told it is coming.
+    //
+    // `alerts` is the one id the design does not list: it calls the screen
+    // Home's "Needs you" panel and the bell. We register it under Act, where
+    // a user looking for "my alerts" will go.
+    for (const group of NAV) {
+      for (const item of group.items) {
+        if (r.get(item.id)) continue;
+        const spec = NOT_BUILT[item.id];
+        design(item.id, () => (
+          <NotBuilt
+            title={item.title}
+            icon={item.icon}
+            purpose={spec?.purpose ?? ""}
+            blockedOn={spec?.blockedOn ?? null}
+          />
+        ));
+      }
+    }
 
     return r;
   }, [agent, noModel, visual.data, action.ui, pollAlerts, home, goto, audit, rules]);

@@ -10,7 +10,7 @@
 // are worse than a number you can click.
 
 import type { ReactNode } from "react";
-import { IconAlertCircle, IconGlobe, IconLock, IconShield, IconStream } from "../../ui/icons";
+import { Icon } from "../../ui/icons";
 import type { HomeData } from "./useHomeData";
 
 export interface HomeViewProps {
@@ -41,7 +41,7 @@ export function HomeView({ data, onOpen }: HomeViewProps) {
           }}
         >
           <span style={{ color: tone === "ok" ? "var(--brand)" : headlineColor, display: "flex" }}>
-            {tone === "ok" ? <IconShield size={24} /> : <IconAlertCircle size={24} />}
+            {tone === "ok" ? <Icon name="ShieldCheck" size={24} /> : <Icon name="OctagonAlert" size={24} />}
           </span>
           {data.headline.text}
         </h1>
@@ -64,7 +64,7 @@ export function HomeView({ data, onOpen }: HomeViewProps) {
         <StatCard
           label="Need you"
           value={data.needYou}
-          icon={<IconAlertCircle size={16} />}
+          icon={<Icon name="OctagonAlert" size={16} />}
           tone={data.actNow > 0 ? "hot" : data.needYou > 0 ? "warn" : "ok"}
           onOpen={() => onOpen("alerts")}
           openLabel="Open alerts"
@@ -78,7 +78,7 @@ export function HomeView({ data, onOpen }: HomeViewProps) {
         <StatCard
           label="Places this machine talks to"
           value={data.destinations}
-          icon={<IconGlobe size={16} />}
+          icon={<Icon name="Globe" size={16} />}
           tone={data.flagged > 0 ? "warn" : "ok"}
           onOpen={() => onOpen("globe")}
           openLabel="Open the globe"
@@ -94,7 +94,7 @@ export function HomeView({ data, onOpen }: HomeViewProps) {
         <StatCard
           label="Programs using the network"
           value={data.programs}
-          icon={<IconStream size={16} />}
+          icon={<Icon name="Activity" size={16} />}
           tone="ok"
           onOpen={() => onOpen("services")}
           openLabel="Open the services tree"
@@ -110,7 +110,7 @@ export function HomeView({ data, onOpen }: HomeViewProps) {
         <StatCard
           label="Sent off this machine"
           value={0}
-          icon={<IconLock size={16} />}
+          icon={<Icon name="Lock" size={16} />}
           tone="ok"
           footer="127.0.0.1 only · no cloud model configured"
         />

@@ -5,7 +5,11 @@ import * as DS from './vendor/design-system';
 import { renderView } from './View';
 import { windowControl } from './desktop';
 import type { AppProps, AppState } from './types';
-import { IC, TONE, ST, STL, DIRS, SCREENS, NAV, HOME, EP, TREE, CORE, LANES, EVENTS, LIVE_EV, EV_TYPE_ICON, EV_TABS, RULES, AUDIT, ACTOR, AUD_TABS, PLANS, SUGG, ANSWERS, FALLBACK, SUBS, CTX, TREE_DEF, SITES, POLS, MODS, MROWS, LEV, SUGS, MODELS, TBLOCKS, CPS, CAN, ADDABLE, ADD_SPOTS, STRIP, ALERTS } from './data';
+import { IC, TONE, ST, STL, DIRS, SCREENS, NAV, HOME, CORE, LANES, EV_TYPE_ICON, EV_TABS, ACTOR, AUD_TABS, SUGG, ANSWERS, FALLBACK, SUBS, CTX, TREE_DEF, SITES, POLS, MROWS, LEV, SUGS, MODELS, TBLOCKS, CPS, CAN, ADDABLE, ADD_SPOTS, STRIP } from './data';
+// This machine's own data, in the same shapes the fixtures had. Every
+// table below is the Agent's answer, empty included: a fixture left in
+// place as a stand-in would render demo traffic as if it were yours.
+import { LIVE, onLiveChange } from '../live/tables';
 import './styles/pseudo.css';
 import SettingsPanel from './settings/SettingsPanel';
 import { loadSettings, saveSettings, type Settings } from './settings/config';
@@ -36,7 +40,7 @@ export default class App extends React.Component<AppProps, AppState> {
             palOpen: false, pq: '', pIdx: 0, now: Date.now(), cp: 1,
             needs: ['sysupd', 'sofia', 'mic', 'ashburn'], leaving: [],
             gTab: 'Endpoints', gView: 'Map', gQuery: '', gSel: 'moscow', tSel: 'sysupd', lane: 'net',
-            events: EVENTS.slice(), fresh: null, evTab: 'all', evV: [], evQ: '',
+            fresh: null, evTab: 'all', evV: [], evQ: '',
             ruleOn: { 'R-001': true, 'R-002': true, 'R-003': true, 'R-102': true, 'R-104': true }, ruleTab: 'all', ruleSrc: [], ruleQ: '',
             audTab: 'all', audActors: [], audQ: '',
             planSel: 'docker', dockerDone: 2, planBusy: false, planCancelled: false, hide: false,
@@ -52,7 +56,9 @@ export default class App extends React.Component<AppProps, AppState> {
     }
     componentDidMount() {
         this.tick = setInterval(() => this.setState({ now: Date.now() }), 1000);
-        this.live = setInterval(() => this.pushEvent(), 7000);
+        // Re-render when the Agent answers. The tables are module state, so
+        // this is the one subscription that keeps every screen current.
+        this.offLive = onLiveChange(() => this.setState({ now: Date.now() }));
         this.onKey = (e: any) => {
             if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); this.go('settings'); return; }
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -83,7 +89,7 @@ export default class App extends React.Component<AppProps, AppState> {
         if (this.state.screen === 'home')
             this.countUp();
     }
-    componentWillUnmount() { this.aiAbort?.abort(); this.aiRequest++; clearInterval(this.tick); clearInterval(this.live); clearInterval(this.typer); clearTimeout(this.vpT); document.removeEventListener('keydown', this.onKey); document.removeEventListener('pointerdown', this.onDown); cancelAnimationFrame(this.gRaf); cancelAnimationFrame(this.cuRaf); }
+    componentWillUnmount() { this.aiAbort?.abort(); this.aiRequest++; clearInterval(this.tick); this.offLive?.(); clearInterval(this.typer); clearTimeout(this.vpT); document.removeEventListener('keydown', this.onKey); document.removeEventListener('pointerdown', this.onDown); cancelAnimationFrame(this.gRaf); cancelAnimationFrame(this.cuRaf); }
     componentDidUpdate(pp: any) {
         const p = this.props;
         pp = this.prevP || p;
@@ -127,14 +133,10 @@ export default class App extends React.Component<AppProps, AppState> {
         this.cuRaf = requestAnimationFrame(step);
     }
     pushEvent() {
-        if (this.state.demo !== 'live')
-            return;
-        const t = LIVE_EV[Math.floor(Math.random() * LIVE_EV.length)];
-        const d = new Date();
-        const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map((n: any) => String(n).padStart(2, '0')).join(':');
-        const ev: any = { id: 'l' + Date.now(), time, type: t[0], prog: t[1], pid: t[2], what: t[3], verdict: '' };
-        this.setState((s: any) => ({ events: [ev].concat(s.events).slice(0, 40), fresh: ev.id }));
-        setTimeout(() => this.setState((s: any) => (s.fresh === ev.id ? { fresh: null } : null)), 1400);
+        // The prototype invented an event every tick from a table of four.
+        // Events now arrive from the Agent's own push channel and land in
+        // `LIVE.events`; a synthetic one here would be traffic this machine
+        // never had, in the view people check to see what it did.
     }
     go(screen: any) { this.cancelConnectedAsk(); this.setState({ screen, palOpen: false, msgs: this.state.screen === screen ? this.state.msgs : [] }); }
     updateSettings = (value: Settings): boolean => {
@@ -249,7 +251,7 @@ export default class App extends React.Component<AppProps, AppState> {
         const n = this.state.cvNodes.find((x: any) => x.id === id) || { x: 0, y: 0 };
         return { x: n.x, y: n.y };
     } if (vp === 'tree')
-        return TREE_DEF(TREE.find((n: any) => n.id === id)); const c = CORE.find((n: any) => n.id === id); return { x: c.x, y: c.y }; }
+        return TREE_DEF(LIVE.tree.find((n: any) => n.id === id)); const c = CORE.find((n: any) => n.id === id); return { x: c.x, y: c.y }; }
     drawGlobe(t: any) {
         const reducedMotion = this.motionQuery.matches;
         if (reducedMotion) t = 0;
@@ -309,7 +311,7 @@ export default class App extends React.Component<AppProps, AppState> {
         const center: any = [-this.rot[0], -this.rot[1]];
         const vis = (ll: any) => !globe || d3.geoDistance(ll, center) < Math.PI / 2 - 0.02;
         this.hits = [];
-        EP.forEach((e: any, i: any) => {
+        LIVE.ep.forEach((e: any, i: any) => {
             const ll: any = [e.lon, e.lat];
             const sel = this.state.gSel === e.id;
             const tone = col(e.status === 'flagged' ? '--error-text' : e.status === 'watch' ? '--warning-text' : '--gray-9');
@@ -405,7 +407,7 @@ export default class App extends React.Component<AppProps, AppState> {
             const active = scr === n.id;
             if (active)
                 hlY = y;
-            const badge = n.id === 'home' ? needCount : n.id === 'globe' ? 2 : n.id === 'plans' ? (PLANS[0].status === 'Awaiting you' && !s.planCancelled && s.dockerDone < 4 ? 1 : 0) : n.id === 'review' ? Object.keys(SUGS).filter((k: any) => !s.labels[k]).length : n.id === 'modules' ? 1 : 0;
+            const badge = n.id === 'home' ? needCount : n.id === 'globe' ? 2 : n.id === 'plans' ? (LIVE.plans[0].status === 'Awaiting you' && !s.planCancelled && s.dockerDone < 4 ? 1 : 0) : n.id === 'review' ? Object.keys(SUGS).filter((k: any) => !s.labels[k]).length : n.id === 'modules' ? 1 : 0;
             navItems.push({ isHead: false, isItem: true, label: SCREENS[n.id], mask: IC(n.icon), go: () => this.go(n.id), weight: active ? 500 : 400, iconOp: active ? 1 : 0.6,
                 showLabel: s.side, hasBadge: s.side && badge > 0, badge, c: TONE[n.id === 'home' || n.id === 'globe' ? 'error' : 'warning'] });
             y += 34;
@@ -413,7 +415,7 @@ export default class App extends React.Component<AppProps, AppState> {
         // home cards
         const cp = s.cp;
         const sp = (arr: any) => { const mx = Math.max(...arr), mn = Math.min(...arr); return arr.map((v: any, i: any) => (i ? 'L' : 'M') + (i * 120 / (arr.length - 1)).toFixed(1) + ' ' + (32 - (v - mn) / ((mx - mn) || 1) * 28).toFixed(1)).join(' '); };
-        const evCount = 1285 + (s.events.length - EVENTS.length);
+        const evCount = 1285 + (s.events.length - LIVE.events.length);
         const homeCards = [
             { label: 'Events today', mask: IC('activity'), val: Math.round(evCount * cp).toLocaleString(), numColor: 'var(--text-primary)', spark: sp([9, 8, 8.5, 7, 7.4, 6, 6.6, 5.8, 6.2, 5.4, 5.9, 5]), sparkColor: 'var(--gray-9)', c: TONE.success, chip: '+8% vs yesterday', note: 'captured · redacted first', pro: 'p95 4ms · 0 dropped', go: () => this.go('events') },
             { label: 'Need you', mask: IC('bell'), val: String(Math.round(needCount * cp)), numColor: needCount ? 'var(--error-text)' : 'var(--text-primary)', spark: sp([2, 3, 2.5, 2, 2.6, 3.5, 3, 4, 4.4, 4.2, 5, 5.6]), sparkColor: 'var(--error-text)', c: actNow ? TONE.error : TONE.neutral, chip: actNow + ' act now', note: watch + ' watch', pro: 'oldest open 6 min', go: () => this.setState({ askOpen: true, askTab: 'needs' }) },
@@ -424,32 +426,32 @@ export default class App extends React.Component<AppProps, AppState> {
         const gq = s.gQuery.toLowerCase();
         let gList;
         if (s.gTab === 'Endpoints') {
-            gList = EP.filter((e: any) => !gq || (e.city + e.proc + e.ip + e.host).toLowerCase().includes(gq)).map((e: any) => ({ id: e.id, badge: e.cc, title: e.city, sub: e.host + ' · ' + e.proc, meta: e.conns + ' connection' + (e.conns > 1 ? 's' : ''), tag: STL[e.status], c: TONE[ST[e.status]] }));
+            gList = LIVE.ep.filter((e: any) => !gq || (e.city + e.proc + e.ip + e.host).toLowerCase().includes(gq)).map((e: any) => ({ id: e.id, badge: e.cc, title: e.city, sub: e.host + ' · ' + e.proc, meta: e.conns + ' connection' + (e.conns > 1 ? 's' : ''), tag: STL[e.status], c: TONE[ST[e.status]] }));
         }
         else {
             const g: any = {};
-            EP.forEach((e: any) => { (g[e.proc] = g[e.proc] || []).push(e); });
+            LIVE.ep.forEach((e: any) => { (g[e.proc] = g[e.proc] || []).push(e); });
             gList = Object.keys(g).filter((k: any) => !gq || k.toLowerCase().includes(gq)).map((k: any) => { const es = g[k]; const st = es.some((e: any) => e.status === 'flagged') ? 'flagged' : es.some((e: any) => e.status === 'watch') ? 'watch' : 'ok'; return { id: es[0].id, badge: String(es.length), title: k, sub: es.map((e: any) => e.city).join(' · '), meta: 'pid ' + es[0].pid, tag: STL[st], c: TONE[ST[st]] }; });
         }
         gList = gList.map((g: any, i: any) => {
             const sel = g.id === s.gSel;
             return { ...g, delay: (i * 30) + 'ms', bg: sel ? 'var(--sym-panel)' : 'transparent', ring: sel ? 'var(--shadow-sm)' : 'none', pick: () => this.setState({ gSel: g.id }),
-                explain: (e: any) => { e.stopPropagation(); const ep = EP.find((x: any) => x.id === g.id); this.setState({ gSel: g.id }); this.ask(s.gTab !== 'Endpoints' ? 'What is ' + g.title + ' connecting to?' : ep.id === 'moscow' ? 'Why is Moscow flagged?' : ep.id === 'ashburn' ? 'Is Ashburn safe?' : 'Explain the connection to ' + ep.city); } };
+                explain: (e: any) => { e.stopPropagation(); const ep = LIVE.ep.find((x: any) => x.id === g.id); this.setState({ gSel: g.id }); this.ask(s.gTab !== 'Endpoints' ? 'What is ' + g.title + ' connecting to?' : 'Explain the connection to ' + (ep ? ep.city : g.title)); } };
         });
-        const ge = EP.find((e: any) => e.id === s.gSel) || EP[0];
+        const ge = LIVE.ep.find((e: any) => e.id === s.gSel) || LIVE.ep[0];
         const gSelItem: any = { ...ge, tag: STL[ge.status], c: TONE[ST[ge.status]] };
         // tree
         const tPos = (n: any) => { const o = s.pos['tree:' + n.id] || TREE_DEF(n); return { x: o.x, y: o.y, w: n.col === 2 ? 210 : 170 }; };
-        const tNodes = TREE.map((n: any, i: any) => {
+        const tNodes = LIVE.tree.map((n: any, i: any) => {
             const p = tPos(n);
             const sel = s.tSel === n.id;
             const tn = n.status === 'ok' ? null : TONE[ST[n.status]];
             return { ...n, ...p, delay: (i * 35) + 'ms', bg: tn ? tn.bg : 'var(--gray-2)', ring: sel ? '0 0 0 1.5px var(--gray-12)' : '0 0 0 1px ' + (tn ? tn.ring : 'var(--black-a8)'), dot: tn ? tn.fg : n.signed ? 'var(--sym-brand)' : 'var(--gray-8)', pick: () => this.setState({ tSel: n.id }) };
         });
-        const tEdges = TREE.filter((n: any) => n.parent).map((n: any, i: any) => { const par = TREE.find((x: any) => x.id === n.parent); const a = tPos(par), b = tPos(n); return { d: 'M' + (a.x + 14) + ' ' + (a.y + 28) + ' V' + (b.y + 14) + ' H' + b.x, color: n.status === 'ok' ? 'var(--gray-6)' : TONE[ST[n.status]].fg, delay: (100 + i * 35) + 'ms' }; });
+        const tEdges = LIVE.tree.filter((n: any) => n.parent).map((n: any, i: any) => { const par = LIVE.tree.find((x: any) => x.id === n.parent); const a = tPos(par), b = tPos(n); return { d: 'M' + (a.x + 14) + ' ' + (a.y + 28) + ' V' + (b.y + 14) + ' H' + b.x, color: n.status === 'ok' ? 'var(--gray-6)' : TONE[ST[n.status]].fg, delay: (100 + i * 35) + 'ms' }; });
         const tNotes = tNodes.filter((n: any) => n.note).map((n: any) => ({ note: n.note, nx: n.x + n.w + 10, ny: n.y + 6, c: TONE[ST[n.status]] }));
-        const tn = TREE.find((n: any) => n.id === s.tSel) || TREE[0];
-        const tSelItem: any = { ...tn, tag: tn.status === 'ok' ? 'OK' : STL[tn.status], c: TONE[ST[tn.status]], parentName: tn.parent ? TREE.find((x: any) => x.id === tn.parent).name : '—', signedText: tn.signed ? 'Yes' : 'No — unsigned binary', hasNote: !!tn.note };
+        const tn = LIVE.tree.find((n: any) => n.id === s.tSel) || LIVE.tree[0];
+        const tSelItem: any = { ...tn, tag: tn.status === 'ok' ? 'OK' : STL[tn.status], c: TONE[ST[tn.status]], parentName: (tn.parent ? LIVE.tree.find((x: any) => x.id === tn.parent) : null)?.name || '—', signedText: tn.signed ? 'Yes' : 'No — unsigned binary', hasNote: !!tn.note };
         // core
         const cNodes = CORE.map((n: any) => { const tt = n.tone ? TONE[n.tone] : null; const o = s.pos['core:' + n.id]; return { ...n, x: o ? o.x : n.x, y: o ? o.y : n.y, delay: (n.i * 40) + 'ms', bg: tt ? tt.bg : 'var(--gray-2)', ring: tt ? tt.ring : 'var(--black-a8)', fg: tt ? tt.fg : 'var(--text-primary)' }; });
         const cn = (id: any) => cNodes.find((n: any) => n.id === id);
@@ -512,7 +514,7 @@ export default class App extends React.Component<AppProps, AppState> {
         else if (scr === 'rules') {
             const q = s.ruleQ.toLowerCase();
             const modes: any = [['all', 'All', null], ['det', 'Detect', 'Detect'], ['res', 'Respond', 'Respond'], ['pre', 'Pre-label', 'Pre-label']];
-            const base = RULES.filter((r: any) => (!q || (r.id + r.name + r.rule).toLowerCase().includes(q)) && (!s.ruleSrc.length || s.ruleSrc.includes(r.src)));
+            const base = LIVE.rules.filter((r: any) => (!q || (r.id + r.name + r.rule).toLowerCase().includes(q)) && (!s.ruleSrc.length || s.ruleSrc.includes(r.src)));
             const tabs = modes.map((m: any) => [m[0], m[1] + '  ' + base.filter((r: any) => !m[2] || r.mode === m[2]).length, m[2]]);
             const cur = tabs.find((t: any) => t[0] === s.ruleTab) || tabs[0];
             const rows = base.filter((r: any) => !cur[2] || r.mode === cur[2]).map((r: any) => {
@@ -530,7 +532,7 @@ export default class App extends React.Component<AppProps, AppState> {
         }
         else if (scr === 'audit') {
             const q = s.audQ.toLowerCase();
-            const base = AUDIT.filter((a: any) => (!q || (a.input + a.kind + a.actor).toLowerCase().includes(q)) && (!s.audActors.length || s.audActors.includes(a.actor)));
+            const base = LIVE.audit.filter((a: any) => (!q || (a.input + a.kind + a.actor).toLowerCase().includes(q)) && (!s.audActors.length || s.audActors.includes(a.actor)));
             const tabs = AUD_TABS.map((t: any) => [t[0], t[1] + '  ' + base.filter((a: any) => !t[2] || t[2].includes(a.kind)).length, t[2]]);
             const cur = tabs.find((t: any) => t[0] === s.audTab) || tabs[0];
             const rows = base.filter((a: any) => !cur[2] || cur[2].includes(a.kind)).map((a: any) => {
@@ -562,7 +564,7 @@ export default class App extends React.Component<AppProps, AppState> {
             tb.verified = !!tb.verified;
         }
         // plans
-        const plans = PLANS.map((p: any, i: any) => {
+        const plans = LIVE.plans.map((p: any, i: any) => {
             let st = p.status, tone = p.tone;
             if (p.id === 'docker') {
                 if (s.planCancelled) {
@@ -895,7 +897,7 @@ export default class App extends React.Component<AppProps, AppState> {
             pols: POLS.map((p: any, i: any) => { const on = !!s.polOn[i]; return { title: p[0], sub: p[1], stateText: on ? 'On' : 'Off', delay: (i * 50) + 'ms', ring: s.polSel === i ? '0 0 0 1.5px var(--gray-12)' : 'var(--sym-shadow)', trackBg: on ? 'var(--gray-12)' : 'var(--gray-6)', knob: on ? 'translateX(12px)' : 'none', pick: () => this.setState({ polSel: i }), toggle: (e: any) => { e.stopPropagation(); this.setState((st: any) => ({ polOn: { ...st.polOn, [i]: !on } })); this.toast((on ? 'Paused · ' : 'Enabled · ') + p[0]); } }; }),
             sel: { title: ps[0], req: ps[2], offNote: !psOn, lines: ps[3].map((l: any) => ({ before: l[0], act: l[1], c: TONE[actT[l[1]]], deco: psOn ? 'line-through' : 'none', beforeColor: psOn ? 'var(--text-tertiary)' : 'var(--text-primary)', hasAfter: psOn && !!l[2], after: l[2] || '' })) } };
         // modules
-        const mods = MODS.map((m: any, i: any) => {
+        const mods = LIVE.mods.map((m: any, i: any) => {
             const on = !!s.modOn[m.id], rows = MROWS[m.id] || [], fails = rows.filter((r: any) => r[2] !== 'ok' && !s.fixed[m.id + r[0]]).length;
             const st = !on ? ['Off', 'neutral'] : m.st === 'degraded' ? ['Degraded', 'warning'] : ['Running', 'success'];
             return { ...m, on, st: st[0], c: TONE[st[1]], mask: IC(m.icon), delay: (i * 30) + 'ms', ring: s.modSel === m.id ? '0 0 0 1.5px var(--gray-12)' : 'var(--sym-shadow)', sub: !on ? 'Off' : m.id === 'config' ? fails + ' checks failing' : fails + ' finding' + (fails === 1 ? '' : 's'), pick: () => this.setState({ modSel: m.id }) };
@@ -958,11 +960,12 @@ export default class App extends React.Component<AppProps, AppState> {
             strip: STRIP.map((r: any) => ({ time: r[0], type: r[1], mask: IC(EV_TYPE_ICON[r[1]]), prog: r[2], what: r[3] })) };
         o.cnv = this.vpApi('canvas', 1080, 440);
         // alert detail
-        const al = ALERTS[s.alertId] || ALERTS.sysupd, open = s.needs.includes(s.alertId);
-        o.al = { ...al, c: TONE[al.t], sevMask: IC(al.t === 'error' ? 'octagon-alert' : 'triangle-alert'), hasMitre: !!al.mitre, isOpen: open, isResolved: !open, goal: al.plan.goal,
+        const al = LIVE.alerts[s.alertId] || LIVE.alerts.sysupd, open = s.needs.includes(s.alertId);
+        o.al = { ...al, c: TONE[al.t], sevMask: IC(al.t === 'error' ? 'octagon-alert' : 'triangle-alert'), hasMitre: !!al.mitre, isOpen: open, isResolved: !open, goal: al.plan ? al.plan.goal : '',
             ev: al.ev.map((r: any) => ({ k: r[0], v: r[1], hasGo: !!r[2], goLabel: 'Open ' + (SCREENS[r[2]] || ''), go: () => this.go(r[2]) })),
-            steps: al.plan.steps.map((st: any, i: any) => ({ n: String(i + 1), title: st[0], cmd: st[1] })),
-            approve: () => confirm({ kicker: 'Plan · ' + al.sev, icon: 'list-checks', title: al.plan.goal, changes: al.plan.steps.map((x: any) => x[0]), cmd: al.plan.steps.map((x: any) => x[1]).join(' && '), cta: 'Approve & run', run: () => this.resolveNeed(s.alertId, al.done) }),
+            hasPlan: !!al.plan,
+            steps: (al.plan ? al.plan.steps : []).map((st: any, i: any) => ({ n: String(i + 1), title: st[0], cmd: st[1] })),
+            approve: () => { if (!al.plan) return; confirm({ kicker: 'Plan · ' + al.sev, icon: 'list-checks', title: al.plan.goal, changes: al.plan.steps.map((x: any) => x[0]), cmd: al.plan.steps.map((x: any) => x[1]).join(' && '), cta: 'Approve & run', run: () => this.resolveNeed(s.alertId, al.done) }); },
             explain: () => this.ask(al.q), dismiss: () => this.resolveNeed(s.alertId, 'Marked as normal — the model will learn from this'), back: () => this.go('home') };
         // confirm modal
         if (s.confirm)

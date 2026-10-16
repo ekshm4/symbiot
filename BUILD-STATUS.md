@@ -1,6 +1,15 @@
-> GPT copy: the current frontend replacement and verified startup are documented in docs/GPT-HANDOFF.md. The historical increment report below predates that replacement.
+> **This file is history, not status.** Everything below describes Increment 0
+> as it stood *before* the frontend replacement, and parts of it are now wrong
+> (the alert inbox persists; the Agent serves 45 tools; the frontend is the
+> supplied React app).
+>
+> For where the build actually is, read, in this order:
+> **`docs/GPT-HANDOFF.md`** (current behaviour, startup, verification and the
+> enumerated limitations), then **`README.md`** ("Connected capabilities" and
+> "Current limitations"), then this file for the increment-0 archaeology —
+> the kernel matrix, the glibc floor and the traps worth keeping.
 
-# Increment 0 — what is built, what is verified, what is not
+# Increment 0 — what is built, what is verified, what is not (historical)
 
 **Branch:** `build/inc-0-step-0` · `main` untouched · nothing merged.
 

@@ -15,10 +15,13 @@ with a key readable only by root.
 ## What is recorded about you
 
 - Programs that ran: name, path, arguments, who started them, exit status.
-- Network connections: which program, which address and port, direction,
-  bytes, duration.
-- DNS lookups: the name, the program that asked, what it resolved to.
+- Network connections: which program, which address and port, direction and
+  duration. Byte totals are not measured yet and are recorded as unknown.
+- USB and disk devices, and network interface state changes.
 - Alerts, and what you did about them.
+
+DNS lookups are **not** recorded yet — that capture source is not wired. When
+it is, it will be listed here before it ships.
 
 That is a detailed record of how you use your computer. It is on your disk
 and nowhere else.
@@ -51,9 +54,18 @@ Before it goes:
   host masking. Masking them by default would make answers about your own
   machine useless, so Symbiot asks rather than deciding for you.
 
-While any cloud route is on, the badge in the corner of the window is amber,
-and every AI message is labelled with the model and CLOUD. A green badge means
-nothing is leaving.
+How you see it in this build: the assistant is labelled from the endpoint it
+is actually pointed at — `Hosted · <model>` when that address is not local,
+`Local / LAN · <model>` when it is, and **No AI model enabled** when nothing
+is on. Settings names the exact address questions go to, and whether screen
+context is included.
+
+The status-bar badge the design calls for
+(`127.0.0.1 ONLY · NOTHING LEAVES THIS MACHINE`, amber while a cloud route is
+on) is **not in this frontend yet**. The component exists in the previous
+shell, deriving its state from the facts rather than a flag, and is not
+mounted. Until it is, rely on the assistant's label and on Settings, not on a
+badge colour.
 
 A local model sends nothing, and gets the text unredacted — there is nothing
 to protect it from.

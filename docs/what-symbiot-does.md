@@ -22,10 +22,14 @@ is the only thing that can change anything.
 - **Programs starting and stopping** — what ran, what started it, with what
   arguments, and whether it crashed.
 - **Network connections** — which program talked to which address, in which
-  direction, how much data, and whether that destination is new for that
-  program.
-- **DNS lookups** — what names were looked up, by which program, and what they
-  resolved to.
+  direction, and whether that destination is new for that program. Byte
+  totals are **not** measured yet: the connection poller has no source for
+  them, so they are recorded as unknown rather than estimated.
+- **USB and disk devices, and network interface changes** — what was plugged
+  in or removed, and when a network card changed state.
+
+**DNS lookups are not captured yet.** The event shape exists and the screens
+are built, but nothing feeds them, so no lookup is recorded.
 
 ## What it tells you
 
@@ -53,14 +57,15 @@ The technical detail is underneath, not instead.
 ## What it does not cover yet
 
 See `../packaging/KNOWN-LIMITATIONS.md`. The short version: encrypted QUIC
-traffic is seen but not inspected, and no geographic database ships, so the map
-has no country names.
+traffic is seen but not inspected, and **no geographic database is bundled** —
+the map names countries only if you point Symbiot at a City database you
+installed yourself, and it says which provider it is using.
 
 Alerts come from rules, and three ship — a program run from /tmp, a program
 run from a hidden folder outside your home directory, and a port opened to
 your network. They fire on real activity. The ones that would be most useful
-need data this build does not capture yet (no DNS, no geographic lookups), and
-the inbox is held in memory, so a restart clears it.
+need data this build does not capture yet, DNS above all. Alerts survive a
+restart: each one is stored in its own row.
 
 The buttons that change things are connected now, with one honest exception.
 "Mark it expected" really does mark it, and revoking a paired device really

@@ -163,7 +163,7 @@ impl Owners {
                 let Some(rest) = t.strip_prefix("socket:[") else { continue };
                 let Some(num) = rest.strip_suffix(']') else { continue };
                 if let Ok(inode) = num.parse::<u64>() {
-                    me.by_inode.insert(inode, (pid, comm.clone()));
+                    match me.by_inode.entry(inode){std::collections::hash_map::Entry::Vacant(e)=>{e.insert((pid,comm.clone()));},std::collections::hash_map::Entry::Occupied(mut e)=>{if e.get().0!=pid{e.insert((0,"shared socket; owner ambiguous".into()));}}}
                 }
             }
         }
@@ -177,6 +177,7 @@ pub struct NetSource {
     /// inode -> the flow we reported, so a closed socket can be reported as
     /// an END with the same identity.
     live: HashMap<u64, Conn>,
+    identities: HashMap<u64, Value>,
     /// Listening ports already reported, so `network/start` fires once per
     /// port rather than on every poll.
     listening: HashSet<(String, u16)>,
@@ -191,6 +192,7 @@ impl NetSource {
         Self {
             proc_root: proc_root.into(),
             live: HashMap::new(),
+            identities: HashMap::new(),
             listening: HashSet::new(),
             include_loopback,
             unattributed: 0,
@@ -235,7 +237,8 @@ impl NetSource {
                     let mut e = netevent::listen_event(
                         pid, &comm, None, r.local, r.local_port, now,
                     );
-                    mark(&mut e, owners.get(r.inode).is_some());
+                    enrich_identity(&mut e,&self.proc_root,pid);
+                    mark(&mut e, owners.get(r.inode).is_some_and(|(pid, _)| *pid != 0));
                     out.push(e);
                 }
                 continue;
@@ -257,7 +260,7 @@ impl NetSource {
                 .get(r.inode)
                 .cloned()
                 .unwrap_or((0, "unknown".to_string()));
-            if owners.get(r.inode).is_none() {
+            if pid==0 {
                 self.unattributed += 1;
             }
             let c = Conn {
@@ -287,6 +290,8 @@ impl NetSource {
             };
             let mut e = netevent::connection_event(&c, dir, now);
             e["network"]["direction_confidence"] = json!("inferred_from_ports");
+            enrich_identity(&mut e,&self.proc_root,pid);
+            self.identities.insert(r.inode,e["process"].clone());
             mark(&mut e, pid != 0);
             out.push(e);
             self.live.insert(r.inode, c);
@@ -300,6 +305,7 @@ impl NetSource {
                 // depths, not totals. Reporting 0 would be a lie, so the
                 // fields are ABSENT and the event says why.
                 let mut e = netevent::end_event(&c, 0, 0, 0, now);
+                if let Some(identity)=self.identities.remove(&inode){e["process"]=identity;}
                 e["source"]["bytes"] = Value::Null;
                 e["destination"]["bytes"] = Value::Null;
                 e["network"]["bytes"] = Value::Null;
@@ -354,3 +360,7 @@ fn mark(e: &mut Value, attributed: bool) {
         }
     }
 }
+
+fn enrich_identity(e:&mut Value,root:&Path,pid:u32){let identity=crate::identity::read(root,pid);if let Some(fields)=identity.as_object(){for(k,v)in fields {e["process"][k]=v.clone();}}}
+
+#[cfg(test)]mod shared_ownership_test{use super::*;#[test]fn an_inherited_socket_has_no_guessed_single_owner(){let root=std::env::temp_dir().join(format!("symbiot-gpt-shared-socket-{}",std::process::id()));for pid in [42,43]{let dir=root.join(pid.to_string());std::fs::create_dir_all(dir.join("fd")).unwrap();std::fs::write(dir.join("comm"),"helper").unwrap();std::os::unix::fs::symlink("socket:[12345]",dir.join("fd/3")).unwrap();}let owners=Owners::scan(&root);assert_eq!(owners.get(12345).unwrap().0,0);std::fs::remove_dir_all(root).unwrap();}}

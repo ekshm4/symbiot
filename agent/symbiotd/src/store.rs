@@ -495,6 +495,13 @@ impl EventStore {
             .collect())
     }
 
+    pub fn event_by_id(&self, id: &str) -> Result<Option<Value>, StoreError> {
+        // Parameterized lookup; labels cannot be attached to fabricated events.
+        let mut stmt = self.conn.prepare("SELECT doc FROM events WHERE id = ?1")?;
+        let mut rows = stmt.query(params![id])?;
+        match rows.next()? { Some(r) => Ok(serde_json::from_str(&r.get::<_, String>(0)?).ok()), None => Ok(None) }
+    }
+
     pub fn count(&self) -> Result<u64, StoreError> {
         let n: i64 = self
             .conn

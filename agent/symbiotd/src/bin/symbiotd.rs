@@ -153,6 +153,8 @@ fn main() {
         cfg.capture.include_loopback,
     );
 
+    let mut devices = cfg.capture.device_enabled.then(||symbiotd::devices::DeviceSource::start("/sys"));
+
     // The pipeline state the read tools serve from. It was constructed empty
     // and never written to, which is why destinations.list and
     // network.process_rollup both answered 0 on a machine with live
@@ -171,7 +173,11 @@ fn main() {
     let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|_| "unknown".into());
-    let agent_id = "7c0e9f1c-0000-4000-8000-00000000c0de".to_string();
+    let agent_id = {let g=store.lock().expect("store");let module=g.module("runtime");
+        if let Some(id)=module.get("agent_id").expect("agent identity").and_then(|v|v.as_str().map(str::to_owned)){id}else{
+            let mut bytes=[0u8;16];use std::io::Read as _;std::fs::File::open("/dev/urandom").and_then(|mut f|f.read_exact(&mut bytes)).expect("random agent identity");bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+            let hex:String=bytes.iter().map(|b|format!("{b:02x}")).collect();let id=format!("{}-{}-{}-{}-{}",&hex[..8],&hex[8..12],&hex[12..16],&hex[16..20],&hex[20..]);module.put("agent_id",&serde_json::json!(id)).expect("persist agent identity");id
+        }};
     let normalizer = Arc::new(Normalizer::new(
         agent_id.clone(), VERSION, hostname.clone(), start_seq,
     ));
@@ -198,6 +204,9 @@ fn main() {
         })]);
         c
     });
+
+    health.update_module(serde_json::json!({"id":"capture.network","enabled":true,"health":"degraded","note":"TCP/UDP socket polling from /proc. Short-lived flows and some UDP destinations may be missed; kernel network probes are not implemented."}));
+    health.update_module(devices.as_ref().map(|d|d.status()).unwrap_or_else(symbiotd::devices::disabled_status));
 
     // behaviour 8: agent/start.
     emit(&queue, &normalizer, runtime::start_event(VERSION, &kernel_release(), &normalize::now_rfc3339()));
@@ -258,6 +267,8 @@ fn main() {
         // block that never happened.
         w.privileged = unsafe { getuid() } == 0;
         w.capture = Some(health.clone());
+        w.effective_config = symbiotd::config::snapshot(&cfg);
+        symbiotd::geo::initialize(cfg.source.as_deref());
         // The inbox from last time. A triage decision that does not survive a
         // restart is worse than losing the alert: the user dealt with it, and
         // it comes back demanding to be dealt with again, which is how a list
@@ -291,6 +302,9 @@ fn main() {
             }
         }
         w.alert_store = Some(store.clone());
+        let workspace_root=std::env::var_os("SYMBIOT_WORKSPACE").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_dir().expect("working directory"));
+        w.workspace=Arc::new(Mutex::new(symbiotd::workspace::Workspace::open(store.clone(),workspace_root).unwrap_or_else(|e|{eprintln!("symbiotd: desktop state could not be opened: {e}");std::process::exit(1)})));
+        if let Some(dir)=w.workspace.lock().expect("workspace").data["geo_directory"].as_str(){if let Err(e)=symbiotd::geo::configure(std::path::Path::new(dir)){eprintln!("symbiotd: GeoIP directory unavailable: {e}");}}
         if !w.alerts.is_empty() {
             eprintln!("symbiotd: {} alerts restored", w.alerts.len());
         }
@@ -335,7 +349,7 @@ fn main() {
     // One home for the ruleset: the detect pass matches against it and
     // `rules.list` serves it, and two copies would be two answers to "which
     // rules are running".
-    write_state.lock().expect("write").rules = ruleset;
+    { let mut w=write_state.lock().expect("write");w.rules=ruleset;symbiotd::writeapi::apply_rule_overrides(&mut w); }
 
     let stopping = Arc::new(AtomicBool::new(false));
     // Behaviour 6: SIGHUP reloads config without a restart.
@@ -374,6 +388,14 @@ fn main() {
                         Ok(fresh) => {
                             let was = queue.rate_limit();
                             queue.set_rate_limit(fresh.capture.rate_limit_eps);
+                            let mut w=write_for_rules.lock().expect("write");
+                            if fresh.capture.device_enabled != devices.is_some() {
+                                devices = fresh.capture.device_enabled.then(||symbiotd::devices::DeviceSource::start("/sys"));
+                            }
+                            w.effective_config["capture"]["device"]["enabled"]=serde_json::json!(fresh.capture.device_enabled);
+                            // Report only settings actually applied.
+                            w.effective_config["capture"]["rate_limit_eps"]=serde_json::json!(fresh.capture.rate_limit_eps);
+                            drop(w);
                             eprintln!(
                                 "symbiotd: SIGHUP reloaded config: rate_limit_eps {was} -> {}",
                                 queue.rate_limit()
@@ -414,6 +436,13 @@ fn main() {
                         queue.emit(&cat, &ty, e);
                     }
 
+                    if let Some(source)=devices.as_mut() {
+                        for e in source.poll(&normalize::now_rfc3339()) {
+                            let ty=e["event"]["type"].as_str().unwrap_or("connection").to_string();
+                            queue.emit("device",&ty,e);
+                        }
+                    }
+
                     // Network, from /proc/net. Emitted through the same queue
                     // and pipeline as process events, so nothing downstream
                     // needs to know where they came from.
@@ -424,6 +453,11 @@ fn main() {
                         queue.emit(&cat, &ty, e);
                     }
                 }
+
+                if health.state()==symbiotd::health::CaptureState::Paused {
+                    if let Some(source)=devices.as_mut() {source.discard_pending();}
+                }
+                health.update_module(devices.as_ref().map(|d|d.status()).unwrap_or_else(symbiotd::devices::disabled_status));
 
                 // Drain, normalize, store, publish — one turn, in
                 // `pipeline::pump` so the ordering is testable. It used to be
@@ -662,54 +696,29 @@ fn observe_network(
     use symbiotd::destinations::{Observation, Program, Signals};
     use symbiotd::rollup::{Conn as RollupConn, Pid};
 
-    // Only a connection start carries a destination worth recording. A
-    // listen event has no peer and an end event's peer is already known.
-    if e["event"]["type"] != "connection" {
-        return;
-    }
-    let Some(ip) = e["destination"]["ip"].as_str() else { return };
-    let pid = e["process"]["pid"].as_u64().unwrap_or(0) as u32;
-    let comm = e["process"]["name"].as_str().unwrap_or("unknown").to_string();
-
-    let mut g = state.lock().expect("pipeline");
-    g.destinations.observe(Observation {
-        ip,
-        now,
-        bytes_out: 0,
-        bytes_in: 0,
-        country: None,
-        city: None,
-        asn: None,
-        as_org: None,
-        program: Some(Program { executable: comm.clone(), hash: None }),
-        domain: None,
-        // A first sighting is not a finding. The rules engine decides what is
-        // worth an alert; the cache only records what was seen.
-        signals: Signals::default(),
-    });
-
-    // The rollup needs a start time to tell a reused pid apart. /proc gives
-    // one, but a poller that missed the process start has nothing, so the
-    // poll count stands in — two different processes with the same pid will
-    // at least land in different buckets.
-    let start_ms = e["process"]["start_ms"].as_u64().unwrap_or(0);
-    let exe_hash = format!("comm:{comm}");
-    let conn = RollupConn {
-        pid: Pid { pid, start_ms },
-        exe: &comm,
-        exe_hash: &exe_hash,
-        dest_ip: ip,
-        bytes_out: 0,
-        bytes_in: 0,
-        open: true,
-        now_ms: 0,
-    };
-    // The rollup joins verdicts from the cache, so it needs both at once.
-    // Taking the cache out and putting it back is the cheapest way to hand
-    // the borrow checker two disjoint pieces of one struct.
-    let dests = std::mem::take(&mut g.destinations);
-    g.rollup.on_event(&conn, &dests);
-    g.destinations = dests;
+    let kind=e["event"]["type"].as_str().unwrap_or("");
+    if !["connection","end"].contains(&kind){return;}
+    let Some(ip)=e["destination"]["ip"].as_str() else{return;};
+    let process=&e["process"];
+    let pid=process["pid"].as_u64().unwrap_or(0) as u32;
+    let start=process["start_ms"].as_u64();
+    let executable=process["executable"].as_str();
+    let hash=process["exe_hash"].as_str();
+    let mut g=state.lock().expect("pipeline");
+    if kind=="connection" {g.destinations.observe(Observation {
+        ip,now,bytes_out:0,bytes_in:0,country:None,city:None,asn:None,as_org:None,
+        program:executable.map(|exe|Program{executable:exe.to_owned(),hash:hash.map(str::to_owned)}),
+        domain:None,signals:Signals::default(),
+    });}
+    // Never invent a reusable process identity or an executable digest.
+    let Some(start_ms)=start.filter(|_|pid>0 && process["identity_available"]==true) else{return;};
+    let now_ms=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let conn=RollupConn{pid:Pid{pid,start_ms},exe:executable.unwrap_or("unknown executable"),exe_hash:hash.unwrap_or(""),dest_ip:ip,bytes_out:0,bytes_in:0,open:kind=="connection",now_ms};
+    let dests=std::mem::take(&mut g.destinations);
+    g.rollup.on_event(&conn,&dests);
+    if kind=="end"&&symbiotd::identity::read(std::path::Path::new("/proc"),pid)["start_ms"].as_u64()!=Some(start_ms){g.rollup.on_exit(&conn.pid,now_ms);}
+    g.rollup.fold_expired(now_ms,&dests);
+    g.destinations=dests;
 }
 
 /// SIGTERM/SIGINT set the flag; the accept loop ends when the listener closes.

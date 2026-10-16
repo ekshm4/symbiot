@@ -372,3 +372,19 @@ fn a_closing_socket_is_not_a_live_flow() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_shared_listener_and_flow_remain_explicitly_unattributed() {
+    let root = fake_proc("shared");
+    add_proc(&root, 4242, "parent", &[24680, 124410]);
+    add_proc(&root, 4243, "helper", &[24680, 124410]);
+    let mut source = NetSource::new(&root, true);
+    let events = source.poll("2026-10-15T12:00:00Z");
+    let shared: Vec<_> = events.iter().filter(|e| e["process"]["name"] == "shared socket; owner ambiguous").collect();
+    assert_eq!(shared.len(), 2, "both the listener and connection must be retained");
+    for event in shared {
+        assert_eq!(event["process"]["pid"], 0);
+        assert_eq!(event["symbiot"]["attribution"], "unknown_process");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -46,7 +46,7 @@ export interface SymbiotEvent {
   // event-schema.md §3 field groups, present when relevant.
   process?: {
     pid?: number; ppid?: number; name?: string; executable?: string;
-    args?: string[]; start?: string; exit_code?: number;
+    args?: string[]; start?: string; start_ms?: number; identity_available?: boolean; owner_uid?: number; exe_hash?: string; exit_code?: number;
   };
   user?: { name?: string };
   network?: { transport?: string; direction?: string; bytes?: number };
@@ -60,6 +60,7 @@ export interface SymbiotEvent {
     question?: { name?: string; type?: string };
     resolved_ip?: string[]; response_code?: string;
   };
+  device?: { type?: string; name?: string; manufacturer?: string; vendor_id?: string; product_id?: string; serial?: string; path?: string; interface_classes?: string[]; state?: string; promiscuous?: boolean; subtype?: string };
   package?: { name?: string; version?: string };
   [k: string]: unknown;
 }

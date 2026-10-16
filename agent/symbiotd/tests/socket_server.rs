@@ -834,3 +834,26 @@ fn qualified_actor_identity_does_not_hide_its_tools() {
         assert!(tools.iter().any(|t| t["name"] == "system_map.get_process_tree"), "qualified actor {actor} lost its read tools: {reply}");
     }
 }
+
+#[test]
+fn app_destinations_require_exact_process_identity_and_bounded_input(){
+ let r=start("app-scope");let mut c=connect(&r);hello_as(&mut c,"human:test");
+ let correct=call(&mut c,1,"network.group_destinations",json!({"processes":[{"pid":4242,"start_ms":1000}]}));assert_eq!(correct["result"]["matched_processes"],1,"{correct}");assert_eq!(correct["result"]["items"][0]["ip"],"9.9.9.9");assert_eq!(correct["result"]["items"][0]["programs"][0]["pid"],4242);assert_eq!(correct["result"]["items"][0]["programs"][0]["start_ms"],1000);
+ let reused=call(&mut c,2,"network.group_destinations",json!({"processes":[{"pid":4242,"start_ms":2000}]}));assert_eq!(reused["result"]["items"],json!([]));
+ let invalid=call(&mut c,3,"network.group_destinations",json!({"processes":[{"pid":4242}]}));assert_eq!(invalid["error"]["data"]["code"],"INVALID_ARGS");
+ let overflow=call(&mut c,5,"network.group_destinations",json!({"processes":[{"pid":4294971538_u64,"start_ms":1000}]}));assert_eq!(overflow["error"]["data"]["code"],"INVALID_ARGS");
+ let large=call(&mut c,4,"network.group_destinations",json!({"processes":vec![json!({"pid":4242,"start_ms":1000});5001]}));assert_eq!(large["error"]["data"]["code"],"INVALID_ARGS");
+}
+#[test]
+fn invalid_plan_arguments_do_not_empty_the_destination_cache(){
+ let r=start("invalid-plan-keeps-cache");let mut c=connect(&r);hello_as(&mut c,"human:test");let invalid=rpc(&mut c,1,"actions.plan",json!({"steps":[{"tool":"destinations.set_verdict","args":{"ip":"9.9.9.9","verdict":"bad"}}]}));assert_eq!(invalid["error"]["data"]["code"],"INVALID_ARGS");let after=call(&mut c,2,"destinations.get",json!({"ip":"9.9.9.9"}));assert_eq!(after["result"]["destination"]["ip"],"9.9.9.9");
+}
+
+
+#[test]fn an_ai_socket_cannot_claim_human_identity_for_direct_commands_or_confirmation(){
+ let r=start("terminal-identity");let mut c=connect(&r);
+ send_line(&mut c,&json!({"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"protocol":"1.0","actor":"operator:test"}}));assert!(read_line(&c).unwrap().get("result").is_some());
+ for (id,method,params)in [(2,"terminal.run",json!({"command":"printf should-not-run"})),(3,"terminal.run",json!({"command":"printf should-not-run","actor":"human:fake"})),(4,"system.hello",json!({"protocol":"1.0","actor":"human:fake"})),(5,"actions.confirm",json!({"plan":"fake","actor":"human:fake"})),(6,"terminal.session",json!({"op":"check","session_id":"s"})),(7,"terminal.session",json!({"op":"check","session_id":"s","actor":"human:fake"}))] {
+  send_line(&mut c,&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));assert_eq!(read_line(&c).unwrap()["error"]["data"]["code"],"DENIED_BY_ACTOR");
+ }
+}

@@ -204,12 +204,19 @@ pub const TICKS_PER_SEC: u64 = 100;
 
 /// The whole answer, ready for `ok(id, ...)`.
 pub fn tree(proc_root: &Path) -> Value {
-    let (procs, uptime) = scan(proc_root, TICKS_PER_SEC);
+    let ticks=ticks_per_second();
+    let (procs, uptime) = scan(proc_root, ticks);
+    let mut items=forest(&procs,uptime,ticks);
+    fn decorate(nodes:&mut [Value],root:&Path){for node in nodes {let pid=node["pid"].as_u64().unwrap_or(0) as u32;let identity=crate::identity::read(root,pid);if let Some(fields)=identity.as_object(){for(k,v)in fields {node[k]=v.clone();}}if let Some(kids)=node["children"].as_array_mut(){decorate(kids,root);}}}
+    decorate(&mut items,proc_root);
     json!({
-        "items": forest(&procs, uptime, TICKS_PER_SEC),
+        "items": items,
         "process_count": procs.len(),
         // Named so no caller mistakes the figure for a live sample. The App
         // shows it as a footnote; without it, "0.4%" reads as "right now".
         "cpu_basis": "lifetime_average",
     })
 }
+
+/// Read the host's clock frequency instead of assuming 100 ticks per second.
+pub fn ticks_per_second()->u64 {extern "C"{fn sysconf(name:i32)->i64;}let n=unsafe{sysconf(2)};if n>0{n as u64}else{TICKS_PER_SEC}}

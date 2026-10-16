@@ -31,6 +31,8 @@ pub struct CaptureConfig {
     /// Default false, because on a developer machine loopback is most of the
     /// traffic and it would bury everything else.
     pub include_loopback: bool,
+    /// USB/block uevents and sysfs interface monitoring.
+    pub device_enabled: bool,
     /// Patterns that did NOT compile, as `(name, why)`. Reported at startup
     /// rather than discarded: a redaction rule that failed to load is a
     /// privacy hole the operator believes is closed.
@@ -101,6 +103,7 @@ impl Default for Config {
                             custom_redaction: Vec::new(),
                             limits: Vec::new(),
                             include_loopback: false,
+                            device_enabled: true,
                 custom_redaction_errors: Vec::new(),
             },
             storage: StorageConfig {
@@ -120,7 +123,7 @@ impl Default for Config {
 }
 
 /// The top-level tables this version knows. Anything else is a warning.
-const KNOWN_TABLES: [&str; 4] = ["capture", "storage", "api", "modules"];
+const KNOWN_TABLES: [&str; 5] = ["capture", "storage", "api", "modules", "enrichment"];
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -197,6 +200,9 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                         if let Some(v) = n.get("include_loopback").and_then(|v| v.as_bool()) {
                             cfg.capture.include_loopback = v;
                         }
+                    }
+                    if let Some(v) = t.get("device").and_then(|v|v.get("enabled")).and_then(|v|v.as_bool()) {
+                        cfg.capture.device_enabled = v;
                     }
                     // performance-budget behaviour 2.
                     if let Some(l) = t.get("limits").and_then(|l| l.as_table()) {
@@ -444,3 +450,6 @@ where
     };
     Ok((outcome, audit))
 }
+
+/// Effective settings for the local UI. Never expose storage keys or redaction patterns.
+pub fn snapshot(c:&Config)->serde_json::Value {serde_json::json!({"capture":{"queue_capacity":c.capture.queue_capacity,"rate_limit_eps":c.capture.rate_limit_eps,"burst":c.capture.burst,"include_loopback":c.capture.include_loopback,"device":{"enabled":c.capture.device_enabled},"limits":c.capture.limits},"storage":{"path":c.storage.path,"events_max_days":c.storage.events_max_days,"events_max_gb":c.storage.events_max_gb},"api":{"socket":c.api.socket,"max_clients":c.api.max_clients},"source":c.source})}

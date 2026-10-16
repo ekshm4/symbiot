@@ -98,9 +98,9 @@ pub fn validate_descriptor(d: &Value) -> Result<(), String> {
 /// rather than ignoring it. That matters: a validator that silently skips a
 /// keyword it does not know would report `ok` for args it never checked, which
 /// is worse than not validating at all because it looks like it did.
-const SUPPORTED_KEYWORDS: [&str; 12] = [
+const SUPPORTED_KEYWORDS: [&str; 14] = [
     "$schema", "type", "properties", "required", "additionalProperties",
-    "items", "enum", "minLength", "maxLength", "minimum", "maximum", "description",
+    "items", "minItems", "maxItems", "enum", "minLength", "maxLength", "minimum", "maximum", "description",
 ];
 
 pub fn check_supported_schema(schema: &Value) -> Result<(), String> {
@@ -217,6 +217,7 @@ pub fn validate_args(schema: &Value, args: &Value, pointer: &str) -> Result<(), 
         }
     }
 
+    if let Some(arr)=args.as_array(){if let Some(n)=obj.get("minItems").and_then(Value::as_u64){if (arr.len() as u64)<n{return Err(format!("{} has fewer than {n} items",ptr(pointer)));}}if let Some(n)=obj.get("maxItems").and_then(Value::as_u64){if (arr.len() as u64)>n{return Err(format!("{} has more than {n} items",ptr(pointer)));}}}
     if let (Some(arr), Some(items)) = (args.as_array(), obj.get("items")) {
         for (i, v) in arr.iter().enumerate() {
             validate_args(items, v, &format!("{pointer}/{i}"))?;

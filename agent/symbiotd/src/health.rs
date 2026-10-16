@@ -197,6 +197,14 @@ impl Health {
         self.queue_depth.store(depth, Ordering::Relaxed);
     }
 
+    /// Update one source without replacing the health of other modules.
+    pub fn update_module(&self, module: Value) {
+        let mut g = self.inner.lock().expect("health");
+        if let Some(existing) = g.modules.iter_mut().find(|m|m["id"]==module["id"]) {
+            *existing=module;
+        } else {g.modules.push(module);}
+    }
+
     pub fn set_modules(&self, modules: Vec<Value>) {
         self.inner.lock().expect("health").modules = modules;
     }
@@ -330,7 +338,7 @@ impl Health {
             "rss_mb": g.rss_mb,
             "modules": g.modules,
             "kill_switch": if self.kill_switch.load(Ordering::Relaxed) { "engaged" } else { "off" },
-            "active_profile": "balanced",
+            "active_profile": "routine-maintenance",
             "version": self.version,
             "remote_operator_enabled": false,
             "cloud_sources_enabled": false,

@@ -21,9 +21,9 @@ cd app
 npm run live:browser
 ```
 
-Open **http://127.0.0.1:5183**. The development bridge uses port **5184** and the Agent uses **/tmp/symbiot-gpt/symbiotd.sock**, separate from the original repository's development session.
+Open **http://127.0.0.1:5183**. The development bridge uses port **5184** and the Agent uses **.local/state/symbiotd.sock** in this copy. History and encrypted settings live in that private, Git-ignored folder and survive temporary-directory cleanup. SYMBIOT_DEV_DIR can select a different folder.
 
-The browser bridge is an operator: it reads data and proposes plans, and the Agent refuses human confirmation through it. Use the native desktop app for confirmations. A browser request cannot change the bridge's actor identity.
+The browser bridge is an operator: it reads data and proposes plans, and the Agent refuses direct command execution and human confirmation through it. Use the native desktop app for confirmations. A browser request cannot change the bridge's actor identity.
 
 ## Start components separately
 
@@ -32,20 +32,20 @@ Terminal 1, from this directory:
 ```bash
 cd agent/symbiotd
 cargo build --offline
-SYMBIOT_DEV_DIR=/tmp/symbiot-gpt ./target/debug/symbiotd --dev
+SYMBIOT_DEV_DIR="$PWD/../../.local/state" SYMBIOT_WORKSPACE="$PWD/../.." ./target/debug/symbiotd --dev
 ```
 
 Terminal 2:
 
 ```bash
 cd app
-SYMBIOT_SOCKET=/tmp/symbiot-gpt/symbiotd.sock npm run app:dev
+SYMBIOT_SOCKET="$PWD/../.local/state/symbiotd.sock" npm run app:dev
 ```
 
 For a browser, run the bridge from this directory in another terminal:
 
 ```bash
-node tools/dev/bridge.mjs --socket /tmp/symbiot-gpt/symbiotd.sock --port 5184
+node tools/dev/bridge.mjs --socket "$PWD/.local/state/symbiotd.sock" --port 5184
 ```
 
 Then run VITE_SYMBIOT_BRIDGE=http://127.0.0.1:5184 npm run dev from app/.
@@ -58,15 +58,20 @@ Home, notifications and alert details read real alerts. Globe and Services tree 
 
 Settings preserves appearance and endpoint preferences. AI supports Ollama, OpenAI-compatible APIs and Anthropic through the supplied native HTTP transport. It starts disabled, discovery is user initiated, credentials remain session-only, and imports/exports exclude credentials. Context is opt-in and redacted; provider failures are shown. AI does not execute tools or commands.
 
+USB/disk connections and network interface changes feed River and Event stream. Startup inventory is identified as state, with readable device names. Settings lists active, limited and unavailable capture sources. Device monitoring can be disabled with [capture.device] enabled=false in the Agent TOML file and reloaded with SIGHUP.
+
+The desktop Terminal has Command and Ask AI modes with Warp-style result blocks. Commands you enter run immediately on Run or Enter and are audited; AI shell suggestions use Review command and require approval. AI text/code is formatted safely and never executes on its own. The desktop uses a native Linux PTY with xterm rendering for interactive editors, monitors, pagers and prompts. Keyboard input, Ctrl+C, resizing and alternate-screen programs work in a persistent Bash session; navigating to another page keeps it running. Alternate-screen applications fill the main pane while app navigation stays visible; the command composer returns when the program exits. Bash reads your .bashrc, and nvim uses its installed executable, normal configuration and own colorscheme. RGB colors and application palettes are preserved when resizing. Directory changes are saved by the Agent; variables and aliases last for the live session. Completed history is redacted; live interactive screens stay in memory and full-screen contents are not saved. The legacy Agent command runner remains bounded to 20 seconds for clients without the desktop PTY.
+
+Deep inspection and Privacy policies use an explicit local HTTP proxy. Review & label, gated local model training, watched commands, Agent/workspace-file checkpoints, and saved Canvas review routing use persisted Agent services. Changes require the appropriate actor and plan confirmation.
+
 ## Current limitations
 
-- The default stable-Rust development build uses the **/proc poller**. Short-lived processes/connections can be missed; the UI shows the Agent's capture-method note. Kernel probes need the separate eBPF toolchain and feature.
-- Destination counts are sightings, not open sockets. No GeoIP database/coordinates ship, so the globe retains its geography and destination list without fabricated pins or a home location. Process CPU is a lifetime average; signatures are not reported.
-- The frontend keeps at most 2,000 events. The Agent returns a newest-first window of at most 1,000 with a tail cursor rather than historical pagination. A large recovery gap is flagged.
-- Blocking/unblocking an address currently returns **applied: false**. Plans and step results show that limitation; the frontend never claims a firewall change that was only recorded.
-- Rule editing, module toggles, plan pause/resume and remote pairing are not served by this build. Plan cancellation/retry/skip, destination verdicts, client revocation and capture changes follow the Agent's profile and actor gates.
-- Deep inspection, Privacy policies, Training, Terminal, Diff & checkpoints, and Canvas remain navigable and explain the missing service. They perform no simulated operations.
-- Review decisions update alerts; there is no training backend. AI calls are not added to the Agent audit log because no AI activity-ingestion method exists; the interface does not claim otherwise.
+- The launcher builds process eBPF probes by default; unavailable privileges cause a visible /proc fallback, which misses brief programs. Network capture remains socket polling. DNS payload capture, general security syscalls, file activity, and camera/microphone opens remain unfinished. Device NIC changes use one-second polling, rather than rtnetlink notifications.
+- GeoIP requires a separately installed local City MMDB. This working copy has an ignored DB-IP database and a saved approximate origin; they are not bundled in a checkout. Unknown coordinates stay unknown, and map lines represent endpoint relationships rather than measured routes.
+- The frontend retains at most 2,000 events. The Agent returns a newest-first window of at most 1,000 with a tail cursor rather than historical pagination. Large recovery gaps are flagged.
+- Firewall response still reports applied:false without its privileged helper. Rule enable/disable is saved, while full rule editing, individual module switches, plan pause/resume and remote pairing remain unfinished.
+- HTTPS is tunneled without decryption. Commands are unprivileged, non-interactive and time-limited. ML training uses the observed desktop feature schema; the complete scoring/alert pipeline remains unfinished. Canvas saves event-review routing rather than executing arbitrary workflows.
+- AI context is opt-in, credentials stay in session memory, and AI cannot confirm actions. AI calls are not yet ingested into the Agent audit log.
 
 ## Checks
 

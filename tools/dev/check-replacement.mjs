@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import net from 'node:net';
 import assert from 'node:assert/strict';
-const socket=process.env.SYMBIOT_SOCKET||'/tmp/symbiot-gpt/symbiotd.sock';
+import {fileURLToPath} from 'node:url';
+const socket=process.env.SYMBIOT_SOCKET||fileURLToPath(new URL('../../.local/state/symbiotd.sock',import.meta.url));
 const stream=net.createConnection(socket);await new Promise((resolve,reject)=>{stream.once('connect',resolve);stream.once('error',reject)});
 let id=0,buf='';const pending=new Map();stream.on('data',chunk=>{buf+=chunk;let nl;while((nl=buf.indexOf('\n'))>=0){const message=JSON.parse(buf.slice(0,nl));buf=buf.slice(nl+1);const p=pending.get(message.id);if(p){pending.delete(message.id);clearTimeout(p.timer);message.error?p.reject(message.error):p.resolve(message.result)}}});
 function rpc(method,params={}){return new Promise((resolve,reject)=>{const n=++id;const timer=setTimeout(()=>{pending.delete(n);reject(new Error(method+' timed out'))},10000);pending.set(n,{resolve,reject,timer});stream.write(JSON.stringify({jsonrpc:'2.0',id:n,method,params})+'\n')})}

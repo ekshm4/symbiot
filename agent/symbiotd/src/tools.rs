@@ -104,7 +104,7 @@ fn obj(props: Value, required: Value) -> Value {
 }
 
 pub fn shipped() -> Vec<Value> {
-    vec![
+    let mut shipped = vec![
         read_tool(
             "system.modules",
             "Module status",
@@ -340,7 +340,9 @@ pub fn shipped() -> Vec<Value> {
                 json!(["ip"]),
             ),
         ),
-    ]
+    ];
+    shipped.extend(desktop_tools());
+    shipped
 }
 
 /// The shipped set first, then any descriptors installed on disk. Starting
@@ -368,5 +370,37 @@ pub fn load() -> Vec<Value> {
             }
         }
     }
+    out
+}
+
+fn desktop_tools() -> Vec<Value> {
+    let mut out=Vec::new();
+    for (name,title) in [("system.capabilities","Capture and service capabilities"),("geo.status","Local location database status"),("traffic.status","Proxy status"),("traffic.requests","Captured proxy requests"),("privacy.list","HTTP privacy policies"),("ml.dataset_health","Local training status"),("ml.labels","Human event labels"),("ml.export_dataset","Export labeled features"),("ml.score_event","Score recent events"),("terminal.history","Watched command history"),("checkpoints.list","Configuration checkpoints"),("canvas.get","Saved event routing")] {
+        let input=if name=="ml.export_dataset"{obj(json!({"offset":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":200}}),json!([]))}else{obj(json!({}),json!([]))};
+        let mut d=read_tool(name,title,title,"Live local service backed by the encrypted Agent store.",input,json!({"type":"object"}));if name=="ml.export_dataset"{d["actors"]=json!(["human","remote_human"]);}out.push(d);
+    }
+    out.push(read_tool("network.group_destinations","An app's destinations","Observed destinations for an explicit set of stable process identities.","No pid-only or name-only attribution. Counts cover the retained session window.",obj(json!({"processes":{"type":"array","maxItems":5000,"items":{"type":"object","properties":{"pid":{"type":"integer","minimum":1,"maximum":4294967295_u64},"start_ms":{"type":"integer","minimum":0,"maximum":9007199254740991_u64}},"required":["pid","start_ms"],"additionalProperties":false}}}),json!(["processes"])),json!({"type":"object"})));
+    out.push(read_tool("geo.lookup","Look up an IP locally","Approximate coordinates from the installed local database.","No external requests are made.",obj(json!({"ip":{"type":"string","minLength":1,"maxLength":64}}),json!(["ip"])),json!({"type":"object"})));
+    let string=|n|json!({"type":"string","minLength":1,"maxLength":n});
+    let boolean=json!({"type":"boolean"});
+    let writes=vec![
+        ("geo.set_home","Set this computer's approximate map location","config_change","write","",json!({"latitude":{"type":"number","minimum":-90,"maximum":90},"longitude":{"type":"number","minimum":-180,"maximum":180},"label":string(120),"source":{"type":"string","enum":["manual","public_ip"]}}),json!(["latitude","longitude","label"])),
+        ("geo.clear_home","Clear this computer's map location","config_change","write","",json!({}),json!([])),
+        ("geo.configure","Choose the local GeoIP database directory","config_change","write","",json!({"directory":string(4096)}),json!(["directory"])),
+        ("ml.cancel_training","Cancel local training","model_change","write","",json!({}),json!([])),
+        ("profiles.set_active","Change the execution profile for this session","config_change","destructive","",json!({"name":{"type":"string","enum":["read-only","routine-maintenance","full-control"]}}),json!(["name"])),
+        ("traffic.start","Start the explicit loopback proxy","config_change","write","",json!({}),json!([])),
+        ("traffic.stop","Stop accepting proxy connections","config_change","write","",json!({}),json!([])),
+        ("privacy.set_enabled","Change an HTTP privacy policy","policy_change","write","privacy.set_enabled",json!({"id":string(80),"enabled":boolean}),json!(["id","enabled"])),
+        ("rules.set_enabled","Change a detection rule","policy_change","write","rules.set_enabled",json!({"id":string(128),"enabled":boolean}),json!(["id","enabled"])),
+        ("ml.set_label","Label a captured event","model_change","write","",json!({"event_id":string(128),"event_ids":{"type":"array","minItems":1,"maxItems":500,"items":{"type":"string","maxLength":128}},"label":{"type":"string","enum":["normal","suspicious","anomaly","exclude"]}}),json!(["label"])),
+        ("ml.train","Train a local isolation forest","model_change","write","",json!({"seed":{"type":"integer","minimum":1,"maximum":4294967295u64}}),json!([])),
+        ("ml.activate_model","Activate a trained model","model_change","write","",json!({"id":string(128)}),json!(["id"])),
+        ("terminal.run","Run a watched command as the Agent user","shell_exec","destructive","",json!({"command":string(8192),"native_session":string(128)}),json!(["command"])),
+        ("checkpoints.create","Save a configuration or workspace file checkpoint","config_change","write","",json!({"path":string(4096),"title":string(200)}),json!([])),
+        ("checkpoints.restore","Restore a checkpoint and preserve the previous contents","file_write","destructive","",json!({"id":string(128),"expected_hash":string(128)}),json!(["id"])),
+        ("canvas.save","Save event review routing","config_change","write","",json!({"graph":{"type":"object"}}),json!(["graph"])),
+    ];
+    for(name,title,category,effect,undo,props,required)in writes {let mut d=write_tool(name,title,title,"Runs through plan and human confirmation. See the result for persistence and execution state.",category,effect,undo,obj(props,required));if name=="terminal.run"{d["technical"]=json!("Local human Command mode runs immediately and is audited. AI tool calls require a plan and approval.");d["idempotent"]=json!(false);d["remote"]=json!(false);}out.push(d);}
     out
 }

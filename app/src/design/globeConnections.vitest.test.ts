@@ -1,0 +1,8 @@
+import {expect, it} from 'vitest';
+import {initialSnapshot} from './runtime';
+import {homeLocation, connectionDetails} from './globeConnections';
+function snapshot(){const s=initialSnapshot();(s.status as any)={geo:{home:{label:'Chosen city',latitude:0,longitude:0}}};s.events.value=[{event:{category:'network',type:'connection'},process:{pid:42,start_ms:100},source:{ip:'192.168.1.4',port:50000},destination:{ip:'192.0.2.4',port:443},network:{direction:'outbound',direction_confidence:'inferred_from_ports'}} as any];return s;}
+it('accepts real zero coordinates and rejects invalid or missing origins',()=>{const s=snapshot();expect(homeLocation(s)).toEqual([0,0]);(s.status as any).geo.home.latitude=91;expect(homeLocation(s)).toBeNull();expect(homeLocation(initialSnapshot())).toBeNull();});
+it('describes observed direction and endpoint details without treating inference as certainty',()=>{const d=connectionDetails(snapshot(),'192.0.2.4');expect(d.direction).toBe('outbound');expect(d.directionText).toContain('inferred');expect(d.localAddresses).toBe('192.168.1.4');expect(d.remotePorts).toBe('443');});
+it('does not join the replacement of a reused process ID into an app scope',()=>{expect(connectionDetails(snapshot(),'192.0.2.4',[{pid:42,start_ms:200}]).direction).toBe('unknown');});
+it('recognizes incoming and mixed directions and leaves unmatched destinations unreported',()=>{const s=snapshot();(s.events.value[0].network as any).direction='inbound';expect(connectionDetails(s,'192.0.2.4').direction).toBe('inbound');s.events.value.push({...s.events.value[0],network:{direction:'outbound'}});expect(connectionDetails(s,'192.0.2.4').direction).toBe('both');expect(connectionDetails(s,'192.0.2.5').direction).toBe('unknown');});

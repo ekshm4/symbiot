@@ -198,10 +198,26 @@ fn write_call(
     // the call, because `destinations.set_verdict` writes to it. Taking it out
     // and putting it back in ONE place keeps the two locks from nesting in
     // two different orders, which is how a deadlock gets in.
+    if method == "actions.plan" {
+        if let Some(steps)=params["steps"].as_array() {
+            for step in steps {
+                let name=step["tool"].as_str().unwrap_or("");
+                let Some(d)=svc.registry.get(name) else {return err(id,-32601,"Unknown plan tool","NOT_FOUND");};
+                let args=step.get("args").cloned().unwrap_or(json!({}));
+                if let Err(e)=validate_args(&d["input_schema"],&args,""){return err(id,-32602,&e,"INVALID_ARGS");}
+            }
+        }
+    }
+    if method=="terminal.run" {
+        let Some(d)=svc.registry.get("terminal.run") else{return err(id,-32601,"Command service is unavailable","NOT_FOUND")};
+        if let Err(e)=validate_args(&d["input_schema"],params,""){return err(id,-32602,&e,"INVALID_ARGS")}
+    }
     let mut p = svc.pipeline.lock().expect("pipeline");
     let mut dests = std::mem::take(&mut p.destinations);
 
     let r = match method {
+        "terminal.session" => crate::native_terminal::session(&mut st,actor,params,&now),
+        "terminal.run" => crate::writeapi::run_manual_command(&mut st,actor,params,&now),
         "actions.plan" => crate::writeapi::create(&mut st, actor, params, &now, &mut dests),
         "actions.confirm" => crate::writeapi::confirm(&mut st, actor, params, &now, &mut dests),
         "actions.cancel" => crate::writeapi::cancel(&mut st, actor, params, &now),
@@ -230,6 +246,13 @@ fn write_call(
         // human confirm their own triage twice is how a product teaches
         // someone to click through confirmations.
         "alerts.set_status" => crate::writeapi::alert_status(&mut st, actor, params, &now),
+        "ml.set_label" => {
+            if actor_kind(actor)!="human" {Err(crate::writeapi::WriteError{message:"Only a local human may label training data".into(),code:"DENIED_BY_ACTOR",step:None})}
+            else {match crate::workspace::execute(&st.workspace,"ml.set_label",params,actor,false) {
+                Ok(v)=>{st.audit.append("ml.set_label","",actor,&now,crate::workspace::clean(params));Ok(v)},
+                Err(message)=>Err(crate::writeapi::WriteError{message,code:"INVALID_ARGS",step:None})
+            }}
+        },
         other => Err(crate::writeapi::WriteError {
             message: format!("{other} is not an actions method"),
             code: "NOT_FOUND",
@@ -526,6 +549,7 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
 
     let mut hello = false;
     let mut actor: Option<String> = None;
+    let mut connection_actor: Option<String> = None;
     let reader = BufReader::new(stream);
     for line in reader.lines() {
         let Ok(line) = line else { break };
@@ -576,6 +600,11 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
             answer!(err(id, -32000, "system.hello must come first", "NOT_AUTHENTICATED"));
         }
 
+        // Bind direct execution to hello; an operator cannot elevate its
+        // identity alongside a command or by repeating hello.
+        if hello && matches!(method,"terminal.run"|"terminal.session"|"actions.confirm"|"system.hello") && params["actor"].as_str().is_some_and(|a|Some(a)!=connection_actor.as_deref()) {
+            answer!(err(id.clone(),-32000,"The established connection identity cannot be changed for terminal execution","DENIED_BY_ACTOR"));
+        }
         // Behaviour 6: a declared actor must be one a local client may claim.
         if let Some(a) = params.get("actor").and_then(|a| a.as_str()) {
             if !LOCAL_ACTORS.contains(&actor_kind(a)) {
@@ -586,8 +615,10 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
         }
 
         let t0 = Instant::now();
-        let reply = dispatch(&svc, &subs, &mut hello, actor.as_deref(), method,
+        let effective_actor=if matches!(method,"terminal.run"|"terminal.session"|"actions.confirm"){connection_actor.as_deref()}else{actor.as_deref()};
+        let mut reply = dispatch(&svc, &subs, &mut hello, effective_actor, method,
                               &params, id.clone());
+        if method=="system.hello" && reply.get("result").is_some(){if connection_actor.is_none(){connection_actor=Some(actor.clone().unwrap_or_else(||"copilot:anonymous".into()));}reply["result"]["viewer_uid"]=json!(peer_cred(&w.lock().expect("writer")).ok().map(|c|c.uid));}
         svc.health.record_latency("proc", t0.elapsed().as_micros() as u64);
 
         // The notification still RAN — only its answer is withheld.
@@ -638,7 +669,16 @@ fn dispatch(
             }))
         }
         "system.ping" => ok(id, json!({"pong": true})),
-        "system.status" => ok(id, svc.health.status()),
+        "system.status" => {
+            let mut status=svc.health.status();let st=svc.write.lock().expect("write");
+            status["geo"]=crate::geo::status();
+            status["capabilities"]=crate::capabilities::report();
+            status["active_profile"]=json!(st.profiles.active_name());
+            let w=st.workspace.lock().expect("workspace");
+            status["geo"]["home"]=w.data["geo_home"].clone();
+            status["deep_inspection"]=json!({"enabled":w.proxy.is_some(),"tls_interception":false,"scope":"explicit_proxy"});
+            ok(id,status)
+        },
         "tools.list" => ok(id, json!({"tools": svc.registry.list(actor.map(actor_kind), false)})),
         "tools.call" => {
             let name = params["tool"].as_str().unwrap_or("");
@@ -646,6 +686,7 @@ fn dispatch(
                 return err(id, -32601, &format!("no tool {name}"), "NOT_FOUND");
             };
             let args = params.get("args").cloned().unwrap_or(json!({}));
+            if d["effect"]=="read" && !d["actors"].as_array().is_some_and(|a|a.iter().any(|v|v.as_str()==Some(actor.map(actor_kind).unwrap_or("copilot")))){return err(id,-32000,"This actor cannot read this resource","DENIED_BY_ACTOR");}
             // tool-registry behaviour 2: validate before dispatch.
             if let Err(e) = validate_args(&d["input_schema"], &args, "") {
                 return err(id, -32602, &e, "INVALID_ARGS");
@@ -654,6 +695,7 @@ fn dispatch(
             // destructive calls without a plan are NEEDS_PLAN.
             match d["effect"].as_str() {
                 Some("read") => call_read(svc, name, &args, id),
+                _ if name == "ml.set_label" => write_call(svc, actor, "ml.set_label", &args, id),
                 _ if params.get("plan").is_none() => err(
                     id, -32000,
                     &format!("{name} is a {} tool and needs a plan",
@@ -677,7 +719,7 @@ fn dispatch(
         // `actions.confirm` runs the step it confirms.
         "actions.plan" | "actions.confirm" | "actions.cancel" | "actions.retry_step"
         | "actions.skip_step" | "actions.get" | "actions.list" | "audit.query"
-        | "alerts.query" | "alerts.get" | "alerts.set_status" =>
+        | "alerts.query" | "alerts.get" | "alerts.set_status" | "ml.set_label" | "terminal.run" | "terminal.session" =>
             write_call(svc, actor, method, params, id),
         "events.query" => {
             let limit = params["limit"].as_u64().unwrap_or(200);
@@ -785,7 +827,7 @@ fn dispatch(
             ok(id, crate::proctree::tree(std::path::Path::new("/proc")))
         }
         other => err(id, -32601,
-                     &format!("{other} is not implemented in increment 0"), "NOT_FOUND"),
+                     &format!("{other} is not implemented in this build"), "NOT_FOUND"),
     }
 }
 
@@ -794,9 +836,18 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
     use crate::destinations::{to_json, Table, Verdict};
     match name {
         "system.modules" => ok(id, json!({"modules": svc.health.status()["modules"]})),
+        "system.capabilities" => ok(id,crate::capabilities::report()),
+        "geo.status" => {
+            let mut status=crate::geo::status();let st=svc.write.lock().expect("write");status["home"]=st.workspace.lock().expect("workspace").data["geo_home"].clone();ok(id,status)
+        }
+        "geo.lookup" => {
+            if args["ip"].as_str().and_then(|ip|ip.parse::<std::net::IpAddr>().ok()).is_none(){return err(id,-32602,"A valid IP address is required","INVALID_ARGS");}
+            let mut record=json!({"ip":args["ip"],"geo":{}});crate::geo::enrich(&mut record);ok(id,record)
+        }
         "config.get" => {
             let section = args["section"].as_str().unwrap_or("capture");
-            ok(id, json!({"section": section, "values": {}}))
+            let st=svc.write.lock().expect("write");
+            match st.effective_config.get(section) {Some(values)=>ok(id,json!({"section":section,"values":values})),None=>err(id,-32602,"Unknown or unavailable configuration section","INVALID_ARGS")}
         }
         "destinations.list" => {
             let p = svc.pipeline.lock().expect("pipeline");
@@ -838,6 +889,15 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                 Some(r) => ok(id, json!({"destination": to_json(r, p.destinations.verdict(&key))})),
                 None => err(id, -32601, &format!("no destination {ip}"), "NOT_FOUND"),
             }
+        }
+        "network.group_destinations" => {
+            let requested:std::collections::HashSet<(u32,u64)>=args["processes"].as_array().into_iter().flatten().filter_map(|v|Some((u32::try_from(v["pid"].as_u64()?).ok()?,v["start_ms"].as_u64()?))).collect();
+            let p=svc.pipeline.lock().expect("pipeline");
+            let rows:Vec<_>=p.rollup.snapshot(None,None).into_iter().filter(|r|requested.contains(&(r.pid.pid,r.pid.start_ms))).collect();
+            let mut ips=std::collections::BTreeSet::new();let mut open=0u64;let mut total=0u64;
+            for r in &rows {ips.extend(r.dests.iter().cloned());open+=r.counts.open as u64;total+=r.counts.total as u64;}
+            let count=ips.len();let items:Vec<_>=ips.into_iter().take(1000).map(|ip|{let key=Table::key_for(&ip);let mut v=p.destinations.get(&key).map(|r|to_json(r,p.destinations.verdict(&key))).unwrap_or(json!({"verdict":null}));v["programs"]=json!(rows.iter().filter(|r|r.dests.contains(&ip)).map(|r|json!({"pid":r.pid.pid,"start_ms":r.pid.start_ms,"executable":r.exe,"hash":if r.exe_hash.is_empty(){Value::Null}else{json!(r.exe_hash)}})).collect::<Vec<_>>());v["ip"]=json!(ip);v["scope_observed"]=json!(true);crate::geo::enrich(&mut v);v}).collect();
+            ok(id,json!({"items":items,"matched_processes":rows.len(),"requested_processes":requested.len(),"connections":{"open":open,"total":total},"destination_count":count,"truncated":count>1000}))
         }
         "network.process_rollup" => {
             let p = svc.pipeline.lock().expect("pipeline");
@@ -896,6 +956,11 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
         "system_map.get_process_tree" => {
             ok(id, crate::proctree::tree(std::path::Path::new("/proc")))
         }
+        name if name.starts_with("traffic.") || name.starts_with("privacy.") || name.starts_with("ml.") || name.starts_with("terminal.") || name.starts_with("checkpoints.") || name.starts_with("canvas.") => {
+            let shared=svc.write.lock().expect("write").workspace.clone();
+            let w=shared.lock().expect("workspace");
+            match w.read(name,args) {Ok(v)=>ok(id,v),Err(e)=>err(id,-32000,&e,"SERVICE_ERROR")}
+        }
         other => err(id, -32601,
                      &format!("{other} is not implemented in increment 0"), "NOT_FOUND"),
     }
@@ -916,7 +981,9 @@ fn rollup_json(e: &crate::rollup::Entry, p: &PipelineState) -> Value {
         "pid": e.pid.pid,
         "start_ms": e.pid.start_ms,
         "executable": e.exe,
-        "exe_hash": e.exe_hash,
+        "exe_hash": if e.exe_hash.is_empty(){Value::Null}else{json!(e.exe_hash)},
+        "destinations": e.dests,
+        "bytes_available": false,
         "self": e.is_self,
         "exited_at": e.exited_at,
         "connections": {"open": e.counts.open, "total": e.counts.total},

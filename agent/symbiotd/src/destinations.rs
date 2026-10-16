@@ -465,7 +465,7 @@ impl Table {
 
 /// Behaviour 7's wire shape for one record.
 pub fn to_json(r: &Record, computed: Option<Verdict>) -> Value {
-    json!({
+    let mut out=json!({
         "ip": r.ip,
         "aggregate": r.aggregate,
         "first_seen": r.first_seen,
@@ -482,7 +482,8 @@ pub fn to_json(r: &Record, computed: Option<Verdict>) -> Value {
         "verdict_source": if r.human_verdict.is_some() { "human" } else { "computed" },
         "reopened": r.reopened,
         "history": r.history,
-    })
+    });
+    crate::geo::enrich(&mut out);out
 }
 
 fn from_json(v: &Value) -> Option<(Record, Verdict)> {

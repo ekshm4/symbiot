@@ -3204,11 +3204,13 @@ dependencies = [
 name = "symbiot-app"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
  "symbiot-network",
  "tauri",
  "tauri-build",
+ "toml 0.8.2",
 ]
 
 [[package]]

@@ -1,10 +1,20 @@
 import React, { useId, useRef, useState } from 'react';
 import { clearCredentials, defaults, exportSettings, getCredential, kinds, localHost, normalizeUrl, setCredential, validateSettings, type Endpoint, type EndpointKind, type Settings } from './config';
 import { assistantLabel, discoverModels } from './connection';
+import MachinesTab from './MachinesTab';
 import './settings.css';
 
-interface Props { monitoring?: React.ReactNode; settings: Settings; onChange(value: Settings): boolean; onClearChat(): void }
-type Tab = 'general' | 'endpoints' | 'assistant' | 'data';
+interface Props {
+  monitoring?: React.ReactNode;
+  settings: Settings;
+  onChange(value: Settings): boolean;
+  onClearChat(): void;
+  /** Every machine this App watches. Absent outside the desktop app. */
+  fleet?: import('../fleet').Fleet;
+  /** Redraw after a fleet change; the fleet is not React state. */
+  onFleetChanged?(): void;
+}
+type Tab = 'general' | 'machines' | 'endpoints' | 'assistant' | 'data';
 type Draft = Endpoint & { key: string };
 const blank = (): Draft => ({ id: crypto.randomUUID(), name: '', kind: 'ollama', url: '', models: [], key: '' });
 const presets = {
@@ -22,7 +32,7 @@ function Field({ label, description, children }: { label: string; description?: 
   const controls = React.Children.map(children, child => React.isValidElement(child) && ['input', 'select', 'textarea'].includes(String(child.type)) ? React.cloneElement(child as React.ReactElement<React.HTMLAttributes<HTMLElement>>, { 'aria-label': label, 'aria-describedby': description ? descriptionId : undefined }) : child);
   return <label className="settings-field"><span><strong>{label}</strong>{description && <small id={descriptionId}>{description}</small>}</span>{controls}</label>;
 }
-export default function SettingsPanel({ monitoring, settings, onChange, onClearChat }: Props) {
+export default function SettingsPanel({ monitoring, settings, onChange, onClearChat, fleet, onFleetChanged }: Props) {
   const [tab, setTab] = useState<Tab>('general');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState('');
@@ -35,7 +45,7 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
   const fileInput = useRef<HTMLInputElement>(null);
   const latest = useRef(settings); latest.current = settings;
   const selected = settings.endpoints.find(e => e.id === settings.assistant.endpointId);
-  const change = (next: Settings) => { setError(''); setMessage(''); if (onChange(next)) { setMessage('Settings saved on this device.'); return true; } return false; };
+  const change = (next: Settings) => { setError(''); setMessage(''); if (onChange(next)) { latest.current=next; setMessage('Settings saved on this device.'); return true; } return false; };
   const appearance = (value: Partial<Settings['appearance']>) => change({ ...settings, appearance: { ...settings.appearance, ...value } });
   const assistant = (value: Partial<Settings['assistant']>) => change({ ...settings, assistant: { ...settings.assistant, ...value } });
   const check = async (endpoint: Endpoint) => {
@@ -46,7 +56,9 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
       const current = latest.current;
       // Ignore a late result if this endpoint was edited or removed during the request.
       if (current.endpoints.some(e => e.id === endpoint.id && e.url === endpoint.url && e.kind === endpoint.kind)) {
-        onChange({ ...current, endpoints: current.endpoints.map(e => e.id === endpoint.id ? { ...e, models: [...new Set([...e.models, ...models])] } : e) });
+        const active=current.assistant.endpointId===endpoint.id;
+        const next={...current,endpoints:current.endpoints.map(e=>e.id===endpoint.id?{...e,models}:e),assistant:active&&!current.assistant.model&&models.length?{...current.assistant,model:models[0]}:current.assistant};
+        if(onChange(next))latest.current=next;
         setChecks(value => ({ ...value, [endpoint.id]: endpoint.kind === 'daemon' ? 'HTTP health check passed · monitoring uses the local Agent socket' : `Connected · ${models.length} model${models.length === 1 ? '' : 's'} discovered` }));
       }
     } catch (cause) { setChecks(value => ({ ...value, [endpoint.id]: 'Connection failed · ' + String(cause instanceof Error ? cause.message : cause) })); }
@@ -58,8 +70,8 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
       let url = normalizeUrl(draft.url);
       if ((draft.kind === 'openai' || draft.kind === 'anthropic') && new URL(url).pathname === '/') url += '/v1';
       const endpoint: Endpoint = { id: draft.id, name: draft.name.trim(), kind: draft.kind, url, models: draft.models };
-      const next = validateSettings({ ...settings, assistant: settings.assistant.endpointId === endpoint.id && (endpoint.kind === 'daemon' || selected?.kind !== endpoint.kind || selected?.url !== endpoint.url) ? { ...settings.assistant, enabled: false, model: '' } : settings.assistant, endpoints: settings.endpoints.some(e => e.id === endpoint.id) ? settings.endpoints.map(e => e.id === endpoint.id ? endpoint : e) : [...settings.endpoints, endpoint] });
-      if (change(next)) { setCredential(endpoint.id, draft.key); setDraft(null); setChecks(value => ({ ...value, [endpoint.id]: '' })); }
+      const next = validateSettings({ ...settings, assistant: settings.assistant.endpointId === endpoint.id && (endpoint.kind === 'daemon' || selected?.kind !== endpoint.kind || selected?.url !== endpoint.url) ? { ...settings.assistant, enabled: false, model: '' } : !settings.assistant.enabled && endpoint.kind!=='daemon' ? {...settings.assistant,endpointId:endpoint.id,model:endpoint.models[0]??'',enabled:false} : settings.assistant, endpoints: settings.endpoints.some(e => e.id === endpoint.id) ? settings.endpoints.map(e => e.id === endpoint.id ? endpoint : e) : [...settings.endpoints, endpoint] });
+      if (change(next)) { setCredential(endpoint.id, draft.key); setDraft(null); void check(endpoint); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
   const removeEndpoint = (id: string) => {
@@ -80,7 +92,7 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
   };
   return <div className="settings-page">
     <header className="settings-heading"><div><span className="settings-eyebrow">Your workspace</span><h1>Settings</h1><p>Make Symbiot work the way you do.</p></div><span className="settings-save-indicator"><i />Saved locally</span></header>
-    <div role="tablist" aria-label="Settings sections" className="settings-tabs">{([['general', 'General'], ['endpoints', 'Endpoints'], ['assistant', 'AI models'], ['data', 'Data & portability']] as const).map(([id, title]) => <button key={id} id={'settings-tab-' + id} role="tab" aria-controls={'settings-panel-' + id} aria-selected={tab === id} onClick={() => { setTab(id); setError(''); setMessage(''); }}>{title}</button>)}</div>
+    <div role="tablist" aria-label="Settings sections" className="settings-tabs">{([['general', 'General'], ['machines', 'Machines'], ['endpoints', 'Endpoints'], ['assistant', 'AI models'], ['data', 'Data & portability']] as const).map(([id, title]) => <button key={id} id={'settings-tab-' + id} role="tab" aria-controls={'settings-panel-' + id} aria-selected={tab === id} onClick={() => { setTab(id); setError(''); setMessage(''); }}>{title}</button>)}</div>
     {error && <div className="settings-notice error" role="alert">{error}</div>}
     {message && <div className="settings-notice" role="status">{message}</div>}
     <div role="tabpanel" id={'settings-panel-' + tab} aria-labelledby={'settings-tab-' + tab}>
@@ -88,12 +100,13 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
       <Group title="Appearance" description="The same interface, tuned to your preferences.">
         <Field label="Theme"><select value={settings.appearance.theme} onChange={e => appearance({ theme: e.target.value as 'light' | 'dark' })}><option value="light">Light</option><option value="dark">Dark</option></select></Field>
         <Field label="Visual direction"><select value={settings.appearance.direction} onChange={e => appearance({ direction: Number(e.target.value) })}><option value="0">Quiet</option><option value="1">Instrument</option><option value="2">Glass</option></select></Field>
-        <Field label="Experience" description="Pro reveals more technical detail."><select value={settings.appearance.mode} onChange={e => appearance({ mode: e.target.value as 'Simple' | 'Pro' })}><option>Simple</option><option>Pro</option></select></Field>
+        <Field label="Experience" description="Pro reveals more technical detail."><select value={settings.appearance.mode} onChange={e => appearance({ mode: e.target.value as 'Simple' | 'Pro' })}><option value="Simple">Simple</option><option value="Pro">Expert</option></select></Field>
         <Field label="Expanded sidebar"><input type="checkbox" checked={settings.appearance.sidebar} onChange={e => appearance({ sidebar: e.target.checked })} /></Field>
       </Group>
       <Group title="Monitoring" description="Monitoring follows the connected Agent. Start symbiotd to capture real activity; offline mode shows only the last received snapshot.">{monitoring}</Group>
       <Group title="Keyboard & accessibility"><div className="settings-help"><p><kbd>Ctrl / ⌘ K</kbd> Search screens and actions</p><p><kbd>Ctrl / ⌘ ,</kbd> Open Settings</p><p><kbd>Esc</kbd> Dismiss overlays</p><p>Reduced motion follows your operating system. Globe rotation and animated counters respect that preference.</p></div></Group>
     </>}
+    {tab === 'machines' && <MachinesTab fleet={fleet} onChanged={() => onFleetChanged?.()} />}
     {tab === 'endpoints' && <>
       <div className="settings-section-heading"><div><h2>Connected services</h2><p>This PC, another computer on your LAN, or a hosted provider.</p></div><button className="ek-btn" data-variant="primary" onClick={() => { setDraft(blank()); setError(''); }}>Add endpoint</button></div>
       <div className="settings-presets"><span>Quick add</span>{Object.entries(presets).map(([id, preset]) => <button className="ek-btn" data-variant="secondary" key={id} onClick={() => setDraft({ ...blank(), ...preset })}>{preset.name}</button>)}</div>
@@ -106,6 +119,7 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
       </form>}
       {!settings.endpoints.length && <div className="settings-empty">No endpoints yet. Add a local server or hosted provider to get started.</div>}
       <div className="settings-endpoint-list">{settings.endpoints.map(endpoint => <article key={endpoint.id} className="settings-endpoint"><div className="settings-endpoint-top"><div><h3>{endpoint.name}</h3><code>{endpoint.url}</code></div><span className="settings-pill">{kinds[endpoint.kind]}</span></div><div className="settings-endpoint-meta"><span>{localHost(new URL(endpoint.url).hostname) ? 'Local / LAN' : 'Hosted'} · {endpoint.url.startsWith('https:') ? 'HTTPS' : 'HTTP · unencrypted'}</span><span>{endpoint.models.length} saved models{getCredential(endpoint.id) ? ' · Key set for this session' : ''}</span></div>
+        {endpoint.kind!=='daemon' && endpoint.models.length>0 && <div className="settings-actions"><label className="settings-field"><span>Chat model</span><select aria-label={'Model for '+endpoint.name} value={settings.assistant.endpointId===endpoint.id?settings.assistant.model:endpoint.models[0]} onChange={e=>assistant({endpointId:endpoint.id,model:e.target.value,enabled:false})}>{endpoint.models.map(model=><option key={model} value={model}>{model}</option>)}</select></label><button className="ek-btn" data-variant="primary" onClick={()=>{const model=settings.assistant.endpointId===endpoint.id?settings.assistant.model:endpoint.models[0];if(assistant({endpointId:endpoint.id,model,enabled:true}))setMessage('Assistant ready · '+model);}}>Use selected model</button></div>}
         {checks[endpoint.id] && <p className={'settings-check ' + (checks[endpoint.id].startsWith('Connection failed') ? 'error' : '')} role="status">{checks[endpoint.id]}</p>}
         <div className="settings-actions"><button className="ek-btn" data-variant="secondary" disabled={busy[endpoint.id]} onClick={() => void check(endpoint)}>{busy[endpoint.id] ? 'Connecting…' : endpoint.kind === 'daemon' ? 'Test connection' : 'Discover models'}</button><button className="ek-btn" data-variant="ghost" onClick={() => { setDraft({ ...endpoint, key: getCredential(endpoint.id) }); setError(''); }}>Edit</button><button className="ek-btn" data-variant="ghost" onClick={() => setRemove(endpoint.id)}>Remove</button></div>
         {remove === endpoint.id && <div className="settings-notice"><p>Remove {endpoint.name}? If it is active, the assistant will be disabled.</p><div className="settings-actions"><button className="ek-btn" data-variant="danger" onClick={() => removeEndpoint(endpoint.id)}>Remove endpoint</button><button className="ek-btn" data-variant="secondary" onClick={() => setRemove(null)}>Keep endpoint</button></div></div>}
@@ -115,10 +129,12 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
     {tab === 'assistant' && <>
       <Group title="Assistant model" description="Choose the service and model used when you send a question.">
         <Field label="AI endpoint"><select value={selected?.kind !== 'daemon' ? settings.assistant.endpointId : ''} onChange={e => assistant({ endpointId: e.target.value, model: '', enabled: false })}><option value="">Choose an endpoint</option>{settings.endpoints.filter(e => e.kind !== 'daemon').map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></Field>
-        <Field label="Model ID" description="Discover models under Endpoints, or enter the exact model ID exposed by your server."><input list="settings-models" value={settings.assistant.model} onChange={e => assistant({ model: e.target.value, enabled: false })} placeholder="Choose or enter a chat model" maxLength={200} /><datalist id="settings-models">{selected?.models.map(model => <option key={model} value={model} />)}</datalist></Field>
+        <Field label="Model ID" description="Choose a discovered model, or enter a custom ID below."><select value={selected?.models.includes(settings.assistant.model)?settings.assistant.model:''} onChange={e=>assistant({model:e.target.value,enabled:false})}><option value="">Choose a model</option>{selected?.models.map(model=><option key={model} value={model}>{model}</option>)}</select></Field>
+        {selected && <div className="settings-help settings-actions"><button className="ek-btn" data-variant="secondary" disabled={busy[selected.id]} onClick={()=>void check(selected)}>{busy[selected.id]?'Discovering…':'Refresh models'}</button><button className="ek-btn" data-variant="primary" disabled={!settings.assistant.model.trim()} onClick={()=>assistant({enabled:true})}>Use selected model</button></div>}
+        <Field label="Custom model ID" description="For servers that do not expose model discovery."><input value={settings.assistant.model} onChange={e=>assistant({model:e.target.value,enabled:false})} maxLength={200} placeholder="Exact chat model ID"/></Field>
         <div className="settings-help"><div className="settings-actions"><button className="ek-btn" data-variant="secondary" disabled={!selected || selected.kind === 'daemon' || !settings.assistant.model.trim()} onClick={() => { if (selected) change({ ...settings, endpoints: settings.endpoints.map(e => e.id === selected.id ? { ...e, models: [...new Set([...e.models, settings.assistant.model.trim()])] } : e) }); }}>Save model to endpoint</button>{selected && <small>{selected.models.length} model IDs saved</small>}</div></div>
         <Field label="Use connected AI" description="Off disables AI answers. Turning this on sends your questions and recent conversation to the selected endpoint."><input type="checkbox" checked={settings.assistant.enabled} disabled={!selected || selected.kind === 'daemon' || !settings.assistant.model.trim()} onChange={e => assistant({ enabled: e.target.checked })} /></Field>
-        <Field label="Include screen context" description="Also attach the screen name and context chips. The demo monitoring data is identified as simulated."><input type="checkbox" checked={settings.assistant.includeContext} onChange={e => assistant({ includeContext: e.target.checked })} /></Field>
+        <Field label="Include screen context" description="Also attach the screen name and context chips. Only real Agent data is attached; disconnected snapshots are marked stale."><input type="checkbox" checked={settings.assistant.includeContext} onChange={e => assistant({ includeContext: e.target.checked })} /></Field>
         <Field label="Request timeout" description="Allow extra time when a local model needs to load."><select value={settings.assistant.timeout} onChange={e => assistant({ timeout: Number(e.target.value) })}>{[10, 20, 30, 60, 120, 300].map(n => <option key={n} value={n}>{n} seconds</option>)}</select></Field>
       </Group>
       <div className="settings-notice"><strong>{assistantLabel(settings)}</strong><p>{settings.assistant.enabled ? `Questions are sent to ${selected?.url}. ${settings.assistant.includeContext ? 'Screen context is included.' : 'Screen context is not included.'}` : 'No model requests are made until you enable connected AI and send a question.'}</p><p>API keys must be entered again after restarting the app. Provider usage charges may apply to hosted models.</p></div>

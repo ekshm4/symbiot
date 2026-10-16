@@ -15,6 +15,8 @@
 //! things (behaviour 5), and hiding needs somewhere to come back from.
 
 pub mod agent;
+pub mod machines;
+pub mod terminal;
 pub mod ai;
 use tauri::{
     image::Image,
@@ -96,12 +98,19 @@ pub fn run() {
             Ok(())
         })
         .manage(agent::AgentState::default())
+        .manage(terminal::TerminalState::default())
         .invoke_handler(tauri::generate_handler![
             window_close,
             endpoint_request,
             agent::agent_connect,
             agent::agent_rpc,
             agent::agent_socket,
+            agent::agent_disconnect,
+            agent::agent_connected,
+            machines::machines_list,
+            machines::machines_save,
+            terminal::term_open, terminal::term_run, terminal::term_input,
+            terminal::term_resize, terminal::term_poll, terminal::term_close,
         ])
         .run(tauri::generate_context!())
         .expect("the Symbiot window could not start");

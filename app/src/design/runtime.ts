@@ -34,13 +34,22 @@ export interface Snapshot {
     audit: Resource<Row[]>;
     clients: Resource<Row[]>;
     config: Resource<Row>;
+    traffic: Resource<Row>;
+    requests: Resource<Row[]>;
+    policies: Resource<Row[]>;
+    learning: Resource<Row>;
+    labels: Resource<Row>;
+    terminal: Resource<Row>;
+    checkpoints: Resource<Row[]>;
+    canvas: Resource<Row>;
+    scope: Resource<Row>;
     chain: Row | null;
 }
 export function resource<T>(value: T): Resource<T> { return { value, state: 'loading', error: '', updated: null }; }
 export function initialSnapshot(): Snapshot {
     return { connection: 'connecting', hostname: 'this machine', agentId: '', status: null, error: '', lastSeen: null, dropped: 0, recoveryGap: false,
         tools: resource([]), events: resource([]), alerts: resource([]), destinations: resource([]), rollups: resource([]), tree: resource([]),
-        rules: resource([]), plans: resource([]), audit: resource([]), clients: resource([]), config: resource({}), chain: null };
+        rules: resource([]), plans: resource([]), audit: resource([]), clients: resource([]), config: resource({}), traffic:resource({}), requests:resource([]), policies:resource([]), learning:resource({}), labels:resource({}), terminal:resource({}), checkpoints:resource([]), canvas:resource({}), scope:resource({items:[]}), chain: null };
 }
 export function errorText(error: unknown): string {
     const e = error as {
@@ -82,10 +91,22 @@ export class AppRuntime {
     private pollTimer?: ReturnType<typeof setTimeout>;
     private epoch = 0;
     private retryDelay = 1000;
+    /**
+     * How often this machine is re-read.
+     *
+     * The machine on screen is worth 3 s; the others are worth a slower
+     * clock, because all they owe the window is a switcher dot and an alert
+     * badge. N machines at the foreground rate is N times the work for
+     * screens nobody is looking at.
+     */
+    private pollMs = 3000;
     private stopped = true;
     private polling = false;
     private sequence = 0;
     private mutations = new Set<string>();
+    private processScope: {pid:number;start_ms:number}[] | null=null;
+    private scopeEpoch=0;
+    setProcessScope = (processes:{pid:number;start_ms:number}[]|null) => {const next=processes?[...processes].sort((a,b)=>a.pid-b.pid||a.start_ms-b.start_ms):null;if(JSON.stringify(next)===JSON.stringify(this.processScope))return;this.processScope=next;this.scopeEpoch++;this.patch({scope:resource({items:[]})});void this.refresh();};
     constructor(private connect: () => Promise<Connection | null>, readonly native: boolean) { }
     onChange = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
     private publish() { for (const fn of this.listeners)
@@ -158,11 +179,30 @@ export class AppRuntime {
             await this.refresh(epoch);
             if (!this.stopped && epoch === this.epoch)
                 this.schedule(epoch);
-        }, 3000);
+        }, this.pollMs);
     }
+    /** 3 s for the machine on screen; slower for the rest. */
+    setPollInterval(ms: number) { this.pollMs = Math.max(1000, ms); }
+    /**
+     * What this App will not send to this machine.
+     *
+     * Over an SSH tunnel the far Agent sees a local login by your own uid and
+     * cannot tell it apart from one, so it CANNOT enforce the remote-operator
+     * rules it would enforce over mTLS. This is the App declining to send —
+     * a preference, not a permission, and it is worded that way wherever it
+     * is shown. The Agent's own answer wins the moment it starts enforcing.
+     */
+    aiActionsAllowed = true;
+    machineName = 'this machine';
     rpc: Rpc = async (method, params = {}) => {
         if (!this.connection || this.snapshot.connection !== 'connected')
             throw { code: 'NOT_CONNECTED', message: 'No Agent is connected.' };
+        const actor = (params as { actor?: string }).actor;
+        if (!this.aiActionsAllowed && actor && actor !== 'human' && !actor.startsWith('human:'))
+            throw {
+                code: 'REMOTE_NOT_ALLOWED',
+                message: `This App does not send AI actions to ${this.machineName}. Turn them on for this machine in Settings → Machines.`,
+            };
         try {
             return await this.connection.rpc(method, params);
         }
@@ -181,10 +221,11 @@ export class AppRuntime {
             return;
         this.polling = true;
         const call = this.connection.rpc;
+        const scopeEpoch=this.scopeEpoch,scope=this.processScope;
         const load = async (key: keyof Snapshot, fn: () => Promise<any>, map = (v: any) => v.items ?? []) => {
             try {
                 const reply = await fn();
-                if (epoch !== this.epoch || this.stopped)
+                if (epoch !== this.epoch || this.stopped || (key==='scope' && scopeEpoch!==this.scopeEpoch))
                     return;
                 if (key === 'events') {
                     const rows = reply.items ?? [];
@@ -199,7 +240,7 @@ export class AppRuntime {
                 }
             }
             catch (e) {
-                if (epoch !== this.epoch || this.stopped)
+                if (epoch !== this.epoch || this.stopped || (key==='scope' && scopeEpoch!==this.scopeEpoch))
                     return;
                 const prior = this.snapshot[key] as Resource<unknown>;
                 this.patch({ [key]: { ...prior, state: unavailable(e) ? 'unavailable' : 'error', error: errorText(e) } });
@@ -231,6 +272,15 @@ export class AppRuntime {
                 load('audit', () => call('audit.query', { limit: 1000 })),
                 load('clients', () => tool('pairing.list_clients')),
                 load('config', () => tool('config.get', {section:'capture'}), reply => reply.values ?? {}),
+                load('traffic',()=>tool('traffic.status'),r=>r),
+                load('requests',()=>tool('traffic.requests')),
+                load('policies',()=>tool('privacy.list')),
+                load('learning',()=>tool('ml.dataset_health'),r=>r),
+                load('labels',()=>tool('ml.labels'),r=>r.labels ?? {}),
+                load('terminal',()=>tool('terminal.history'),r=>r),
+                load('checkpoints',()=>tool('checkpoints.list')),
+                load('canvas',()=>tool('canvas.get'),r=>r),
+                ...(scope?[load('scope',()=>tool('network.group_destinations',{processes:scope} as any),r=>r)]:[]),
             ]);
         }
         finally {
@@ -240,8 +290,8 @@ export class AppRuntime {
     async propose(title: string, steps: {
         tool: string;
         args: object;
-    }[], alertId?: string): Promise<Row> {
-        return this.mutate('proposal', () => this.rpc('actions.plan', { title, goal: title, source: alertId ? 'alert' : 'user_request', ...(alertId ? { alert_id: alertId } : {}), steps }));
+    }[], alertId?: string, source?:'copilot_draft'): Promise<Row> {
+        return this.mutate('proposal', () => this.rpc('actions.plan', { title, goal: title, source:source??(alertId ? 'alert' : 'user_request'), ...(alertId ? { alert_id: alertId } : {}), steps }));
     }
     async action(method: string, plan: string, step?: string): Promise<Row> {
         return this.mutate(plan, () => this.rpc(method, { plan, ...(step ? { step } : {}) }));
@@ -262,14 +312,22 @@ export class AppRuntime {
         }
     }
 }
-export async function defaultRuntime(): Promise<AppRuntime> {
-    const { isTauri } = await import('@tauri-apps/api/core');
-    const native = isTauri();
-    return new AppRuntime(async () => {
+/**
+ * How a machine is connected.
+ *
+ * The local machine may be FOUND — the native side knows the usual socket
+ * paths. Any other machine is reached at the path the user gave for it and
+ * nowhere else: falling back to a local search would quietly show this
+ * machine's data under the other machine's name.
+ */
+export function connectFactory(native: boolean, machine: { id: string; socket?: string }) {
+    return async (): Promise<Connection | null> => {
         if (native) {
             const { connectTauriAgent } = await import('../tauri/agentClient');
-            return connectTauriAgent();
+            return connectTauriAgent({ machine: machine.id, socket: machine.socket });
         }
+        if (machine.id !== 'local')
+            throw new Error('Another machine needs the desktop app: a browser cannot open a socket.');
         const base = import.meta.env.VITE_SYMBIOT_BRIDGE;
         if (!base)
             throw new Error('Browser monitoring needs VITE_SYMBIOT_BRIDGE. Use the desktop app for the local socket.');
@@ -284,5 +342,11 @@ export async function defaultRuntime(): Promise<AppRuntime> {
             client.dispose();
             throw e;
         }
-    }, native);
+    };
+}
+
+export async function defaultRuntime(): Promise<AppRuntime> {
+    const { isTauri } = await import('@tauri-apps/api/core');
+    const native = isTauri();
+    return new AppRuntime(connectFactory(native, { id: 'local' }), native);
 }

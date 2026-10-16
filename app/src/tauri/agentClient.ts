@@ -37,11 +37,21 @@ interface Push {
   subscription: string;
   items: unknown[];
   dropped: number;
+  /** Which Agent sent it. Absent only from an older native side. */
+  machine?: string;
 }
 
 export interface TauriAgentOptions {
   /** An explicit socket path. Without one the Rust side tries its candidates. */
   socket?: string;
+  /**
+   * Which machine this connection is for.
+   *
+   * The key the native side holds the socket under, and the tag every push
+   * carries back. Absent means the machine the window runs on — the only one
+   * allowed to be found by searching.
+   */
+  machine?: string;
 }
 
 /**
@@ -58,8 +68,11 @@ export async function connectTauriAgent(
     const hello = await invoke<{
       agent?: { id?: string; hostname?: string; version?: string };
       role?: "owner" | "viewer";
-    }>("agent_connect", { socket: opts.socket ?? null });
-    return new TauriAgentClient(hello);
+    }>("agent_connect", {
+      machine: opts.machine ?? null,
+      socket: opts.socket ?? null,
+    });
+    return new TauriAgentClient(hello, opts.machine ?? "local");
   } catch {
     return null;
   }
@@ -77,10 +90,14 @@ export class TauriAgentClient implements AgentClient {
   private subs = new Map<string, (items: unknown[], dropped: number) => void>();
   private unlisten: (() => void) | null = null;
 
-  constructor(hello: {
-    agent?: { id?: string; hostname?: string; version?: string };
-    role?: "owner" | "viewer";
-  }) {
+  constructor(
+    hello: {
+      agent?: { id?: string; hostname?: string; version?: string };
+      role?: "owner" | "viewer";
+    },
+    /** The machine key this client speaks for. */
+    readonly machine: string = "local",
+  ) {
     this.id = hello.agent?.id ?? "local";
     this.info = {
       hostname: hello.agent?.hostname ?? "this machine",
@@ -91,6 +108,11 @@ export class TauriAgentClient implements AgentClient {
     void listen<Push>("symbiot://push", (e) => {
       const p = e.payload;
       if (!p) return;
+      // Every window hears every machine's pushes. A batch from another
+      // Agent is dropped here: a VPS's events rendered under the laptop's
+      // name is the one mistake a fleet view cannot make, and subscription
+      // ids are per-connection, so two machines can easily share one.
+      if ((p.machine ?? "local") !== this.machine) return;
       const handler = this.subs.get(p.subscription);
       // A push for a subscription this client did not ask for is dropped
       // rather than broadcast: two screens subscribing with different filters
@@ -109,7 +131,7 @@ export class TauriAgentClient implements AgentClient {
    * (`{code, message, step?}`), which is what the confirm flow branches on.
    */
   rpc = async (method: string, params: object = {}): Promise<unknown> =>
-    invoke("agent_rpc", { method, params });
+    invoke("agent_rpc", { machine: this.machine, method, params });
 
   private async refresh(): Promise<void> {
     try {
@@ -232,5 +254,11 @@ export class TauriAgentClient implements AgentClient {
     this.unlisten = null;
     for (const id of this.subs.keys()) void this.rpc("events.unsubscribe", { subscription: id }).catch(() => {});
     this.subs.clear();
+    // A machine the App has let go keeps no socket open. Unsubscribing is
+    // not enough: the Agent frees a connection's subscriptions when the
+    // connection drops, and a held-open socket counts against its 20.
+    if (this.machine !== "local") {
+      void invoke("agent_disconnect", { machine: this.machine }).catch(() => {});
+    }
   }
 }

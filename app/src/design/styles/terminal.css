@@ -18,3 +18,43 @@
 .terminal-route[data-route="ai"]{color:var(--info-text);background:var(--info-bg);
   border-color:var(--info-border)}
 .terminal-route[data-forced]{font-weight:600}
+
+/* A proposed change, read before it happens.
+   The explanation is the part that must not be skippable, so it is given the
+   weight of body text rather than the grey of a caption. */
+.diff-set{display:flex;flex-direction:column;gap:var(--space-3);
+  padding:var(--space-3);border:1px solid var(--black-a8);
+  border-radius:var(--radius-3);background:var(--surface-raised)}
+.diff-set-head{display:flex;align-items:baseline;gap:var(--space-2);flex-wrap:wrap}
+.diff-set-note{font:var(--text-12)/1.4 var(--font-sans);color:var(--text-secondary)}
+.diff-set[data-state="applied"]{border-color:var(--success-border)}
+.diff-set[data-state="reverted"]{opacity:.7}
+
+.diff-file{display:flex;flex-direction:column;gap:var(--space-1)}
+.diff-file-head{display:flex;align-items:baseline;gap:var(--space-2);flex-wrap:wrap}
+.diff-path{font:var(--text-12)/1 var(--font-mono);color:var(--text-primary)}
+.diff-count{font:var(--text-12)/1 var(--font-sans);color:var(--text-secondary)}
+.diff-explanation{margin:0;font:var(--text-body)/1.5 var(--font-sans);color:var(--text-primary)}
+
+.diff-body{margin:0;padding:var(--space-2) 0;overflow-x:auto;
+  font:var(--text-12)/1.55 var(--font-mono);
+  background:var(--surface-page);border-radius:var(--radius-2)}
+.diff-line{display:block;padding:0 var(--space-2);white-space:pre}
+.diff-line[data-kind="add"]{background:var(--success-bg);color:var(--success-text)}
+.diff-line[data-kind="remove"]{background:var(--error-bg);color:var(--error-text)}
+.diff-line[data-kind="hunk"]{color:var(--text-tertiary)}
+.diff-sign{display:inline-block;width:1.2ch;user-select:none;opacity:.7}
+
+.diff-actions{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.diff-warning{margin:0;flex-basis:100%;padding:var(--space-2);
+  font:var(--text-12)/1.45 var(--font-sans);
+  color:var(--warning-text);background:var(--warning-bg);
+  border:1px solid var(--warning-border);border-radius:var(--radius-2)}
+
+/* The plan, while it runs. */
+.plan{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px}
+.plan-step{display:flex;gap:var(--space-2);font:var(--text-12)/1.5 var(--font-sans);
+  color:var(--text-secondary)}
+.plan-step[data-state="now"]{color:var(--text-primary);font-weight:600}
+.plan-step[data-state="done"]{color:var(--text-tertiary)}
+.plan-mark{width:1.2ch;user-select:none}

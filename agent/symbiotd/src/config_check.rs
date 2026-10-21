@@ -1,0 +1,457 @@
+//! Bounded, read-only configuration policy evaluation.
+//! A partial policy result never represents a passing security assessment.
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Component, Path};
+
+pub const MAX_POLICY_BYTES: usize = 128 * 1024;
+pub const MAX_CHECKS: usize = 64;
+pub const MAX_READ_BYTES: u64 = 64 * 1024;
+const MAX_DEPTH: usize = 8;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    pub id: String,
+    pub title: String,
+    pub why: String,
+    pub fix: String,
+    pub fix_technical: String,
+    pub severity: u8,
+    pub condition: Condition,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Condition {
+    All { all: Vec<Condition> },
+    Any { any: Vec<Condition> },
+    Not { not: Box<Condition> },
+    Leaf(Leaf),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Leaf {
+    FileExists { path: String },
+    FileMode { path: String, mode: u32 },
+    FileContains { path: String, pattern: String },
+    Sysctl { key: String, value: String },
+    ServiceState { name: String, state: String },
+    PackageInstalled { name: String },
+    CommandOutput { command: String, pattern: String },
+}
+
+fn valid_name(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 128
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+}
+fn valid_path(path: &str) -> bool {
+    let p = Path::new(path);
+    p.is_absolute()
+        && path.len() <= 1024
+        && p.components()
+            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+}
+fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        return Err("Condition nesting exceeds the limit".into());
+    }
+    match condition {
+        Condition::All { all } | Condition::Any { any: all } => {
+            if all.is_empty() || all.len() > 16 {
+                return Err("A condition group needs 1–16 children".into());
+            }
+            for child in all {
+                validate_condition(child, depth + 1)?;
+            }
+        }
+        Condition::Not { not } => validate_condition(not, depth + 1)?,
+        Condition::Leaf(leaf) => match leaf {
+            Leaf::FileExists { path }
+            | Leaf::FileMode { path, .. }
+            | Leaf::FileContains { path, .. } => {
+                if !valid_path(path) {
+                    return Err(
+                        "Check paths must be bounded absolute paths without traversal".into(),
+                    );
+                }
+                if let Leaf::FileMode { mode, .. } = leaf {
+                    if *mode > 0o7777 {
+                        return Err("File mode is outside 0000–7777".into());
+                    }
+                }
+                if let Leaf::FileContains { pattern, .. } = leaf {
+                    validate_pattern(pattern)?;
+                }
+            }
+            Leaf::Sysctl { key, value } => {
+                if !valid_name(key) || key.contains("..") || value.is_empty() || value.len() > 64 {
+                    return Err("Invalid sysctl key or expected value".into());
+                }
+            }
+            Leaf::ServiceState { name, state } => {
+                if !valid_name(name)
+                    || !matches!(state.as_str(), "active" | "inactive" | "disabled")
+                {
+                    return Err("Invalid service name or state".into());
+                }
+            }
+            Leaf::PackageInstalled { name } => {
+                if !valid_name(name) {
+                    return Err("Invalid package name".into());
+                }
+            }
+            Leaf::CommandOutput { command, pattern } => {
+                if !matches!(command.as_str(), "uname -r" | "systemctl is-system-running") {
+                    return Err("Command is not in the read-only allowlist".into());
+                }
+                validate_pattern(pattern)?;
+            }
+        },
+    }
+    Ok(())
+}
+fn validate_pattern(pattern: &str) -> Result<(), String> {
+    if pattern.is_empty() || pattern.len() > 256 {
+        return Err("Pattern must contain 1–256 bytes".into());
+    }
+    regex::Regex::new(pattern).map_err(|_| "Invalid non-backtracking pattern".to_string())?;
+    Ok(())
+}
+pub fn parse(yaml: &str) -> Result<Policy, String> {
+    if yaml.len() > MAX_POLICY_BYTES {
+        return Err("Policy file exceeds 128 KiB".into());
+    }
+    let policy: Policy =
+        serde_yaml::from_str(yaml).map_err(|e| format!("Invalid policy YAML: {e}"))?;
+    if !valid_name(&policy.id)
+        || policy.name.trim().is_empty()
+        || policy.name.len() > 160
+        || policy.description.len() > 1000
+        || policy.checks.is_empty()
+        || policy.checks.len() > MAX_CHECKS
+    {
+        return Err("Invalid policy identity, description, or check count".into());
+    }
+    let mut ids = HashSet::new();
+    for check in &policy.checks {
+        if !valid_name(&check.id)
+            || !ids.insert(&check.id)
+            || check.title.trim().is_empty()
+            || check.title.len() > 160
+            || check.why.len() > 1000
+            || check.fix.len() > 1000
+            || check.fix_technical.len() > 1000
+            || !(1..=5).contains(&check.severity)
+        {
+            return Err("Invalid or duplicate check metadata".into());
+        }
+        validate_condition(&check.condition, 0)?;
+    }
+    Ok(policy)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Passed,
+    Failed,
+    Unknown,
+}
+fn open_checked(root: &Path, path: &str, read: bool) -> Result<Option<File>, String> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    if !valid_path(path) {
+        return Err("Invalid check path".into());
+    }
+    let root = root
+        .canonicalize()
+        .map_err(|_| "Policy root is unavailable")?;
+    let mut directory = File::open(root).map_err(|_| "Policy root is unavailable")?;
+    let parts: Vec<_> = Path::new(path)
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(part) => Some(part),
+            _ => None,
+        })
+        .collect();
+    if parts.is_empty() {
+        return Err("Check path must name a file".into());
+    }
+    for (index, part) in parts.iter().enumerate() {
+        let last = index + 1 == parts.len();
+        let name = CString::new(part.as_bytes()).map_err(|_| "Invalid check path")?;
+        let flags = libc::O_CLOEXEC
+            | libc::O_NOFOLLOW
+            | if last {
+                if read {
+                    libc::O_RDONLY | libc::O_NONBLOCK
+                } else {
+                    libc::O_PATH
+                }
+            } else {
+                libc::O_PATH | libc::O_DIRECTORY
+            };
+        // Each component is opened relative to the previous verified directory.
+        // A symlink swap cannot escape the fixture root between checks.
+        let fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 {
+            let error = std::io::Error::last_os_error();
+            return if error.kind() == std::io::ErrorKind::NotFound {
+                Ok(None)
+            } else {
+                Err("Check path cannot be inspected without following symlinks".into())
+            };
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        if file
+            .metadata()
+            .map_err(|_| "Check path cannot be inspected")?
+            .file_type()
+            .is_symlink()
+        {
+            return Err("Check path contains a symlink".into());
+        }
+        directory = file;
+    }
+    Ok(Some(directory))
+}
+fn read_bounded(file: File) -> Result<String, String> {
+    if !file
+        .metadata()
+        .map_err(|_| "Check source cannot be inspected")?
+        .is_file()
+    {
+        return Err("Check source is not a regular file".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_READ_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Check source cannot be read")?;
+    if bytes.len() as u64 > MAX_READ_BYTES {
+        return Err("Check source exceeds 64 KiB".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "Check source is not UTF-8".into())
+}
+fn evaluate_leaf(leaf: &Leaf, root: &Path) -> (Outcome, Option<String>) {
+    match leaf {
+        Leaf::FileExists { path } => match open_checked(root, path, false) {
+            Ok(Some(_)) => (Outcome::Passed, None),
+            Ok(None) => (Outcome::Failed, None),
+            Err(reason) => (Outcome::Unknown, Some(reason)),
+        },
+        Leaf::FileMode { path, mode } => match open_checked(root, path, false) {
+            Ok(Some(file)) => match file.metadata() {
+                Ok(meta) => (
+                    if meta.permissions().mode() & 0o7777 == *mode {
+                        Outcome::Passed
+                    } else {
+                        Outcome::Failed
+                    },
+                    None,
+                ),
+                Err(_) => (Outcome::Unknown, Some("File mode is unavailable".into())),
+            },
+            Ok(None) => (Outcome::Unknown, Some("File mode is unavailable".into())),
+            Err(reason) => (Outcome::Unknown, Some(reason)),
+        },
+        Leaf::FileContains { path, pattern } => match open_checked(root, path, true)
+            .and_then(|file| file.ok_or("Check source is missing".into()))
+            .and_then(read_bounded)
+        {
+            Ok(data) => {
+                let matched = regex::Regex::new(pattern).is_ok_and(|re| re.is_match(&data));
+                (
+                    if matched {
+                        Outcome::Passed
+                    } else {
+                        Outcome::Failed
+                    },
+                    None,
+                )
+            }
+            Err(reason) => (Outcome::Unknown, Some(reason)),
+        },
+        Leaf::Sysctl { key, value } => {
+            let path = format!("/proc/sys/{}", key.replace('.', "/"));
+            match open_checked(root, &path, true)
+                .and_then(|file| file.ok_or("Sysctl source is missing".into()))
+                .and_then(read_bounded)
+            {
+                Ok(data) => (
+                    if data.trim() == value {
+                        Outcome::Passed
+                    } else {
+                        Outcome::Failed
+                    },
+                    None,
+                ),
+                Err(reason) => (Outcome::Unknown, Some(reason)),
+            }
+        }
+        Leaf::ServiceState { .. } | Leaf::PackageInstalled { .. } | Leaf::CommandOutput { .. } => (
+            Outcome::Unknown,
+            Some("This condition type has no evaluator yet".into()),
+        ),
+    }
+}
+fn evaluate_condition(condition: &Condition, root: &Path) -> (Outcome, Option<String>) {
+    match condition {
+        Condition::Leaf(leaf) => evaluate_leaf(leaf, root),
+        Condition::Not { not } => {
+            let (result, reason) = evaluate_condition(not, root);
+            (
+                match result {
+                    Outcome::Passed => Outcome::Failed,
+                    Outcome::Failed => Outcome::Passed,
+                    Outcome::Unknown => Outcome::Unknown,
+                },
+                reason,
+            )
+        }
+        Condition::All { all } => {
+            let outcomes: Vec<_> = all.iter().map(|c| evaluate_condition(c, root)).collect();
+            if outcomes.iter().any(|(v, _)| *v == Outcome::Failed) {
+                (Outcome::Failed, None)
+            } else if outcomes.iter().any(|(v, _)| *v == Outcome::Unknown) {
+                (
+                    Outcome::Unknown,
+                    Some("One or more required conditions are unknown".into()),
+                )
+            } else {
+                (Outcome::Passed, None)
+            }
+        }
+        Condition::Any { any } => {
+            let outcomes: Vec<_> = any.iter().map(|c| evaluate_condition(c, root)).collect();
+            if outcomes.iter().any(|(v, _)| *v == Outcome::Passed) {
+                (Outcome::Passed, None)
+            } else if outcomes.iter().any(|(v, _)| *v == Outcome::Unknown) {
+                (
+                    Outcome::Unknown,
+                    Some("One or more alternative conditions are unknown".into()),
+                )
+            } else {
+                (Outcome::Failed, None)
+            }
+        }
+    }
+}
+pub fn preview(policy: &Policy, root: &Path) -> Value {
+    let rows: Vec<_> = policy.checks.iter().map(|check| {
+        let (outcome, reason) = evaluate_condition(&check.condition, root);
+        json!({"id":check.id,"title":check.title,"severity":check.severity,
+            "status":match outcome { Outcome::Passed => "passed", Outcome::Failed => "failed", Outcome::Unknown => "unknown" },
+            "reason":reason,"why":check.why,"fix":check.fix,"fix_technical":check.fix_technical})
+    }).collect();
+    let passed = rows.iter().filter(|r| r["status"] == "passed").count();
+    let failed = rows.iter().filter(|r| r["status"] == "failed").count();
+    let unknown = rows.len() - passed - failed;
+    json!({"policy_id":policy.id,"policy_name":policy.name,"checks":rows,
+        "passed":passed,"failed":failed,"unknown":unknown,
+        "coverage":if unknown == 0 {"evaluated"} else {"partial"},
+        "counts_as_pass":false})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fixture_root_evaluates_files_modes_sysctl_and_combinations_without_values() {
+        let root =
+            std::env::temp_dir().join(format!("symbiot-config-check-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        fs::create_dir_all(root.join("proc/sys/kernel")).unwrap();
+        fs::write(root.join("etc/setting"), "PermitRootLogin no\n").unwrap();
+        fs::write(root.join("proc/sys/kernel/randomize_va_space"), "2\n").unwrap();
+        fs::set_permissions(root.join("etc/setting"), fs::Permissions::from_mode(0o640)).unwrap();
+        let yaml = r#"
+id: fixture
+name: Fixture policy
+description: Local fixture
+checks:
+  - id: ssh-root
+    title: Root SSH login
+    why: Root login increases exposure.
+    fix: Disable it.
+    fix_technical: Set PermitRootLogin no.
+    severity: 4
+    condition:
+      all:
+        - { type: file_exists, path: /etc/setting }
+        - { type: file_mode, path: /etc/setting, mode: 416 }
+        - { type: file_contains, path: /etc/setting, pattern: "PermitRootLogin no" }
+  - id: aslr
+    title: Kernel ASLR
+    why: Randomization helps.
+    fix: Enable ASLR.
+    fix_technical: Set kernel.randomize_va_space=2.
+    severity: 3
+    condition: { type: sysctl, key: kernel.randomize_va_space, value: "2" }
+  - id: missing
+    title: Missing file
+    why: A required file is absent.
+    fix: Create it.
+    fix_technical: Create /etc/missing.
+    severity: 2
+    condition: { type: file_exists, path: /etc/missing }
+"#;
+        let policy = parse(yaml).unwrap();
+        let result = preview(&policy, &root);
+        assert_eq!(result["passed"], 2);
+        assert_eq!(result["failed"], 1);
+        assert_eq!(result["unknown"], 0);
+        assert_eq!(result["counts_as_pass"], false);
+        assert!(!result.to_string().contains("PermitRootLogin no\n"));
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn rejects_unsafe_policies_and_reports_unknown_for_symlinked_sources() {
+        let base = r#"
+id: fixture
+name: Fixture policy
+description: Local fixture
+checks:
+  - id: check
+    title: Check
+    why: Why
+    fix: Fix
+    fix_technical: Technical fix
+    severity: 3
+    condition: { type: file_exists, path: /etc/setting }
+"#;
+        assert!(parse(&base.replace("/etc/setting", "/etc/../secret")).is_err());
+        let command = base.replace(
+            "type: file_exists, path: /etc/setting",
+            "type: command_output, command: 'sh -c id', pattern: .",
+        );
+        assert!(parse(&command).unwrap_err().contains("allowlist"));
+        let root =
+            std::env::temp_dir().join(format!("symbiot-config-check-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", root.join("etc/setting")).unwrap();
+        let result = preview(&parse(base).unwrap(), &root);
+        assert_eq!(result["checks"][0]["status"], "unknown");
+        assert_eq!(result["counts_as_pass"], false);
+        let _ = fs::remove_dir_all(root);
+    }
+}

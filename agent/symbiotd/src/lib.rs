@@ -1,4 +1,5 @@
 //! The Symbiot Agent (`symbiotd`) — increment 0 walking skeleton.
+pub mod config_check;
 pub mod action_reconciliation;
 pub mod file_recovery;
 pub mod docker_recovery;

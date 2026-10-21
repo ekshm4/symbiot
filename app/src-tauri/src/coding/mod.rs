@@ -6,4 +6,7 @@
 //! a workspace and a sandbox, and both of those refuse before it starts.
 
 pub mod types;
+pub mod apply;
+pub mod checkpoint;
+pub mod patch;
 pub mod tools;

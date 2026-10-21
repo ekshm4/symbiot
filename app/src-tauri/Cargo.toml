@@ -25,6 +25,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"
 symbiot-network = { path = "network" }
+# Checkpoints name their saved copies by content hash, so a corrupted store is
+# caught before a file is restored wrong rather than after.
+sha2 = "0.10"
 # `agents.toml` is the machine list. The same format the Agent's own config
 # uses, so a user who can read one can read the other.
 toml = "0.8"

@@ -3,7 +3,8 @@
 //! `agent_identity` (behaviour 4) is partly covered: everything AROUND the
 //! certificate is tested, but ECDSA P-256 generation needs a crypto crate
 //! and none is in this machine's offline cargo cache. `pairing.rs` says so
-//! in `cert_generation_available()` rather than pretending.
+//! in `cert_generation_available()` rather than pretending. The generator
+//! itself arrived with `certs::FileCertStore`; these rules did not change.
 
 use symbiotd::pairing::*;
 
@@ -237,10 +238,11 @@ fn pairing_lockout() {
 ///    pairing, under /var/lib/symbiot/keys/.
 #[test]
 fn agent_identity() {
-    // Stated honestly rather than faked: generation needs a crypto crate
-    // that is not available offline on this machine.
-    assert!(!cert_generation_available(),
-            "if this is now true, the generation half of behaviour 4 needs a real test");
+    // The generation half is real now, and tested against the filesystem in
+    // `certs::tests` — P-256, ten years, 0600 key, 0700 directory, and a
+    // fingerprint that survives a restart. What this test owns is the rule
+    // AROUND it: generated on first pairing, once.
+    assert!(cert_generation_available());
 
     struct Fake {
         have: bool,
@@ -379,4 +381,83 @@ fn pairing_audited() {
     // from the live map — the record is the only place left.
     assert_eq!(r["details"]["name"], "laptop");
     assert_eq!(r["details"]["fingerprint"], "aabbccdd");
+}
+
+/// Paired clients must survive `systemctl restart`.
+///
+/// They were held in memory, and the limitation was documented rather than
+/// fixed: a restart silently unpaired every device, which a user would meet
+/// as "my laptop cannot see the server any more" with nothing on screen to
+/// explain it.
+#[test]
+fn clients_survive_a_restart() {
+    let mut p = Pairing::default();
+    p.begin(Role::Owner, &[7; 8], 0).unwrap();
+    p.redeem("", "laptop", Some("aa:bb"), 1, "2026-10-16T09:00:00Z").unwrap_err();
+
+    let code = {
+        let mut fresh = Pairing::default();
+        fresh.begin(Role::Owner, &[3; 8], 0).unwrap()
+    };
+    let mut agent = Pairing::default();
+    let real = agent.begin(Role::Viewer, &[3; 8], 0).unwrap();
+    assert_eq!(real, code, "the same bytes make the same code");
+    let client = agent
+        .redeem(&real, "ek-laptop", Some("3f2a91c0"), 1, "2026-10-16T09:00:00Z")
+        .expect("pairs");
+
+    let saved = agent.to_json();
+
+    // The restart.
+    let mut after = Pairing::default();
+    after.restore(&saved);
+
+    let back = after.get(&client.id).expect("the client is still paired");
+    assert_eq!(back.fingerprint, "3f2a91c0");
+    assert_eq!(back.role, Role::Viewer, "and with the role it was given");
+    assert!(after.trusted("3f2a91c0").is_some());
+
+    // And the next client does not take an id this one already used.
+    let next = after.begin(Role::Owner, &[9; 8], 100).unwrap();
+    let second = after
+        .redeem(&next, "vps", Some("77d291fe"), 101, "2026-10-16T09:10:00Z")
+        .unwrap();
+    assert_ne!(second.id, client.id, "ids must not repeat across a restart");
+}
+
+/// A stored row is untrusted input like any other (P5).
+#[test]
+fn a_damaged_client_row_is_dropped_rather_than_defaulted() {
+    let mut p = Pairing::default();
+    p.restore(&serde_json::json!({
+        "clients": [
+            {"id": "client-1", "name": "ok", "role": "viewer",
+             "fingerprint": "aa", "paired_at": "2026-10-16T09:00:00Z", "last_seen": null},
+            // No role the Agent knows. Defaulting it to owner would grant
+            // rights nobody granted.
+            {"id": "client-2", "name": "bad", "role": "superuser",
+             "fingerprint": "bb", "paired_at": "2026-10-16T09:00:00Z"},
+            {"id": "client-3"}
+        ],
+        "next_id": 3
+    }));
+    assert_eq!(p.list().len(), 1);
+    assert!(p.trusted("bb").is_none());
+}
+
+/// The handshake needs a window, and only while a code is live.
+#[test]
+fn pairing_is_open_only_while_a_code_is_live() {
+    let mut p = Pairing::default();
+    assert!(!p.pairing_open(0), "closed with no code outstanding");
+
+    let code = p.begin(Role::Owner, &[1; 8], 1_000).unwrap();
+    assert!(p.pairing_open(1_000));
+    assert!(p.pairing_open(1_000 + 599));
+    assert!(!p.pairing_open(1_000 + 601), "ten minutes, then closed");
+
+    // A redeemed code closes it: single use.
+    assert!(p.pairing_open(1_100));
+    p.redeem(&code, "laptop", Some("aa"), 1_100, "2026-10-16T09:00:00Z").unwrap();
+    assert!(!p.pairing_open(1_100));
 }

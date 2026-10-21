@@ -52,11 +52,26 @@ pub struct ApiConfig {
     pub max_clients: usize,
 }
 
+/// `config-schema.md` §1's `[remote]` — the only table that can open a port.
+///
+/// Every default is the closed one (P12). `listen` is not meant to be set by
+/// hand: `symbiot pair` turns it on, so the port opens because a human paired
+/// a machine and not because a file said so.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteConfig {
+    pub listen: bool,
+    pub port: u16,
+    /// D-018: AI actors acting over a remote connection. Off per Agent, and
+    /// turned on only from that Agent's own CLI.
+    pub remote_operator: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub capture: CaptureConfig,
     pub storage: StorageConfig,
     pub api: ApiConfig,
+    pub remote: RemoteConfig,
     /// Behaviour 3: one warning per unknown top-level key, otherwise ignored.
     pub warnings: Vec<String>,
     /// Which file this came from, or None when every value is a default.
@@ -115,6 +130,11 @@ impl Default for Config {
                 socket: PathBuf::from("/run/symbiot/symbiotd.sock"),
                 max_clients: 20,
             },
+            remote: RemoteConfig {
+                listen: false,
+                port: 47443,
+                remote_operator: false,
+            },
             warnings: Vec::new(),
             source: None,
             modules: Vec::new(),
@@ -123,7 +143,8 @@ impl Default for Config {
 }
 
 /// The top-level tables this version knows. Anything else is a warning.
-const KNOWN_TABLES: [&str; 5] = ["capture", "storage", "api", "modules", "enrichment"];
+const KNOWN_TABLES: [&str; 6] =
+    ["capture", "storage", "api", "modules", "enrichment", "remote"];
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -269,6 +290,22 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                     }
                     if let Some(v) = t.get("max_clients").and_then(|v| v.as_integer()) {
                         cfg.api.max_clients = v.clamp(1, 1000) as usize;
+                    }
+                }
+            }
+            "remote" => {
+                if let Some(t) = value.as_table() {
+                    if let Some(v) = t.get("listen").and_then(|v| v.as_bool()) {
+                        cfg.remote.listen = v;
+                    }
+                    if let Some(v) = t.get("port").and_then(|v| v.as_integer()) {
+                        // Clamped rather than refused, the way `max_clients`
+                        // is: a port typed as 80 should start the Agent on a
+                        // usable one, not stop it from starting at all.
+                        cfg.remote.port = v.clamp(1024, 65535) as u16;
+                    }
+                    if let Some(v) = t.get("remote_operator").and_then(|v| v.as_bool()) {
+                        cfg.remote.remote_operator = v;
                     }
                 }
             }
@@ -452,4 +489,65 @@ where
 }
 
 /// Effective settings for the local UI. Never expose storage keys or redaction patterns.
-pub fn snapshot(c:&Config)->serde_json::Value {serde_json::json!({"capture":{"queue_capacity":c.capture.queue_capacity,"rate_limit_eps":c.capture.rate_limit_eps,"burst":c.capture.burst,"include_loopback":c.capture.include_loopback,"device":{"enabled":c.capture.device_enabled},"limits":c.capture.limits},"storage":{"path":c.storage.path,"events_max_days":c.storage.events_max_days,"events_max_gb":c.storage.events_max_gb},"api":{"socket":c.api.socket,"max_clients":c.api.max_clients},"source":c.source})}
+pub fn snapshot(c:&Config)->serde_json::Value {serde_json::json!({"capture":{"queue_capacity":c.capture.queue_capacity,"rate_limit_eps":c.capture.rate_limit_eps,"burst":c.capture.burst,"include_loopback":c.capture.include_loopback,"device":{"enabled":c.capture.device_enabled},"limits":c.capture.limits},"storage":{"path":c.storage.path,"events_max_days":c.storage.events_max_days,"events_max_gb":c.storage.events_max_gb},"api":{"socket":c.api.socket,"max_clients":c.api.max_clients},"remote":{"listen":c.remote.listen,"port":c.remote.port,"remote_operator":c.remote.remote_operator},"source":c.source})}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    /// One file per call. Tests run in parallel, and a shared path meant one
+    /// test deleting the file another was parsing.
+    fn parse(text: &str) -> Config {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "symbiot-cfg-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("symbiotd.toml");
+        std::fs::write(&p, text).unwrap();
+        let c = load(Some(&p)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        c
+    }
+
+    #[test]
+    fn the_port_is_closed_by_default() {
+        // P12, and the trust document's promise: a fresh install "opens no
+        // network port". The default must be the closed one even when the
+        // table is present.
+        let c = parse("[remote]\n");
+        assert!(!c.remote.listen);
+        assert!(!c.remote.remote_operator);
+        assert_eq!(c.remote.port, 47443);
+    }
+
+    #[test]
+    fn the_remote_table_round_trips() {
+        let c = parse("[remote]\nlisten = true\nport = 50000\nremote_operator = true\n");
+        assert!(c.remote.listen);
+        assert_eq!(c.remote.port, 50000);
+        assert!(c.remote.remote_operator);
+        assert!(c.warnings.is_empty(), "[remote] is a known table now");
+    }
+
+    #[test]
+    fn a_privileged_port_is_clamped_rather_than_fatal() {
+        // The same rule `max_clients` follows: a typo should leave the Agent
+        // running on a usable port, not stop it from starting.
+        assert_eq!(parse("[remote]\nport = 80\n").remote.port, 1024);
+        assert_eq!(parse("[remote]\nport = 99999\n").remote.port, 65535);
+    }
+
+    #[test]
+    fn the_snapshot_carries_remote_so_the_app_can_read_it() {
+        let c = parse("[remote]\nlisten = true\n");
+        let snap = snapshot(&c);
+        assert_eq!(snap["remote"]["listen"], true);
+        assert_eq!(snap["remote"]["port"], 47443);
+        // And nothing secret rides along with it.
+        assert!(snap["remote"].get("key").is_none());
+    }
+}

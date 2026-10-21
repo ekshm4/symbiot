@@ -43,5 +43,6 @@ pub mod native_terminal;
 pub mod learning;
 pub mod traffic;
 pub mod capabilities;
+pub mod certs;
 pub mod identity;
 pub mod geo;

@@ -276,6 +276,17 @@ fn main() {
         {
             let guard = store.lock().expect("store");
             w.alerts = symbiotd::alert::Alerts::load(&guard.module("alerts"));
+            // The machines that paired with this one. Held in memory until
+            // now, which meant `systemctl restart` silently unpaired every
+            // device — a user meets that as "my laptop cannot see the server
+            // any more", with nothing on screen to explain it.
+            if let Ok(Some(v)) = guard.module("pairing").get("clients") {
+                w.pairing.restore(&v);
+                let n = w.pairing.list().len();
+                if n > 0 {
+                    eprintln!("symbiotd: {n} paired client(s) restored");
+                }
+            }
             // The audit chain, read back and CHECKED. A chain that no longer
             // verifies is the one thing this Agent must not keep quiet
             // about: the log exists to be evidence, and evidence nobody

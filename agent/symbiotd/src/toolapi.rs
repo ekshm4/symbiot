@@ -1472,30 +1472,36 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
             }
         },
         "vulnerability.preview" => {
-            let guard = svc.store.lock().expect("store");
-            let jobs = match crate::assessment_jobs::list(&guard.module("assessment.jobs")) {
-                Ok(jobs) => jobs,
-                Err(e) => return err(id, -32000, &e, "SERVICE_ERROR"),
-            };
-            let Some(job) = jobs.iter().find(|job| job["kind"] == "package_inventory") else {
-                return ok(id, json!({"available":false,"coverage":"unavailable",
-                    "reason":"Start an installed-package review before comparing advisories.",
-                    "findings":[],"counts_as_pass":false}));
-            };
-            let job_id = job["id"].as_str().unwrap_or("");
-            let (source, packages) = match crate::assessment_jobs::completed_source(
-                &guard.module("assessment.jobs"), job_id, "package_inventory") {
-                Ok(value) => value,
-                Err(e) => return ok(id, json!({"available":false,"coverage":"incomplete",
-                    "reason":e,"package_job_id":job_id,"findings":[],"counts_as_pass":false})),
-            };
-            let manifest = match crate::content_generations::active_kind(
-                &guard.module("content.generations"), "vulnerability_feed") {
-                Ok(Some(value)) => value,
-                Ok(None) => return ok(id, json!({"available":false,"coverage":"unavailable",
-                    "reason":"Import a vulnerability feed before comparing packages.",
-                    "package_job_id":job_id,"findings":[],"counts_as_pass":false})),
-                Err(e) => return err(id, -32000, &e, "SERVICE_ERROR"),
+            // Capture a consistent saved job/feed pair, then release the store lock
+            // before invoking bounded dpkg subprocesses. Other Agent requests must
+            // not wait behind advisory version comparisons.
+            let (job_id, source, packages, manifest) = {
+                let guard = svc.store.lock().expect("store");
+                let jobs = match crate::assessment_jobs::list(&guard.module("assessment.jobs")) {
+                    Ok(jobs) => jobs,
+                    Err(e) => return err(id, -32000, &e, "SERVICE_ERROR"),
+                };
+                let Some(job) = jobs.iter().find(|job| job["kind"] == "package_inventory") else {
+                    return ok(id, json!({"available":false,"coverage":"unavailable",
+                        "reason":"Start an installed-package review before comparing advisories.",
+                        "findings":[],"counts_as_pass":false}));
+                };
+                let job_id = job["id"].as_str().unwrap_or("").to_owned();
+                let (source, packages) = match crate::assessment_jobs::completed_source(
+                    &guard.module("assessment.jobs"), &job_id, "package_inventory") {
+                    Ok(value) => value,
+                    Err(e) => return ok(id, json!({"available":false,"coverage":"incomplete",
+                        "reason":e,"package_job_id":job_id,"findings":[],"counts_as_pass":false})),
+                };
+                let manifest = match crate::content_generations::active_kind(
+                    &guard.module("content.generations"), "vulnerability_feed") {
+                    Ok(Some(value)) => value,
+                    Ok(None) => return ok(id, json!({"available":false,"coverage":"unavailable",
+                        "reason":"Import a vulnerability feed before comparing packages.",
+                        "package_job_id":job_id,"findings":[],"counts_as_pass":false})),
+                    Err(e) => return err(id, -32000, &e, "SERVICE_ERROR"),
+                };
+                (job_id, source, packages, manifest)
             };
             match crate::vulnerability_preview::preview(&packages, &manifest) {
                 Ok(mut result) => {

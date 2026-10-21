@@ -1457,6 +1457,49 @@ fn vulnerability_preview_matches_saved_apt_evidence_without_claiming_a_pass() {
 }
 
 #[test]
+fn vulnerability_preview_releases_store_during_version_comparisons() {
+    let r = start("vulnerability-preview-lock");
+    {
+        let guard = r.store.lock().unwrap();
+        let module = guard.module("assessment.jobs");
+        let job = symbiotd::assessment_jobs::start_kind(&module,
+            "2026-10-20T10:00:00Z",
+            &[json!({"package":"demo","version":"1.0","architecture":"amd64","ecosystem":"apt"})],
+            true, "2026-10-20T10:00:00Z", "package_inventory", None, 0).unwrap();
+        let id = job["id"].as_str().unwrap();
+        assert_eq!(symbiotd::assessment_jobs::advance(&module, id,
+            "2026-10-20T10:00:01Z").unwrap()["state"], "completed");
+    }
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let entries: Vec<Value> = (0..symbiotd::vulnerability_preview::MAX_COMPARISONS)
+        .map(|n| json!({"package":"demo","ecosystem":"apt","version_range":"<2.0",
+            "advisory":format!("TEST-{n}"),"severity":"low"}))
+        .collect();
+    let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0",
+        "generated_at":"2026-10-20T00:00:00Z","entries":entries});
+    assert_eq!(call(&mut human, 1, "content.import",
+        json!({"trust":"unverified","content":feed}))["result"]["trust"], "unverified");
+
+    let mut preview_client = connect(&r);
+    hello_as(&mut preview_client, "human:local");
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let preview_thread = std::thread::spawn(move || {
+        send_line(&mut preview_client, &json!({"jsonrpc":"2.0","id":2,
+            "method":"tools.call","params":{"tool":"vulnerability.preview","args":{}}}));
+        started_tx.send(()).unwrap();
+        read_line(&preview_client).expect("preview reply")
+    });
+    started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(!preview_thread.is_finished(), "the bounded comparison should still be running");
+    assert!(r.store.try_lock().is_ok(), "the store must be available during dpkg comparisons");
+    let preview = preview_thread.join().unwrap();
+    assert_eq!(preview["result"]["comparisons"], symbiotd::vulnerability_preview::MAX_COMPARISONS);
+    assert_eq!(preview["result"]["counts_as_pass"], false);
+}
+
+#[test]
 fn new_write_tools_reject_malformed_arguments_before_any_side_effect() {
     let r = start("new-write-malformed-matrix");
     let mut human = connect(&r);

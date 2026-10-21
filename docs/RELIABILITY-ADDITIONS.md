@@ -123,7 +123,7 @@ incomplete display behavior is covered at the App runtime boundary.
 
 ## P03 and P15 interrupted inventory evidence
 
-`package_inventory_job_is_durable_evidence_but_not_a_vulnerability_pass` starts a human-owned package job through the real Agent socket, advances bounded batches to completion, checks audit and retained progress, and proves `assessment.status` keeps package evidence separate from process inventory and Vuln Check unknown. The local collector reads only installed dpkg package name, version, and architecture on Debian-family systems. Its input is capped at 16 MiB and 5,000 packages; unreadable, unsupported, malformed, or capped input is incomplete rather than clean. Modules offers a separate “Review installed packages” action and labels the result inventory only. A bounded read-only `vulnerability.preview` compares complete saved package evidence with imported `apt` advisories using dpkg version ordering. It reports partial coverage for unsupported ranges or capped comparisons and never grants an assessment pass. Formal Vuln Check evaluation remains pending.
+`package_inventory_job_is_durable_evidence_but_not_a_vulnerability_pass` starts a human-owned package job through the real Agent socket, advances bounded batches to completion, checks audit and retained progress, and proves `assessment.status` keeps package evidence separate from process inventory and Vuln Check unknown. The local collector reads only installed dpkg package name, version, and architecture on Debian-family systems. Its input is capped at 16 MiB and 5,000 packages; unreadable, unsupported, malformed, or capped input is incomplete rather than clean. Modules offers a separate “Review installed packages” action and labels the result inventory only. A bounded read-only `vulnerability.preview` compares complete saved package evidence with imported `apt` advisories using dpkg version ordering. It reports partial coverage for unsupported ranges or capped comparisons and never grants an assessment pass. The Agent releases its store lock before the bounded dpkg comparisons; a concurrent socket test verifies other store access remains available. Formal Vuln Check evaluation remains pending.
 
 `missing_source_after_restart_persists_failed_incomplete_job` records one bounded
 batch, removes the separately saved source, reopens the encrypted Agent store,
@@ -163,7 +163,7 @@ new direct write tools over the Agent Unix socket as an operator and as an AI
 actor, using schema-valid arguments. Every call returns `DENIED_BY_ACTOR` with
 `not_admitted` outcome and `never` retry guidance. Event and audit counts,
 scan jobs, content generation, file baseline, and Docker inventory remain
-unchanged. The 20-client overload fixture also verifies typed `RATE_LIMITED` backoff guidance and that `system.modules` works once a connection slot frees. The complete 47-test socket suite passes.
+unchanged. The 20-client overload fixture also verifies typed `RATE_LIMITED` backoff guidance and that `system.modules` works once a connection slot frees. The complete 49-test socket suite passes.
 
 A desktop RPC whose pinned Agent connection closes before a delayed
 `tools.call` read or `actions.confirm` reply now rejects with `TRANSPORT`

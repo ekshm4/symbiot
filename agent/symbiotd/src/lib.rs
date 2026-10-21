@@ -52,6 +52,7 @@ pub mod geo;
 pub mod assessment_jobs;
 pub mod package_inventory;
 pub mod vulnerability_preview;
+pub mod vulnerability_evaluation;
 pub mod assessment_freshness;
 pub mod content_generations;
 pub mod replay;

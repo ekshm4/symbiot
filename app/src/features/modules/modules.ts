@@ -1,10 +1,8 @@
 // Modules — what is switched on inside the Agent.
 //
-// The design lists ten named checks (Config Check, Vuln Check, Secret Scan…).
-// This Agent has one capture module and a handful of switches, and those are
-// what this screen shows. The design's other ten are named at the bottom as
-// absent rather than drawn as "off", because an "off" row implies a switch
-// that could be turned on.
+// The design lists named checks such as Config Check and Vuln Check.
+// This Agent has real capture modules, switches, and a bounded apt advisory
+// review. Only checks without an implemented path are listed as absent.
 
 import type { AgentStatus, ModuleHealth } from "../../contracts/types";
 
@@ -101,12 +99,10 @@ export function moduleRows(status: AgentStatus | null): ModuleRow[] {
  * The design's modules this build does not have, with what each would need.
  *
  * Listed rather than omitted: someone who saw the design will look for them,
- * and "it is not here yet" is a better answer than a screen that silently
- * lacks nine of the ten rows they remember.
+ * and an honest missing-capability label is clearer than a dead switch.
  */
 export const NOT_IN_THIS_BUILD: ReadonlyArray<[name: string, needs: string]> = [
   ["Config Check", "a hardening baseline to compare this machine against"],
-  ["Vuln Check", "a vulnerability feed, which would have to be downloaded"],
   ["Secret Scan", "a file scanner; capture watches events, not contents"],
   ["Dependency Scan", "package index data for npm, pip and cargo"],
   ["Threat Scan", "signatures, which would have to be downloaded"],

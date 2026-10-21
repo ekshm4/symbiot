@@ -63,6 +63,9 @@ pub async fn endpoint_request(request: EndpointRequest) -> Result<Value, String>
     // Errors do not include credentials, raw provider responses, or prompt contents.
     let mut response = builder.send().await.map_err(|e| if e.is_timeout() { "The model server timed out. Try increasing the timeout in Settings." } else { "Could not connect. Check the endpoint address, server, and TLS certificate." })?;
     if !response.status().is_success() {
+        if response.status().as_u16() == 429 {
+            return Err("Provider rate limit reached (HTTP 429). Wait and retry, choose another model, or check your provider usage and limits.".into());
+        }
         return Err(format!("Endpoint returned HTTP {}. {}", response.status().as_u16(), match response.status().as_u16() { 401 | 403 => "Check your API key and access.", 404 => "Check the base URL and API type.", 300..=399 => "Redirects are not followed; enter the final API address.", _ => "Check the server and try again." }));
     }
     if matches!(request.action, Action::Health) { return Ok(json!({ "ok": true })); }
@@ -87,6 +90,20 @@ mod tests {
         assert_eq!(target(&request("http://192.168.1.23:14234", Kind::Ollama, Action::Models)).unwrap().as_str(), "http://192.168.1.23:14234/api/tags");
         assert_eq!(target(&request("http://192.168.1.23:14234/v1/", Kind::Openai, Action::Chat)).unwrap().path(), "/v1/chat/completions");
         for url in ["file:///etc/passwd", "http://example.com", "https://key@api.example.com", "https://api.example.com?key=secret"] { assert!(target(&request(url, Kind::Openai, Action::Models)).is_err()); }
+    }
+    #[tokio::test]
+    async fn explains_rate_limit_from_a_real_http_response() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buffer = [0; 4096];
+            let _ = socket.read(&mut buffer).await.unwrap();
+            socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        });
+        let error = endpoint_request(request(&format!("http://{address}/v1"), Kind::Openai, Action::Models)).await.unwrap_err();
+        assert!(error.contains("rate limit reached (HTTP 429)"));
+        server.await.unwrap();
     }
     #[tokio::test]
     async fn queries_a_real_local_http_server_without_exposing_keys() {

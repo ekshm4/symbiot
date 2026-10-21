@@ -26,3 +26,14 @@ it('discovers LAN Ollama models after save and activates the chosen model explic
     expect((screen.getByLabelText('Model ID') as HTMLSelectElement).value).toBe('qwen2.5:3b');
 });
 it('shows a discovery failure and still allows an explicit custom model', async () => { vi.mocked(discoverModels).mockRejectedValue(new Error('Endpoint returned HTTP 403. Check access.')); render(<Harness />); fireEvent.click(screen.getByRole('tab', { name: 'Endpoints' })); fireEvent.click(screen.getByRole('button', { name: 'Discover models' })); await waitFor(() => expect(screen.getByText(/Connection failed.*HTTP 403/)).toBeTruthy()); fireEvent.click(screen.getByRole('tab', { name: 'AI models' })); fireEvent.change(screen.getByLabelText('Custom model ID'), { target: { value: 'manual-model' } }); fireEvent.click(screen.getByRole('button', { name: 'Use selected model' })); expect(JSON.parse(screen.getByTestId('settings').textContent!).assistant).toMatchObject({ enabled: true, model: 'manual-model' }); });
+
+it('normalizes a pasted OpenRouter website URL before model discovery', async () => {
+    vi.mocked(discoverModels).mockResolvedValue(['openai/gpt-4o']);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Endpoints' }));
+    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter' }));
+    fireEvent.change(screen.getByLabelText('Endpoint address'), { target: { value: 'https://openrouter.ai' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }));
+    await waitFor(() => expect(discoverModels).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://openrouter.ai/api/v1', kind: 'openai' }), expect.any(Number)));
+    expect(screen.getByText('Connected · 1 model discovered')).toBeTruthy();
+});

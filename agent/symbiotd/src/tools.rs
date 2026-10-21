@@ -116,6 +116,8 @@ pub fn shipped() -> Vec<Value> {
         read_tool("file.baseline.status", "File baseline status", "Shows the last bounded local file inventory and inotify watcher health.", "Metadata only; the recursive watcher reports active, uncertain, or unavailable status.", obj(json!({}),json!([])), obj(json!({"available":{"type":"boolean"},"uncertain":{"type":"boolean"},"continuous_watching":{"type":"boolean"},"root_count":{"type":"integer"},"counts":{"type":"object"},"watcher_error":{"type":["string","null"]}}),json!(["available","uncertain","continuous_watching"]))),
         read_tool("assessment.status", "Assessment coverage", "Reports assessment availability, freshness, and incomplete evidence.", "Unsupported or incomplete checks remain unknown and never count as passing.", obj(json!({}), json!([])), obj(json!({"available":{"type":"boolean"},"status":{"type":"string"},"checks":{"type":"array"},"vulnerability_content":{"type":"object"}}), json!(["available","status","checks","vulnerability_content"]))),
         read_tool("vulnerability.preview", "Preview known package vulnerabilities", "Compare the latest complete local Debian-family package inventory with an imported offline vulnerability feed.", "Read-only, bounded, and provenance-labelled. Matches are evidence; an empty preview never counts as a passing check.", obj(json!({}), json!([])), obj(json!({"available":{"type":"boolean"},"generation":{"type":"string"},"trust":{"type":"string"},"findings":{"type":"array"},"coverage":{"type":"string"},"counts_as_pass":{"type":"boolean"}}), json!(["available","findings","coverage","counts_as_pass"]))),
+        read_tool("vulnerability.evaluations.list", "Vulnerability reviews", "Lists saved offline package-advisory evaluations.", "Read-only listing; incomplete or interrupted reviews never pass.", obj(json!({}),json!([])), obj(json!({"evaluations":{"type":"array"}}),json!(["evaluations"]))),
+        read_tool("vulnerability.evaluations.get", "Vulnerability review progress", "Resumes one saved offline evaluation and returns its bounded findings.", "May advance a queued or interrupted evaluation; matching is read-only against pinned evidence and cannot grant a passing check.", obj(json!({"id":{"type":"string","maxLength":128}}),json!(["id"])), obj(json!({"evaluation":{"type":"object"}}),json!(["evaluation"]))),
         read_tool("assessment.jobs.list", "Scan jobs", "Lists recent bounded inventory review jobs.", "Returns persisted scan-job state and progress.", obj(json!({}), json!([])), obj(json!({"jobs":{"type":"array"}}), json!(["jobs"]))),
         read_tool("assessment.jobs.get", "Scan job progress", "Reads one persisted inventory review job.", "Returns a bounded job snapshot and advances at most one batch.", obj(json!({"id":{"type":"string","maxLength":128}}), json!(["id"])), obj(json!({"job":{"type":"object"}}), json!(["job"]))),
         read_tool(
@@ -595,6 +597,15 @@ fn desktop_tools() -> Vec<Value> {
             "write",
             "",
             json!({"kind":{"type":"string","enum":["process_inventory","package_inventory"]}}),
+            json!([]),
+        ),
+        (
+            "vulnerability.evaluations.start",
+            "Review known package vulnerabilities",
+            "config_change",
+            "write",
+            "",
+            json!({}),
             json!([]),
         ),
         (

@@ -7,7 +7,7 @@
 // where they ARE changed rather than offering a switch that would silently do
 // nothing — a dead toggle on a security screen is worse than no toggle.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentClient } from "../../contracts/types";
 import { Page, PageHeader } from "../../ui/page";
 import { Icon } from "../../ui/icons";
@@ -27,11 +27,16 @@ const HEALTH_TONE: Record<string, string> = {
 };
 
 export function ModulesView({ status, agent }: ModulesViewProps) {
+  const currentAgentRef = useRef(agent);
+  currentAgentRef.current = agent;
   const [jobs, setJobs] = useState<any[]>([]);
   const [assessment,setAssessment]=useState<any>(null);
   const [vulnerabilityPreview,setVulnerabilityPreview]=useState<any>(null);
   const [previewBusy,setPreviewBusy]=useState(false);
   const [previewError,setPreviewError]=useState("");
+  const [savedEvaluation,setSavedEvaluation]=useState<any>(null);
+  const [evaluationBusy,setEvaluationBusy]=useState(false);
+  const [evaluationError,setEvaluationError]=useState("");
   const [fileBaseline,setFileBaseline]=useState<any>(null);
   const [fileRoots,setFileRoots]=useState("");
   const [fileGap,setFileGap]=useState(false);
@@ -81,7 +86,33 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     catch (e) { setJobError(e instanceof Error ? e.message : String(e)); }
   }, [agent]);
   useEffect(() => { void refreshJobs(); const timer=setInterval(() => void refreshJobs(), 2500); return () => clearInterval(timer); }, [refreshJobs]);
-  useEffect(() => { let active=true; const refresh=async()=>{if(!agent){setAssessment(null);return;}try{const r=await agent.call<any>("assessment.status",{}, {actor:"human"});if(r.ok&&active)setAssessment(r.output);}catch{if(active)setAssessment({status:"unknown",available:false,checks:[]});}};void refresh();const timer=setInterval(()=>void refresh(),10000);return()=>{active=false;clearInterval(timer);}; },[agent]);
+  const refreshAssessment = useCallback(async () => {
+    if (!agent) { setAssessment(null); return; }
+    try { const r = await agent.call<any>("assessment.status", {}, { actor: "human" });
+      if (currentAgentRef.current !== agent) return;
+      if (r.ok) setAssessment(r.output); else setAssessment({ status: "unknown", available: false, checks: [] }); }
+    catch { if (currentAgentRef.current === agent) setAssessment({ status: "unknown", available: false, checks: [] }); }
+  }, [agent]);
+  useEffect(() => { void refreshAssessment(); const timer=setInterval(() => void refreshAssessment(),10000);return()=>clearInterval(timer); },[refreshAssessment]);
+  const refreshEvaluation = useCallback(async () => {
+    if (!agent) { setSavedEvaluation(null); return; }
+    try {
+      const listed = await agent.call<{ evaluations: any[] }>("vulnerability.evaluations.list", {}, { actor: "human" });
+      if (!listed.ok) throw new Error(listed.error?.message ?? "Could not read saved vulnerability reviews");
+      if (currentAgentRef.current !== agent) return;
+      let latest = listed.output?.evaluations?.[0] ?? null;
+      if (latest && (latest.state === "queued" || latest.state === "running")) {
+        const progressed = await agent.call<{ evaluation: any }>("vulnerability.evaluations.get", { id: latest.id }, { actor: "human" });
+        if (!progressed.ok) throw new Error(progressed.error?.message ?? "Could not resume the vulnerability review");
+        if (currentAgentRef.current !== agent) return;
+        latest = progressed.output?.evaluation ?? latest;
+        await refreshAssessment();
+      }
+      if (currentAgentRef.current === agent) { setSavedEvaluation(latest); setEvaluationError(""); }
+    } catch (error) { if (currentAgentRef.current === agent) setEvaluationError(error instanceof Error ? error.message : String(error)); }
+  }, [agent, refreshAssessment]);
+  useEffect(() => { setSavedEvaluation(null); setEvaluationError("");void refreshEvaluation();
+    const timer=setInterval(() => void refreshEvaluation(),3000);return()=>clearInterval(timer); },[refreshEvaluation]);
   useEffect(() => { let active=true; const refresh=async()=>{if(!agent){setFileBaseline(null);return;}try{const r=await agent.call<any>("file.baseline.status",{}, {actor:"human"});if(r.ok&&active)setFileBaseline(r.output);}catch{if(active)setFileBaseline({available:false,uncertain:true});}};void refresh();const timer=window.setInterval(()=>void refresh(),2000);return()=>{active=false;window.clearInterval(timer);};},[agent]);
   useEffect(() => { let active=true; const refresh=async()=>{if(!agent){setDockerInventory(null);return;}try{const r=await agent.call<any>("docker.status",{}, {actor:"human"});if(r.ok&&active)setDockerInventory(r.output);}catch{if(active)setDockerInventory({available:false,uncertain:true});}};void refresh();const timer=window.setInterval(()=>void refresh(),2000);return()=>{active=false;window.clearInterval(timer);};},[agent]);
   useEffect(() => { void refreshContent(); }, [refreshContent]);
@@ -94,6 +125,18 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     try { const r = await agent.call<{job: any}>("assessment.jobs.start", { kind }, { actor: "human" }); if (!r.ok) throw new Error(r.error?.message ?? "Could not start the inventory review"); await refreshJobs(); }
     catch (e) { setJobError(e instanceof Error ? e.message : String(e)); } finally { setStarting(false); }
   };
+  const startVulnerabilityEvaluation = async () => {
+    if (!agent || evaluationBusy) return;
+    setEvaluationBusy(true); setEvaluationError("");
+    try {
+      const started = await agent.call<{ evaluation: any }>("vulnerability.evaluations.start", {}, { actor: "human" });
+      if (!started.ok) throw new Error(started.error?.message ?? "Could not start the vulnerability review");
+      if (currentAgentRef.current !== agent) return;
+      setSavedEvaluation(started.output?.evaluation ?? null);
+      await refreshEvaluation();
+    } catch (error) { setEvaluationError(error instanceof Error ? error.message : String(error)); }
+    finally { setEvaluationBusy(false); }
+  };
   const previewVulnerabilities = async () => {
     if (!agent || previewBusy) return;
     setPreviewBusy(true); setPreviewError("");
@@ -104,7 +147,7 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     } catch (error) { setPreviewError(error instanceof Error ? error.message : String(error)); }
     finally { setPreviewBusy(false); }
   };
-  useEffect(() => { setVulnerabilityPreview(null); setPreviewError(""); }, [agent]);
+  useEffect(() => { setVulnerabilityPreview(null); setPreviewError(""); setSavedEvaluation(null); }, [agent]);
   const modules = moduleRows(status);
   const switches = switchesOf(status);
 
@@ -277,7 +320,59 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
       </section>
       <section aria-label="Docker recovery" style={{ marginTop: "var(--sp-5)" }}><h2 className="t-label" style={{ color:"var(--dim)" }}>DOCKER INVENTORY RECOVERY</h2><p className="t-body">Reconcile running and stopped containers from the local Docker daemon. This reads container metadata only and never controls containers. After you start an inventory, Symbiot watches local Docker container events and refreshes the bounded snapshot. If event coverage is interrupted, it marks the inventory uncertain and reconciles it.</p><label className="t-body" style={{display:"flex",gap:"var(--sp-2)"}}><input type="checkbox" checked={dockerGap} onChange={e=>setDockerGap(e.target.checked)}/>Docker events were missed; reconcile current inventory.</label><button type="button" data-testid="reconcile-docker" disabled={!agent||dockerBusy} onClick={()=>void reconcileDocker()}>{dockerBusy?"Checking local Docker…":dockerGap?"Reconcile after missed Docker events":"Check Docker inventory"}</button>{dockerError&&<p role="alert">{dockerError}</p>}<p className="t-meta" data-testid="docker-status">{dockerInventory?.available&&dockerInventory?.daemon_available?`Last inventory: ${dockerInventory.count} containers · ${dockerInventory.uncertain?"uncertain":"current"} · ${dockerInventory.continuous_watching?"event watcher active":"event watcher unavailable"}${dockerInventory.watcher_error?" · "+dockerInventory.watcher_error:""} · ${dockerInventory.observed_at}`:dockerInventory?.available?`Saved baseline: ${dockerInventory.count} containers · daemon unavailable; inventory is uncertain and event watching is off.`:dockerInventory?.daemon_available?"Local Docker daemon is available; no inventory exists yet. Start one to enable event watching.":"Docker daemon unavailable or not yet checked. This is not an empty container list."}</p>{dockerInventory?.available&&<button type="button" data-testid="stop-docker-watching" onClick={()=>void stopDockerWatching()}>Stop event watching and delete inventory</button>}</section>
       <section aria-label="File baseline recovery" style={{ marginTop: "var(--sp-5)" }}><h2 className="t-label" style={{ color:"var(--dim)" }}>FILE BASELINE RECOVERY</h2><p className="t-body">Choose folders whose file metadata you want to compare. The Agent reads names, sizes, and modified times only; it does not read file contents. After the first snapshot, the Agent watches selected folders for changes and rescans within fixed limits. If the watcher loses events or cannot access a folder, the baseline is marked uncertain.</p><label className="t-body" style={{display:"grid",gap:"var(--sp-1)"}}>Folders (absolute path, one per line)<textarea aria-label="Folders to reconcile" rows={3} value={fileRoots} onChange={e=>setFileRoots(e.target.value)} placeholder="/home/you/Documents" /></label><label className="t-body" style={{display:"flex",gap:"var(--sp-2)",marginTop:"var(--sp-2)"}}><input type="checkbox" checked={fileGap} onChange={e=>setFileGap(e.target.checked)}/>I missed file events; reconcile the current state and mark this gap.</label><button type="button" data-testid="reconcile-file-baseline" disabled={!agent||fileBusy||!fileRoots.trim()} onClick={()=>void reconcileFiles()}>{fileBusy?"Scanning selected folders…":fileGap?"Reconcile after missed events":"Scan selected folders"}</button>{fileBaseline&&<p className="t-meta" data-testid="file-baseline-status">{fileBaseline.available?`Generation ${fileBaseline.generation} · observed ${fileBaseline.observed_at} · ${fileBaseline.root_count} folders · ${fileBaseline.uncertain?"uncertain":"current"} · +${fileBaseline.counts?.added??0} / ~${fileBaseline.counts?.changed??0} / -${fileBaseline.counts?.removed??0} · ${fileBaseline.continuous_watching?"watcher active":"watcher unavailable"}${fileBaseline.watcher_error?" · "+fileBaseline.watcher_error:""}`:"No file baseline exists yet. Create a snapshot to start file watching."}</p>}{fileBaseline?.available&&<button type="button" data-testid="stop-file-watching" onClick={()=>void stopFileWatching()}>Stop watching and delete baseline</button>}</section>
-      <section aria-label="Assessment coverage" style={{ marginTop: "var(--sp-5)" }}><h2 className="t-label" style={{ color:"var(--dim)" }}>ASSESSMENTS</h2><p className="t-body" data-testid="assessment-status">{assessment?.status==='unknown'?'Assessment status: unknown. No check is counted as passing.':'Loading assessment coverage…'}</p>{assessment?.checks?.map((check:any)=><p key={check.id} className="t-meta">{check.id}: {check.status} · {check.reason}</p>)}{assessment?.vulnerability_content?.available&&<p className="t-meta" data-testid="vulnerability-content-status">Imported vulnerability feed ({assessment.vulnerability_content.trust}, {assessment.vulnerability_content.entry_count} entries) · source {assessment.vulnerability_content.freshness?.state ?? "unknown"} · not consumed by assessment and cannot produce a pass.</p>}{assessment?.inventory?.job?.id&&<p className="t-meta">Latest inventory evidence: {assessment.inventory.freshness ?? "unknown"}{assessment.inventory.source_age?.state === "stale" ? " · older than 24 hours; start a new review" : assessment.inventory.source_age?.state === "clock_skew" ? " · clock mismatch; check system time" : ""} · job {assessment.inventory.job.state} · observed {assessment.inventory.job.observed_at}. Inventory does not establish a passing assessment.</p>}{assessment?.package_inventory?.job?.id&&<p className="t-meta" data-testid="package-inventory-status">Installed-package evidence: {assessment.package_inventory.freshness ?? "unknown"} · {assessment.package_inventory.job.processed} of {assessment.package_inventory.job.total} packages recorded · observed {assessment.package_inventory.job.observed_at}. Use the bounded preview to compare this snapshot with the feed. Inventory alone cannot establish a passing check.</p>}</section>
+      <section aria-label="Assessment coverage" style={{ marginTop: "var(--sp-5)" }}>
+        <h2 className="t-label" style={{ color: "var(--dim)" }}>ASSESSMENTS</h2>
+        <p className="t-body" data-testid="assessment-status">
+          {assessment?.status === "partial"
+            ? "A vulnerability review is recorded. Config Check remains unknown. No check is counted as passing."
+            : assessment?.status === "unknown"
+              ? "Assessment status: unknown. No check is counted as passing."
+              : "Loading assessment coverage…"}
+        </p>
+        {assessment?.checks?.map((check:any) => <p key={check.id} className="t-meta">
+          {check.id}: {check.status} · {check.reason}
+        </p>)}
+        {assessment?.vulnerability_content?.available && <p className="t-meta" data-testid="vulnerability-content-status">
+          Imported vulnerability feed ({assessment.vulnerability_content.trust}, {assessment.vulnerability_content.entry_count} entries)
+          · source {assessment.vulnerability_content.freshness?.state ?? "unknown"}
+          · {assessment.vulnerability_content.consumed ? "used by the saved review" : "not yet used by a saved review"}; it cannot establish a passing check.
+        </p>}
+        {assessment?.inventory?.job?.id && <p className="t-meta">
+          Latest inventory evidence: {assessment.inventory.freshness ?? "unknown"}
+          {assessment.inventory.source_age?.state === "stale" ? " · older than 24 hours; start a new review" : assessment.inventory.source_age?.state === "clock_skew" ? " · clock mismatch; check system time" : ""}
+          · job {assessment.inventory.job.state} · observed {assessment.inventory.job.observed_at}. Inventory does not establish a passing assessment.
+        </p>}
+        {assessment?.package_inventory?.job?.id && <p className="t-meta" data-testid="package-inventory-status">
+          Installed-package evidence: {assessment.package_inventory.freshness ?? "unknown"}
+          · {assessment.package_inventory.job.processed} of {assessment.package_inventory.job.total} packages recorded
+          · observed {assessment.package_inventory.job.observed_at}. Use a saved review or bounded preview to compare this snapshot with the feed.
+          Inventory alone cannot establish a passing check.
+        </p>}
+      </section>
+      <section aria-label="Saved vulnerability review" style={{ marginTop: "var(--sp-5)" }}>
+        <h2 className="t-label" style={{ color: "var(--dim)" }}>KNOWN VULNERABILITY REVIEW</h2>
+        <p className="t-body">Save a review of installed Debian-family packages against the active offline feed. It can resume after an interruption and keeps its package and feed identity.</p>
+        <button type="button" data-testid="start-vulnerability-evaluation"
+          disabled={!agent || evaluationBusy || assessment?.package_inventory?.freshness !== "complete" || !assessment?.vulnerability_content?.available}
+          onClick={() => void startVulnerabilityEvaluation()}>
+          {evaluationBusy ? "Starting…" : "Save vulnerability review"}
+        </button>
+        {evaluationError && <p role="alert" className="t-meta">{evaluationError}</p>}
+        {savedEvaluation && <div className="t-meta" data-testid="saved-vulnerability-evaluation">
+          <p>Review {savedEvaluation.id} · {savedEvaluation.state} · {savedEvaluation.status}
+            · feed trust {savedEvaluation.trust} · coverage {savedEvaluation.coverage}.</p>
+          <p>{savedEvaluation.matched_count ?? 0} matching advisories. This review does not count as a passing security check.</p>
+          {savedEvaluation.state !== "queued" && savedEvaluation.state !== "running" &&
+            assessment?.vulnerability_evaluation?.latest?.id === savedEvaluation.id &&
+            assessment.vulnerability_evaluation.current === false &&
+            <p>This saved review uses older or missing evidence. Start a new review.</p>}
+          {savedEvaluation.reason && <p>{savedEvaluation.reason}</p>}
+          {(savedEvaluation.findings ?? []).map((finding:any, index:number) => <p key={index}>
+            {finding.package} {finding.installed_version} · {finding.advisory} · {finding.severity}
+            {finding.summary ? " · " + finding.summary : ""}
+          </p>)}
+        </div>}
+      </section>
       <section aria-label="Vulnerability preview" style={{ marginTop: "var(--sp-5)" }}>
         <h2 className="t-label" style={{ color: "var(--dim)" }}>KNOWN VULNERABILITY PREVIEW</h2>
         <p className="t-body">Compare saved Debian-family package versions with the imported offline feed. Findings are evidence to review; an empty preview is not a safety pass.</p>

@@ -50,6 +50,12 @@ export function normalizeUrl(raw: string): string {
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Use an HTTP or HTTPS endpoint.');
   if (url.username || url.password || url.search || url.hash) throw new Error('Keep credentials, query strings, and fragments out of the endpoint URL.');
   if (url.protocol === 'http:' && !localHost(url.hostname)) throw new Error('Hosted endpoints require HTTPS. HTTP is available for localhost and private LAN addresses.');
+  // OpenRouter serves its OpenAI-compatible API under /api/v1. People often
+  // paste the website root, the generic /v1 path, or a docs resource URL.
+  if (url.hostname.toLowerCase() === 'openrouter.ai') {
+    const path = url.pathname.replace(/\/+$/, '');
+    if (['', '/v1', '/api', '/api/v1/models', '/api/v1/chat/completions'].includes(path)) url.pathname = '/api/v1';
+  }
   return url.toString().replace(/\/+$/, '');
 }
 

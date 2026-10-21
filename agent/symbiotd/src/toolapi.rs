@@ -488,6 +488,54 @@ where
                 }
             }
         }
+        "vulnerability.evaluations.start" => {
+            if actor_kind(actor) != "human" {
+                Err(crate::writeapi::WriteError {
+                    message: "Only a local human may start a vulnerability evaluation".into(),
+                    code: "DENIED_BY_ACTOR", step: None,
+                })
+            } else {
+                let created = {
+                    let guard = svc.store.lock().expect("store");
+                    let jobs = crate::assessment_jobs::list(&guard.module("assessment.jobs"));
+                    jobs.and_then(|jobs| {
+                        let job = jobs.iter().find(|job| job["kind"] == "package_inventory")
+                            .ok_or("No installed-package review is available")?;
+                        let package_id = job["id"].as_str().ok_or("Package job ID is missing")?;
+                        crate::assessment_jobs::completed_source(
+                            &guard.module("assessment.jobs"), package_id, "package_inventory")?;
+                        let feed = crate::content_generations::active_kind(
+                            &guard.module("content.generations"), "vulnerability_feed")?
+                            .ok_or("No vulnerability feed is active")?;
+                        crate::vulnerability_evaluation::start(
+                            &guard.module("vulnerability.evaluations"), &now, package_id,
+                            feed["generation"].as_str().unwrap_or(""),
+                            feed["trust"].as_str().unwrap_or("unknown"))
+                    })
+                };
+                match created {
+                    Ok(evaluation) => {
+                        let evaluation_id = evaluation["id"].as_str().unwrap_or("");
+                        let rec = st.audit.append("vulnerability.evaluations.start",
+                            evaluation_id, actor, &now, json!({
+                                "package_job_id":evaluation["package_job_id"],
+                                "feed_generation":evaluation["feed_generation"],
+                                "trust":evaluation["trust"]}));
+                        match svc.store.lock().expect("store").insert_audit(
+                            rec["id"].as_str().unwrap_or(""), &now, &rec) {
+                            Ok(()) => Ok(json!({"evaluation":evaluation})),
+                            Err(e) => Err(crate::writeapi::WriteError {
+                                message:format!("Evaluation {evaluation_id} was saved but its audit record failed: {e}. Inspect vulnerability reviews before retrying."),
+                                code:"OUTCOME_UNKNOWN", step:None}),
+                        }
+                    }
+                    Err(message) => Err(crate::writeapi::WriteError {
+                        code: if message.contains("At most") || message.contains("limit") {"RATE_LIMITED"} else {"INVALID_ARGS"},
+                        message, step:None,
+                    }),
+                }
+            }
+        }
         "assessment.jobs.start" => {
             if actor_kind(actor) != "human" {
                 Err(crate::writeapi::WriteError {
@@ -1243,6 +1291,7 @@ fn dispatch(
                         || name == "docker.stop_watching"
                         || name == "file.baseline.stop_watching"
                         || name == "assessment.jobs.start"
+                        || name == "vulnerability.evaluations.start"
                         || name == "content.import" =>
                 {
                     write_call(svc, actor, name, &args, id)
@@ -1288,6 +1337,7 @@ fn dispatch(
         | "terminal.run"
         | "terminal.session"
         | "assessment.jobs.start"
+        | "vulnerability.evaluations.start"
         | "file.baseline.reconcile"
         | "docker.reconcile"
         | "file.baseline.stop_watching"
@@ -1519,6 +1569,21 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                 Err(e) => err(id, -32000, &e, "SERVICE_ERROR"),
             }
         },
+        "vulnerability.evaluations.list" => match crate::vulnerability_evaluation::list(
+            &svc.store.lock().expect("store").module("vulnerability.evaluations")) {
+            Ok(evaluations) => ok(id, json!({"evaluations":evaluations})),
+            Err(e) => err(id, -32000, &e, "SERVICE_ERROR"),
+        },
+        "vulnerability.evaluations.get" => {
+            let evaluation_id = args["id"].as_str().unwrap_or("");
+            match crate::vulnerability_evaluation::advance(&svc.store, evaluation_id,
+                &crate::normalize::now_rfc3339()) {
+                Ok(evaluation) => ok(id, json!({"evaluation":evaluation})),
+                Err(e) if e == "Vulnerability evaluation not found" =>
+                    err(id, -32601, &e, "NOT_FOUND"),
+                Err(e) => err(id, -32000, &e, "SERVICE_ERROR"),
+            }
+        },
         "assessment.jobs.list" => match crate::assessment_jobs::list(
             &svc.store.lock().expect("store").module("assessment.jobs"),
         ) {
@@ -1549,8 +1614,11 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                         crate::assessment_freshness::INVENTORY_MAX_AGE_SECS,
                         as_of,
                     );
+                    let inventory_source_intact = latest["state"] != "completed" ||
+                        crate::assessment_jobs::completed_source_intact(&guard.module("assessment.jobs"),
+                            latest["id"].as_str().unwrap_or(""), "process_inventory").is_ok();
                     let inventory_freshness = if latest.is_null() { "unavailable" }
-                        else if latest["state"] == "failed" || latest["source_completeness"] == "incomplete"
+                        else if !inventory_source_intact || latest["state"] == "failed" || latest["source_completeness"] == "incomplete"
                             || latest["result_completeness"] == "incomplete" { "incomplete" }
                         else if latest["state"] == "completed" {
                             match inventory_age["state"].as_str() {
@@ -1573,8 +1641,11 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                     let package_age = crate::assessment_freshness::classify(
                         latest_packages["observed_at"].as_str(),
                         crate::assessment_freshness::INVENTORY_MAX_AGE_SECS, as_of);
+                    let package_source_intact = latest_packages["state"] != "completed" ||
+                        crate::assessment_jobs::completed_source_intact(&guard.module("assessment.jobs"),
+                            latest_packages["id"].as_str().unwrap_or(""), "package_inventory").is_ok();
                     let package_freshness = if latest_packages.is_null() { "unavailable" }
-                        else if latest_packages["state"] == "failed"
+                        else if !package_source_intact || latest_packages["state"] == "failed"
                             || latest_packages["source_completeness"] == "incomplete"
                             || latest_packages["result_completeness"] == "incomplete" { "incomplete" }
                         else if latest_packages["state"] == "completed" {
@@ -1582,6 +1653,25 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                                 Some("current") => "complete", Some("stale") => "stale", _ => "unknown"
                             }
                         } else { "in_progress" };
+                    let evaluations = match crate::vulnerability_evaluation::list(
+                        &guard.module("vulnerability.evaluations")) {
+                        Ok(rows) => rows,
+                        Err(e) => return err(id, -32000, &e, "SERVICE_ERROR"),
+                    };
+                    let latest_evaluation = evaluations.first().cloned().unwrap_or(Value::Null);
+                    let evaluation_sources_match = !latest_evaluation.is_null()
+                        && latest_evaluation["package_job_id"] == latest_packages["id"]
+                        && latest_evaluation["feed_generation"] == content["generation"];
+                    let evaluation_current = evaluation_sources_match
+                        && latest_evaluation["state"] == "completed"
+                        && package_freshness == "complete"
+                        && content_age["state"] == "current";
+                    let evaluated_status = if evaluation_current {
+                        latest_evaluation["status"].as_str().unwrap_or("unknown")
+                    } else { "unknown" };
+                    let consumed = evaluation_sources_match
+                        && (latest_evaluation["state"] == "completed"
+                            || latest_evaluation["state"] == "incomplete");
                     let vulnerability_content = json!({
                         "available": has_vulnerability_feed,
                         "generation": if has_vulnerability_feed { content["generation"].clone() } else { Value::Null },
@@ -1589,19 +1679,32 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                         "entry_count": if has_vulnerability_feed { content["entry_count"].clone() } else { Value::Null },
                         "generated_at": if has_vulnerability_feed { content["generated_at"].clone() } else { Value::Null },
                         "freshness": if has_vulnerability_feed { content_age } else { json!({"state":"unavailable","age_secs":null}) },
-                        "consumed": false
+                        "consumed": consumed
                     });
-                    let vulnerability_reason = if has_vulnerability_feed && content["trust"] == "verified" {
-                        "A verified vulnerability feed is present, but no vulnerability assessment evaluator is available. No check is counted as passing."
+                    let vulnerability_reason = if evaluation_current && evaluated_status == "findings" {
+                        "Matching advisories were found in a saved review. Inspect the findings."
+                    } else if evaluation_current {
+                        "No listed advisories matched the saved review. This is not a passing security check."
+                    } else if !latest_evaluation.is_null() && latest_evaluation["state"] == "incomplete" {
+                        "The vulnerability review has incomplete or stale evidence. Start a new review after refreshing its sources."
+                    } else if !latest_evaluation.is_null() && latest_evaluation["state"] == "failed" {
+                        "The vulnerability review failed. Inspect its saved reason before trying again."
+                    } else if !latest_evaluation.is_null() && !evaluation_sources_match {
+                        "The saved vulnerability review used an older package job or feed generation. Start a new review."
+                    } else if !package_source_intact {
+                        "Saved package evidence is missing. Start a new installed-package review before evaluating again."
                     } else if has_vulnerability_feed {
-                        "An unverified vulnerability feed is present, but it is not consumed by assessment evaluation."
+                        "A vulnerability feed is available, but no current completed review exists."
                     } else {
                         "No vulnerability assessment content is configured."
                     };
-                    ok(
-                        id,
-                        json!({"available":false,"status":"unknown","checks":[{"id":"config_check","status":"unknown","reason":"No trusted assessment baseline is configured."},{"id":"vulnerability_check","status":"unknown","reason":vulnerability_reason}],"vulnerability_content":vulnerability_content,"inventory":{"job":latest,"freshness":inventory_freshness,"source_age":inventory_age,"counts_as_pass":false},"package_inventory":{"job":latest_packages,"freshness":package_freshness,"source_age":package_age,"counts_as_pass":false}}),
-                    )
+                    ok(id, json!({"available":evaluation_current,"status":if evaluation_current {"partial"} else {"unknown"},
+                        "checks":[{"id":"config_check","status":"unknown","reason":"No trusted assessment baseline is configured."},
+                            {"id":"vulnerability_check","status":evaluated_status,"reason":vulnerability_reason,"counts_as_pass":false}],
+                        "vulnerability_content":vulnerability_content,
+                        "vulnerability_evaluation":{"latest":latest_evaluation,"current":evaluation_current,"counts_as_pass":false},
+                        "inventory":{"job":latest,"freshness":inventory_freshness,"source_age":inventory_age,"counts_as_pass":false},
+                        "package_inventory":{"job":latest_packages,"freshness":package_freshness,"source_age":package_age,"counts_as_pass":false}}))
                 }
                 Err(e) => err(id, -32000, &e, "SERVICE_ERROR"),
             }

@@ -205,7 +205,7 @@ describe("ModulesView", () => {
     const row = await screen.findByTestId("scan-job-failed-demo");
     expect(row.textContent).toContain("50 of 75 programs recorded");
     expect(row.textContent).toContain("Start a new review");
-    await waitFor(() => expect(screen.getByText(/Latest inventory evidence: incomplete · job failed/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText((_, element) => element?.tagName === "P" && (element.textContent ?? "").replace(/\s+/g, " ").includes("Latest inventory evidence: incomplete") && (element.textContent ?? "").includes("job failed"))).toBeTruthy());
     expect(screen.getByTestId("assessment-status").textContent).toContain("No check is counted as passing");
   });
 
@@ -223,7 +223,7 @@ describe("ModulesView", () => {
     const row = await screen.findByTestId("scan-job-shortened-demo");
     expect(row.textContent).toContain("saved evidence incomplete");
     expect(row.textContent).toContain("1 program record was shortened");
-    await waitFor(() => expect(screen.getByText(/Latest inventory evidence: incomplete · job completed/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText((_, element) => element?.tagName === "P" && (element.textContent ?? "").replace(/\s+/g, " ").includes("Latest inventory evidence: incomplete") && (element.textContent ?? "").includes("job completed"))).toBeTruthy());
     expect(screen.getByTestId("assessment-status").textContent).toContain("No check is counted as passing");
   });
 
@@ -290,7 +290,7 @@ describe("ModulesView", () => {
     render(<ModulesView status={status()} agent={agent}/>);
     expect(await screen.findByTestId("assessment-status")).toHaveTextContent("unknown. No check is counted as passing");
     expect(await screen.findByTestId("vulnerability-content-status")).toHaveTextContent("unverified, 12 entries");
-    expect(screen.getByTestId("vulnerability-content-status")).toHaveTextContent("cannot produce a pass");
+    expect(screen.getByTestId("vulnerability-content-status")).toHaveTextContent("cannot establish a passing check");
     expect(await screen.findByText(/No trusted assessment baseline/)).toBeTruthy();
   });
 
@@ -308,12 +308,41 @@ describe("ModulesView", () => {
     expect(screen.getByTestId("assessment-status")).toHaveTextContent("No check is counted as passing");
   });
 
+  it("starts and resumes a saved vulnerability review with real Agent evidence", async () => {
+    let started = false;
+    const evaluation = { id: "vuln-1", state: "queued", status: "unknown",
+      package_job_id: "scan-1", feed_generation: "sha256:feed", trust: "unverified",
+      coverage: "pending", counts_as_pass: false };
+    const completed = { ...evaluation, state: "completed", status: "findings",
+      coverage: "bounded_preview", matched_count: 1,
+      findings: [{ package: "demo", installed_version: "1.0", advisory: "TEST-1", severity: "high" }] };
+    const call = vi.fn(async (tool: string) => {
+      if (tool === "assessment.status") return { ok: true, output: {
+        available: started, status: started ? "partial" : "unknown", checks: [],
+        package_inventory: { freshness: "complete", job: { id: "scan-1", state: "completed", processed: 1, total: 1, observed_at: "now" } },
+        vulnerability_content: { available: true, generation: "sha256:feed", trust: "unverified", entry_count: 1, consumed: started } } };
+      if (tool === "vulnerability.evaluations.list") return { ok: true, output: { evaluations: started ? [evaluation] : [] } };
+      if (tool === "vulnerability.evaluations.start") { started = true; return { ok: true, output: { evaluation } }; }
+      if (tool === "vulnerability.evaluations.get") return { ok: true, output: { evaluation: completed } };
+      return { ok: true, output: { jobs: [] } };
+    });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    const button = await screen.findByTestId("start-vulnerability-evaluation") as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(call).toHaveBeenCalledWith("vulnerability.evaluations.start", {}, { actor: "human" }));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("vulnerability.evaluations.get", { id: "vuln-1" }, { actor: "human" }));
+    expect(await screen.findByTestId("saved-vulnerability-evaluation")).toHaveTextContent("TEST-1");
+    expect(screen.getByTestId("saved-vulnerability-evaluation")).toHaveTextContent("does not count as a passing security check");
+    expect(screen.getByTestId("vulnerability-content-status")).toHaveTextContent("used by the saved review");
+  });
+
   it("names what the design has and this build does not", () => {
     render(<ModulesView status={status()} />);
     const absent = screen.getByTestId("absent-modules").textContent ?? "";
-    expect(absent).toContain("Vuln Check");
+    expect(absent).not.toContain("Vuln Check");
     // Each one says what it would need, so the gap is a fact rather than a
     // promise.
-    expect(absent).toContain("a vulnerability feed");
+    expect(absent).toContain("a hardening baseline");
   });
 });

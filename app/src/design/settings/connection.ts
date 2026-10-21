@@ -30,7 +30,9 @@ async function request(endpoint: Endpoint, action: Action, timeout: number, body
   if (endpoint.kind === 'anthropic') { headers['anthropic-version'] = '2023-06-01'; headers['anthropic-dangerous-direct-browser-access'] = 'true'; }
   try {
     const response = await fetch(base + requestPath(endpoint, action), { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, signal: abort.signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!response.ok) throw new Error(`Endpoint returned HTTP ${response.status}. ${response.status === 401 || response.status === 403 ? 'Check your API key and access.' : response.status === 404 ? 'Check the base URL and selected API type.' : 'Check the server and try again.'}`);
+    if (!response.ok) throw new Error(response.status === 429
+      ? 'Provider rate limit reached (HTTP 429). Wait and retry, choose another model, or check your provider usage and limits.'
+      : `Endpoint returned HTTP ${response.status}. ${response.status === 401 || response.status === 403 ? 'Check your API key and access.' : response.status === 404 ? 'Check the base URL and selected API type.' : 'Check the server and try again.'}`);
     if (action === 'health') return { ok: true };
     const reader = response.body?.getReader();
     if (!reader) throw new Error('The endpoint returned an empty response.');

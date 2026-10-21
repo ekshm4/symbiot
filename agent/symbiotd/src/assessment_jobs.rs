@@ -199,7 +199,7 @@ pub fn list(store: &ModuleStore<'_>) -> Result<Vec<Value>, String> {
 
 /// Return a complete durable inventory source for read-only evaluators.
 /// A missing source after completion is an error, never an empty inventory.
-pub fn completed_source(store: &ModuleStore<'_>, id: &str, kind: &str) -> Result<(Value, Vec<Value>), String> {
+fn completed_metadata(store: &ModuleStore<'_>, id: &str, kind: &str) -> Result<(Value, usize), String> {
     let job = store.get(&job_key(id)).map_err(|e| e.to_string())?
         .ok_or("Inventory job not found")?;
     if job["kind"] != kind || job["state"] != "completed"
@@ -211,11 +211,27 @@ pub fn completed_source(store: &ModuleStore<'_>, id: &str, kind: &str) -> Result
     if total == 0 || total > MAX_ITEMS || job["processed"].as_u64() != Some(total as u64) {
         return Err("Inventory item count is incomplete".into());
     }
-    let items = store.get(&source_key(id)).map_err(|e| e.to_string())?
-        .and_then(|source| source.as_array().cloned())
+    Ok((job, total))
+}
+
+/// Check a completed source without cloning every retained record for status reads.
+pub fn completed_source_intact(store: &ModuleStore<'_>, id: &str, kind: &str) -> Result<(), String> {
+    let (_, total) = completed_metadata(store, id, kind)?;
+    let source = store.get(&source_key(id)).map_err(|e| e.to_string())?
         .ok_or("Saved inventory evidence is missing")?;
+    if source.as_array().map(Vec::len) != Some(total) {
+        return Err("Saved inventory evidence is incomplete".into());
+    }
+    Ok(())
+}
+
+pub fn completed_source(store: &ModuleStore<'_>, id: &str, kind: &str) -> Result<(Value, Vec<Value>), String> {
+    let (job, total) = completed_metadata(store, id, kind)?;
+    let source = store.get(&source_key(id)).map_err(|e| e.to_string())?
+        .ok_or("Saved inventory evidence is missing")?;
+    let items = source.as_array().ok_or("Saved inventory evidence is incomplete")?;
     if items.len() != total { return Err("Saved inventory evidence is incomplete".into()); }
-    Ok((job, items))
+    Ok((job, items.clone()))
 }
 
 #[cfg(test)]

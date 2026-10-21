@@ -243,7 +243,7 @@ export default class App extends React.Component<AppProps, AppState> {
             this.setState((s: AppState) => ({ aiBusy: false, msgs: s.msgs.map((m: any) => m.id === id ? { ...m, typing: false, text: redact(answer) } : m) }));
         } catch (error) {
             if (requestId !== this.aiRequest) return;
-            this.setState((s: AppState) => ({ aiBusy: false, msgs: s.msgs.map((m: any) => m.id === id ? { ...m, typing: false, error: true, text: 'Could not get a model response. ' + String(error instanceof Error ? error.message : error) } : m) }));
+            this.setState((s: AppState) => ({ aiBusy: false, msgs: s.msgs.map((m: any) => m.id === id ? { ...m, typing: false, error: true, text: errorText(error) } : m) }));
         }
     }
     aiContext(): string {

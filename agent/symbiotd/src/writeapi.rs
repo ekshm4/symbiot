@@ -101,7 +101,7 @@ pub fn write_facts(name: &str) -> Option<ToolFacts> {
         "file.baseline.reconcile" | "file.baseline.stop_watching" => {
             ("config_change", Effect::Write, false, false)
         }
-        "assessment.jobs.start" => ("config_change", Effect::Write, false, false),
+        "assessment.jobs.start" | "vulnerability.evaluations.start" => ("config_change", Effect::Write, false, false),
         "content.import" => ("config_change", Effect::Write, false, false),
         "ml.train" | "ml.cancel_training" | "ml.activate_model" => {
             ("model_change", Effect::Write, false, true)

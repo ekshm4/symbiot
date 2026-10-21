@@ -404,6 +404,7 @@ fn overloaded_socket_cannot_admit_new_reliability_writes() {
             "kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z",
             "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
         ("assessment.jobs.start", json!({})),
+        ("vulnerability.evaluations.start", json!({})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -1416,6 +1417,63 @@ fn package_inventory_job_is_durable_evidence_but_not_a_vulnerability_pass() {
 }
 
 #[test]
+fn saved_vulnerability_evaluation_resumes_and_reports_findings_without_a_pass() {
+    let r = start("vulnerability-evaluation");
+    let package_job_id = {
+        let guard = r.store.lock().unwrap();
+        let module = guard.module("assessment.jobs");
+        let job = symbiotd::assessment_jobs::start_kind(&module,
+            &symbiotd::normalize::now_rfc3339(),
+            &[json!({"package":"demo","version":"1:2.0~rc1-1",
+                "architecture":"amd64","ecosystem":"apt"})], true,
+            &symbiotd::normalize::now_rfc3339(), "package_inventory", None, 0).unwrap();
+        let id = job["id"].as_str().unwrap().to_owned();
+        assert_eq!(symbiotd::assessment_jobs::advance(&module, &id,
+            &symbiotd::normalize::now_rfc3339()).unwrap()["state"], "completed");
+        id
+    };
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0",
+        "generated_at":chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),"entries":[
+            {"package":"demo","ecosystem":"apt","version_range":"<1:2.0-1",
+                "advisory":"TEST-1","severity":"high","summary":"Update demo."}]});
+    let imported = call(&mut human, 1, "content.import",
+        json!({"trust":"unverified","content":feed}));
+    assert_eq!(imported["result"]["trust"], "unverified", "{imported}");
+    let admitted = call(&mut human, 2, "vulnerability.evaluations.start", json!({}));
+    let id = admitted["result"]["evaluation"]["id"].as_str().expect("saved evaluation ID");
+    assert_eq!(admitted["result"]["evaluation"]["state"], "queued");
+    assert_eq!(admitted["result"]["evaluation"]["package_job_id"], package_job_id);
+    {
+        let guard = r.store.lock().unwrap();
+        let module = guard.module("vulnerability.evaluations");
+        assert_eq!(symbiotd::vulnerability_evaluation::begin(&module,id,
+            &symbiotd::normalize::now_rfc3339()).unwrap()["state"], "running");
+    }
+    let result = call(&mut human, 3, "vulnerability.evaluations.get", json!({"id":id}));
+    assert_eq!(result["result"]["evaluation"]["state"], "completed", "{result}");
+    assert_eq!(result["result"]["evaluation"]["status"], "findings");
+    assert_eq!(result["result"]["evaluation"]["matched_count"], 1);
+    assert_eq!(result["result"]["evaluation"]["counts_as_pass"], false);
+    let status = call(&mut human, 4, "assessment.status", json!({}));
+    assert_eq!(status["result"]["checks"][0]["status"], "unknown");
+    assert_eq!(status["result"]["checks"][1]["status"], "findings");
+    assert_eq!(status["result"]["checks"][1]["counts_as_pass"], false);
+    assert_eq!(status["result"]["vulnerability_content"]["consumed"], true);
+    assert_eq!(status["result"]["vulnerability_evaluation"]["current"], true);
+    let listing = call(&mut human, 5, "vulnerability.evaluations.list", json!({}));
+    assert_eq!(listing["result"]["evaluations"][0]["id"], id);
+    r.store.lock().unwrap().module("assessment.jobs")
+        .delete(&format!("source:{package_job_id}")).unwrap();
+    let missing = call(&mut human, 6, "assessment.status", json!({}));
+    assert_eq!(missing["result"]["package_inventory"]["freshness"], "incomplete");
+    assert_eq!(missing["result"]["vulnerability_evaluation"]["current"], false);
+    assert_eq!(missing["result"]["checks"][1]["status"], "unknown");
+    assert!(r.store.lock().unwrap().audit_count().unwrap() >= 2);
+}
+
+#[test]
 fn vulnerability_preview_matches_saved_apt_evidence_without_claiming_a_pass() {
     let r = start("vulnerability-preview");
     let job_id = {
@@ -1508,6 +1566,7 @@ fn new_write_tools_reject_malformed_arguments_before_any_side_effect() {
     let cases = [
         ("content.import", json!({"unexpected":true})),
         ("assessment.jobs.start", json!({"unexpected":true})),
+        ("vulnerability.evaluations.start", json!({"unexpected":true})),
         ("file.baseline.reconcile", json!({"unexpected":true})),
         ("file.baseline.stop_watching", json!({"unexpected":true})),
         ("docker.reconcile", json!({"unexpected":true})),
@@ -1625,6 +1684,9 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
         ("assessment.status", json!({})),
         ("assessment.jobs.list", json!({})),
         ("assessment.jobs.get", json!({"id":"missing"})),
+        ("vulnerability.preview", json!({})),
+        ("vulnerability.evaluations.list", json!({})),
+        ("vulnerability.evaluations.get", json!({"id":"missing"})),
         ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
         ("content.import", json!({"trust":"unverified","content":{"schema_version":1,
             "kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z",
@@ -1799,7 +1861,7 @@ fn verified_content_import_uses_configured_key_over_socket_and_preserves_active_
     assert_eq!(assessment["result"]["vulnerability_content"]["trust"], "verified");
     assert_eq!(assessment["result"]["vulnerability_content"]["consumed"], false);
     assert_eq!(assessment["result"]["checks"][1]["status"], "unknown");
-    assert!(assessment["result"]["checks"][1]["reason"].as_str().unwrap().contains("verified vulnerability feed"));
+    assert!(assessment["result"]["checks"][1]["reason"].as_str().unwrap().contains("no current completed review"));
     let both = call(&mut human, 7, "content.status", json!({}));
     assert_eq!(both["result"]["generations"]["ioc_feed"]["generation"], generation);
 }
@@ -2057,6 +2119,8 @@ fn assessment_status_marks_old_complete_sources_stale_without_a_passing_check() 
         &json!({"id":"old-complete","kind":"process_inventory","state":"completed",
             "source_completeness":"complete","result_completeness":"complete",
             "observed_at":old,"processed":10,"total":10,"assessment":"inventory_only"})).unwrap();
+    r.store.lock().unwrap().module("assessment.jobs").put("source:old-complete",
+        &json!((0..10).map(|pid| json!({"pid":pid})).collect::<Vec<_>>())).unwrap();
     let mut human = connect(&r);
     hello_as(&mut human, "human:local");
     let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0",
@@ -2121,6 +2185,8 @@ fn assessment_status_over_socket_never_counts_unknown_as_pass() {
             "source_completeness":"complete","result_completeness":"complete",
             "observed_at":observed_at.clone(),"processed":100,"total":100,"assessment":"inventory_only"}),
     ).unwrap();
+    r.store.lock().unwrap().module("assessment.jobs").put("source:interrupted-incomplete",
+        &json!((0..100).map(|pid| json!({"pid":pid})).collect::<Vec<_>>())).unwrap();
     let completed = rpc(&mut c, 3, "tools.call", json!({"tool":"assessment.status","args":{}}));
     assert_eq!(completed["result"]["inventory"]["freshness"], "complete");
     assert_eq!(completed["result"]["inventory"]["counts_as_pass"], false);

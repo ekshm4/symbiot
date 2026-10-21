@@ -122,9 +122,29 @@ pub const BLOCKED: &str =
 /// several reasons it can fail.
 pub fn usable() -> Result<(), String> {
     let bwrap = available().ok_or_else(|| MISSING.to_string())?;
-    let out = std::process::Command::new(bwrap)
-        .args(["--unshare-user", "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin"])
-        .args(["--ro-bind", "/lib", "/lib", "/bin/true"])
+    let mut cmd = std::process::Command::new(bwrap);
+    cmd.arg("--unshare-user");
+    // The SAME list the real policy uses, rather than a hand-written subset.
+    //
+    // It was a subset — /usr, /bin and /lib — and it left out /lib64, where
+    // the ELF interpreter lives. So every probe failed with
+    // `execvp /bin/true: No such file or directory`, which is what exec
+    // reports when a binary's INTERPRETER is missing, not the binary. The
+    // Ubuntu 24.04 acceptance run caught it: the AppArmor profile loaded,
+    // the kernel allowed the namespace, and `usable()` still answered
+    // BLOCKED — telling the person to fix something that was not broken.
+    //
+    // Built from SYSTEM_RO so the probe cannot drift from the policy again.
+    for dir in SYSTEM_RO {
+        if Path::new(dir).exists() {
+            cmd.args(["--ro-bind", dir, dir]);
+        }
+    }
+    let probe = probe_binary().ok_or_else(|| {
+        format!("{MISSING}\n(no trivial binary to test a sandbox with)")
+    })?;
+    let out = cmd
+        .arg(&probe)
         .output()
         .map_err(|e| format!("{MISSING}\n({e})"))?;
     if out.status.success() {
@@ -132,6 +152,18 @@ pub fn usable() -> Result<(), String> {
     } else {
         Err(BLOCKED.to_string())
     }
+}
+
+/// A binary that does nothing and exits 0, wherever this distribution keeps it.
+///
+/// `/bin/true` is not a safe constant: on a merged-`/usr` system `/bin` is a
+/// symlink, and on others `true` is not in `/usr/bin`. Resolved from the host
+/// so the probe runs the file that is actually there.
+fn probe_binary() -> Option<String> {
+    ["/usr/bin/true", "/bin/true", "/usr/bin/env"]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())
+        .map(str::to_string)
 }
 
 /// Read-only system paths. A command needs an operating system to be a
@@ -367,6 +399,40 @@ mod tests {
         for name in ["PATH", "HOME", "LANG", "TERM", "EDITOR"] {
             assert!(!is_secret_env(name), "{name}");
         }
+    }
+
+    #[test]
+    fn the_probe_binds_everything_the_real_policy_binds() {
+        // The bug this exists for: the probe bound /usr, /bin and /lib but not
+        // /lib64, so the ELF interpreter was absent and every probe failed
+        // with "execvp: No such file or directory" — reported to the person
+        // as "this system will not let bwrap create a sandbox", which was a
+        // lie on every machine where it worked. Both lists are now one list;
+        // this asserts they stay one.
+        let (p, ws, _root) = policy("probe");
+        let real = args(&p, &ws).unwrap();
+        for dir in SYSTEM_RO {
+            if !Path::new(dir).exists() {
+                continue;
+            }
+            assert!(
+                real.windows(2).any(|w| w[0] == "--ro-bind" && w[1] == dir),
+                "the real policy stopped binding {dir}; the probe builds from \
+                 the same list, so this is the test that should fail first"
+            );
+        }
+        // And the probe binary must exist, or `usable()` can only ever fail.
+        let probe = probe_binary().expect("no trivial binary on this system");
+        assert!(Path::new(&probe).is_file(), "{probe}");
+    }
+
+    #[test]
+    fn the_probe_binary_is_not_a_hardcoded_bin_path() {
+        // /bin is a symlink on every merged-/usr distribution, which is all
+        // the current ones; resolving it from the host is what makes the
+        // probe portable.
+        let probe = probe_binary().unwrap();
+        assert!(Path::new(&probe).is_file());
     }
 
     #[test]

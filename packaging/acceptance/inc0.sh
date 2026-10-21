@@ -212,17 +212,37 @@ if [ -f /etc/apparmor.d/symbiot-bwrap ]; then
     mark no "the profile grants a namespace and no file rule" "it has a file rule"
   fi
   # And the thing it exists for: can an unprivileged user actually make one?
+  #
+  # bwrap is installed HERE, as a test prerequisite, not as a dependency. The
+  # Agent's package deliberately does not depend on it — a headless Agent
+  # needs no sandbox, and the App's package is the one that declares
+  # `Depends: bubblewrap`. But a profile for a binary that is absent proves
+  # nothing, and this is the only check that exercises what the profile is
+  # for, so the test supplies the binary itself.
+  if ! command -v bwrap >/dev/null 2>&1; then
+    apt-get install -y -qq bubblewrap >/tmp/bwrap-install.log 2>&1 \
+      && say "installed bubblewrap as a test prerequisite" \
+      || say "could not install bubblewrap: $(tail -1 /tmp/bwrap-install.log)"
+  fi
   if command -v bwrap >/dev/null 2>&1; then
+    # /lib64 matters: it holds the ELF interpreter, and without it exec
+    # reports "No such file or directory" for the BINARY, which reads as a
+    # blocked sandbox and is not one. That is the bug this check found in
+    # `sandbox::usable()` on 2026-10-21; keep the list complete.
+    probe=/usr/bin/true
+    [ -f "$probe" ] || probe=/bin/true
     if setpriv --reuid 1000 --regid 1000 --clear-groups \
          bwrap --unshare-user --ro-bind /usr /usr --ro-bind /bin /bin \
-               --ro-bind /lib /lib /bin/true 2>/tmp/bwrap.err; then
+               --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+               --ro-bind /etc /etc "$probe" 2>/tmp/bwrap.err; then
       mark ok "an unprivileged user can create a sandbox" "bwrap --unshare-user succeeded"
     else
       mark no "an unprivileged user can create a sandbox" \
         "$(tr -d '\n' </tmp/bwrap.err | cut -c1-160)"
     fi
   else
-    mark note "bwrap is not installed in this image" "the App's .deb depends on it; this one installs only the Agent"
+    mark no "bwrap is available to test the profile with" \
+      "could not install bubblewrap, so the profile is untested against a real sandbox"
   fi
 else
   mark no "the package installed the bwrap AppArmor profile" "/etc/apparmor.d/symbiot-bwrap is absent"

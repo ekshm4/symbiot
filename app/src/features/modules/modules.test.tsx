@@ -148,6 +148,29 @@ describe("ModulesView", () => {
     expect(screen.getByText(/These are observations, not security verdicts/)).toBeTruthy();
   });
 
+  it("explains an unknown inventory admission without offering a blind retry", async () => {
+    const call = vi.fn(async (tool: string) => tool === "assessment.jobs.start"
+      ? { ok: false, error: { code: "TRANSPORT", message: "The Agent closed the connection.",
+          retryable: false, outcome: "unknown", retry: "inspect_state" } }
+      : tool === "assessment.jobs.list" ? new Promise(() => {}) : { ok: true, output: { jobs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    fireEvent.click(screen.getByTestId("start-inventory-review"));
+    expect((await screen.findAllByText(/Agent may have completed it before the connection was lost/))[0]).toHaveTextContent(
+      "Reconnect and check this Agent's current status and audit history before trying again.");
+    expect(call.mock.calls.filter(([tool]) => tool === "assessment.jobs.start")).toHaveLength(1);
+  });
+
+  it("tells the user when an inventory request was not admitted", async () => {
+    const call = vi.fn(async (tool: string) => tool === "assessment.jobs.start"
+      ? { ok: false, error: { code: "TRANSPORT", message: "The Agent closed the connection.",
+          retryable: false, outcome: "not_admitted", retry: "never" } }
+      : tool === "assessment.jobs.list" ? new Promise(() => {}) : { ok: true, output: { jobs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    fireEvent.click(screen.getByTestId("start-inventory-review"));
+    expect((await screen.findAllByText(/The request was not sent/))[0]).toHaveTextContent(
+      "Reconnect before trying again.");
+  });
+
   it("starts a package review and keeps its evidence separate from a vulnerability pass", async () => {
     const job = { id: "scan-packages", kind: "package_inventory", state: "completed",
       processed: 120, total: 120, source_completeness: "complete",

@@ -166,7 +166,7 @@ unchanged. The 20-client overload fixture also verifies typed `RATE_LIMITED` bac
 
 A desktop RPC whose pinned Agent connection closes before a delayed
 `tools.call` read or `actions.confirm` reply now rejects with `TRANSPORT`
-instead of showing that reply as current data or a successful action. A table-driven fixture covers all nineteen new tools through `call()`: lost replies carry unknown outcome and inspect-state guidance, and post-close calls are explicitly not admitted. Once
+instead of showing that reply as current data or a successful action. A table-driven fixture covers all nineteen new tools through `call()`: lost replies carry unknown outcome and inspect-state guidance, and post-close calls are explicitly not admitted. Modules renders the corresponding inspect-state or reconnect guidance for all seven direct writes; inventory-review UI tests cover both outcomes. Once
 closed, that client rejects new RPCs locally, ignores late status events from
 the same connection generation, and stops its status poll. Connection-scoped
 Vitest fixtures cover these cases; the twelve client tests and App typecheck

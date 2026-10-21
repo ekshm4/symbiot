@@ -8,7 +8,7 @@
 // nothing — a dead toggle on a security screen is worse than no toggle.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentClient } from "../../contracts/types";
+import type { AgentClient, ToolResult } from "../../contracts/types";
 import { Page, PageHeader } from "../../ui/page";
 import { Icon } from "../../ui/icons";
 import { moduleRows, NOT_IN_THIS_BUILD, surprising, switchesOf } from "./modules";
@@ -25,6 +25,15 @@ const HEALTH_TONE: Record<string, string> = {
   failed: "var(--hot)",
   disabled: "var(--dim)",
 };
+
+function writeFailure(result: Extract<ToolResult, {ok:false}>, action: string): Error {
+  const error=result.error;
+  if(error.outcome==="unknown"||error.retry==="inspect_state")
+    return new Error(action+". The Agent may have completed it before the connection was lost. Reconnect and check this Agent's current status and audit history before trying again.");
+  if(error.outcome==="not_admitted"&&(error.code==="TRANSPORT"||error.code==="STALE_CONNECTION"))
+    return new Error(action+". The request was not sent. Reconnect before trying again.");
+  return new Error(error.message||action);
+}
 
 export function ModulesView({ status, agent }: ModulesViewProps) {
   const currentAgentRef = useRef(agent);
@@ -69,7 +78,7 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     setImporting(true);
     try {
       const r = await agent.call<any>("content.import", { trust: importTrust, content: candidateContent }, { actor: "human" });
-      if (!r.ok) throw new Error(r.error?.message ?? "Could not import offline content");
+      if (!r.ok) throw writeFailure(r, "Could not import offline content");
       setVulnerabilityPreview(null); setCandidateContent(null); setContentFile(""); setUnverifiedConfirmed(false); setImportTrust("unverified");
       await refreshContent();
     } catch (e) { setJobError(e instanceof Error ? e.message : String(e)); }
@@ -119,13 +128,13 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
   useEffect(() => { let active=true; const refresh=async()=>{if(!agent){setFileBaseline(null);return;}try{const r=await agent.call<any>("file.baseline.status",{}, {actor:"human"});if(r.ok&&active)setFileBaseline(r.output);}catch{if(active)setFileBaseline({available:false,uncertain:true});}};void refresh();const timer=window.setInterval(()=>void refresh(),2000);return()=>{active=false;window.clearInterval(timer);};},[agent]);
   useEffect(() => { let active=true; const refresh=async()=>{if(!agent){setDockerInventory(null);return;}try{const r=await agent.call<any>("docker.status",{}, {actor:"human"});if(r.ok&&active)setDockerInventory(r.output);}catch{if(active)setDockerInventory({available:false,uncertain:true});}};void refresh();const timer=window.setInterval(()=>void refresh(),2000);return()=>{active=false;window.clearInterval(timer);};},[agent]);
   useEffect(() => { void refreshContent(); }, [refreshContent]);
-  const stopDockerWatching = async () => { if(!agent||!window.confirm("Stop Docker event watching and delete this Agent's saved container inventory?"))return;try{const r=await agent.call<any>("docker.stop_watching",{}, {actor:"human"});if(!r.ok)throw new Error(r.error?.message??"Could not stop Docker event watching");setDockerInventory({available:false,daemon_available:true,continuous_watching:false,uncertain:true});setDockerError("");}catch(e){setDockerError(e instanceof Error?e.message:String(e));}};
-  const stopFileWatching = async () => { if(!agent||!window.confirm("Stop file watching and delete this Agent's saved file baseline?"))return;try{const r=await agent.call<any>("file.baseline.stop_watching",{}, {actor:"human"});if(!r.ok)throw new Error(r.error?.message??"Could not stop file watching");setFileBaseline({available:false,continuous_watching:false,uncertain:true});setFileRoots("");setJobError("");}catch(e){setJobError(e instanceof Error?e.message:String(e));}};
-  const reconcileDocker = async () => { if(!agent||dockerBusy)return;setDockerBusy(true);setDockerError("");try{const r=await agent.call<any>("docker.reconcile",{gap_detected:dockerGap},{actor:"human"});if(!r.ok)throw new Error(r.error?.message??"Docker inventory is unavailable");setDockerInventory({...r.output,daemon_available:true,count:r.output?.counts?.observed}); }catch(e){setDockerError(e instanceof Error?e.message:String(e));setDockerInventory((v:any)=>v?{...v,uncertain:true}:{available:false,uncertain:true});}finally{setDockerBusy(false);}};
-  const reconcileFiles = async () => { if(!agent||fileBusy)return;const roots=fileRoots.split("\n").map(v=>v.trim()).filter(Boolean);setFileBusy(true);try{const r=await agent.call<any>("file.baseline.reconcile",{roots,gap_detected:fileGap},{actor:"human"});if(!r.ok)throw new Error(r.error?.message??"Could not reconcile the selected folders");setFileBaseline({...r.output,available:true,root_count:roots.length});setJobError("");}catch(e){setJobError(e instanceof Error?e.message:String(e));}finally{setFileBusy(false);}};
+  const stopDockerWatching = async () => { if(!agent||!window.confirm("Stop Docker event watching and delete this Agent's saved container inventory?"))return;try{const r=await agent.call<any>("docker.stop_watching",{}, {actor:"human"});if(!r.ok)throw writeFailure(r,"Could not stop Docker event watching");setDockerInventory({available:false,daemon_available:true,continuous_watching:false,uncertain:true});setDockerError("");}catch(e){setDockerError(e instanceof Error?e.message:String(e));}};
+  const stopFileWatching = async () => { if(!agent||!window.confirm("Stop file watching and delete this Agent's saved file baseline?"))return;try{const r=await agent.call<any>("file.baseline.stop_watching",{}, {actor:"human"});if(!r.ok)throw writeFailure(r,"Could not stop file watching");setFileBaseline({available:false,continuous_watching:false,uncertain:true});setFileRoots("");setJobError("");}catch(e){setJobError(e instanceof Error?e.message:String(e));}};
+  const reconcileDocker = async () => { if(!agent||dockerBusy)return;setDockerBusy(true);setDockerError("");try{const r=await agent.call<any>("docker.reconcile",{gap_detected:dockerGap},{actor:"human"});if(!r.ok)throw writeFailure(r,"Could not reconcile Docker inventory");setDockerInventory({...r.output,daemon_available:true,count:r.output?.counts?.observed}); }catch(e){setDockerError(e instanceof Error?e.message:String(e));setDockerInventory((v:any)=>v?{...v,uncertain:true}:{available:false,uncertain:true});}finally{setDockerBusy(false);}};
+  const reconcileFiles = async () => { if(!agent||fileBusy)return;const roots=fileRoots.split("\n").map(v=>v.trim()).filter(Boolean);setFileBusy(true);try{const r=await agent.call<any>("file.baseline.reconcile",{roots,gap_detected:fileGap},{actor:"human"});if(!r.ok)throw writeFailure(r,"Could not reconcile the selected folders");setFileBaseline({...r.output,available:true,root_count:roots.length});setJobError("");}catch(e){setJobError(e instanceof Error?e.message:String(e));}finally{setFileBusy(false);}};
   const startInventory = async (kind: "process_inventory" | "package_inventory") => {
     if (!agent || starting) return; setStarting(true); setVulnerabilityPreview(null);
-    try { const r = await agent.call<{job: any}>("assessment.jobs.start", { kind }, { actor: "human" }); if (!r.ok) throw new Error(r.error?.message ?? "Could not start the inventory review"); await refreshJobs(); }
+    try { const r = await agent.call<{job: any}>("assessment.jobs.start", { kind }, { actor: "human" }); if (!r.ok) throw writeFailure(r, "Could not start the inventory review"); await refreshJobs(); }
     catch (e) { setJobError(e instanceof Error ? e.message : String(e)); } finally { setStarting(false); }
   };
   const startVulnerabilityEvaluation = async () => {
@@ -133,7 +142,7 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     setEvaluationBusy(true); setEvaluationError("");
     try {
       const started = await agent.call<{ evaluation: any }>("vulnerability.evaluations.start", {}, { actor: "human" });
-      if (!started.ok) throw new Error(started.error?.message ?? "Could not start the vulnerability review");
+      if (!started.ok) throw writeFailure(started, "Could not start the vulnerability review");
       if (currentAgentRef.current !== agent) return;
       setSavedEvaluation(started.output?.evaluation ?? null);
       await refreshEvaluation();

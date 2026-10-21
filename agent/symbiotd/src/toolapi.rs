@@ -1008,6 +1008,34 @@ impl Server {
     }
 }
 
+enum Frame {
+    Complete(Vec<u8>),
+    Eof,
+    TooLarge,
+}
+
+// A JSON-RPC frame is committed only by its newline. Stop accumulating at
+// MAX_MSG instead of letting BufRead::lines allocate an unbounded line.
+fn read_frame<R: BufRead>(reader: &mut R) -> std::io::Result<Frame> {
+    let mut frame = Vec::new();
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok(Frame::Eof); // discard an unterminated request
+        }
+        let newline = available.iter().position(|&byte| byte == b'\n');
+        let content_len = newline.unwrap_or(available.len());
+        if frame.len() + content_len > MAX_MSG {
+            return Ok(Frame::TooLarge);
+        }
+        frame.extend_from_slice(&available[..content_len]);
+        reader.consume(content_len + usize::from(newline.is_some()));
+        if newline.is_some() {
+            return Ok(Frame::Complete(frame));
+        }
+    }
+}
+
 fn serve_one(stream: UnixStream, svc: Arc<Services>) {
     let w = Arc::new(Mutex::new(stream.try_clone().expect("clone")));
     let subs = Arc::new(Mutex::new(SubscriptionSet::default()));
@@ -1066,22 +1094,20 @@ fn serve_one(stream: UnixStream, svc: Arc<Services>) {
     let mut hello = false;
     let mut actor: Option<String> = None;
     let mut connection_actor: Option<String> = None;
-    let reader = BufReader::new(stream);
-    for line in reader.lines() {
-        let Ok(line) = line else { break };
-        // Behaviour 4: over 4 MB, or not valid single-line JSON, closes the
-        // connection with a parse error.
-        if line.len() > MAX_MSG {
-            let _ = send(
-                &w,
-                &err(Value::Null, -32600, "message exceeds 4 MB", "INVALID_ARGS"),
-            );
-            break;
-        }
-        if line.trim().is_empty() {
+    let mut reader = BufReader::new(stream);
+    loop {
+        let line = match read_frame(&mut reader) {
+            Ok(Frame::Complete(line)) => line,
+            Ok(Frame::Eof) | Err(_) => break,
+            Ok(Frame::TooLarge) => {
+                let _ = send(&w, &err(Value::Null, -32600, "message exceeds 4 MB", "INVALID_ARGS"));
+                break;
+            }
+        };
+        if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let req: Value = match serde_json::from_str(&line) {
+        let req: Value = match serde_json::from_slice(&line) {
             Ok(v) => v,
             Err(e) => {
                 let _ = send(
@@ -1976,6 +2002,20 @@ fn send(w: &Arc<Mutex<UnixStream>>, v: &Value) -> std::io::Result<()> {
 #[cfg(test)]
 mod reliability_error_tests {
     use super::*;
+
+    #[test]
+    fn frames_require_newlines_and_enforce_the_limit_before_buffering() {
+        let mut incomplete = BufReader::new(std::io::Cursor::new(br#"{"jsonrpc":"2.0"}"#));
+        assert!(matches!(read_frame(&mut incomplete).unwrap(), Frame::Eof));
+        let mut exact = vec![b'x'; MAX_MSG];
+        exact.push(b'\n');
+        let mut exact = BufReader::new(std::io::Cursor::new(exact));
+        assert!(matches!(read_frame(&mut exact).unwrap(), Frame::Complete(v) if v.len() == MAX_MSG));
+        let mut oversized = vec![b'x'; MAX_MSG + 1];
+        oversized.push(b'\n');
+        let mut oversized = BufReader::new(std::io::Cursor::new(oversized));
+        assert!(matches!(read_frame(&mut oversized).unwrap(), Frame::TooLarge));
+    }
 
     #[test]
     fn process_inventory_generation_advances_and_has_freshness_metadata() {

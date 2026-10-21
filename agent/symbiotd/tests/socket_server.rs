@@ -1618,6 +1618,7 @@ fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
     let cases = [
         ("content.import", json!({"trust":"unverified","content":{}})),
         ("assessment.jobs.start", json!({})),
+        ("vulnerability.evaluations.start", json!({})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -1669,6 +1670,45 @@ fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
 }
 
 #[test]
+fn disconnected_unterminated_reliability_writes_are_never_admitted() {
+    let r = start("new-tools-disconnect-matrix");
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let cases = [
+        ("content.import", json!({"trust":"unverified","content":{"schema_version":1,
+            "kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z",
+            "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
+        ("assessment.jobs.start", json!({})),
+        ("vulnerability.evaluations.start", json!({})),
+        ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
+        ("file.baseline.stop_watching", json!({})),
+        ("docker.reconcile", json!({"gap_detected":false})),
+        ("docker.stop_watching", json!({})),
+    ];
+    for (index, (tool, args)) in cases.into_iter().enumerate() {
+        let mut client = connect(&r);
+        hello_as(&mut client, "human:local");
+        client.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let request = json!({"jsonrpc":"2.0","id":index + 1,"method":"tools.call",
+            "params":{"tool":tool,"args":args}});
+        write!(client, "{request}").unwrap(); // intentionally no frame terminator
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(read_line(&client).is_none(), "{tool} must not get a reply or execute");
+    }
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert!(symbiotd::assessment_jobs::list(
+        &r.store.lock().unwrap().module("assessment.jobs")).unwrap().is_empty());
+    assert_eq!(symbiotd::content_generations::status(
+        &r.store.lock().unwrap().module("content.generations")).unwrap()["available"], false);
+    assert_eq!(symbiotd::file_recovery::status(
+        &r.store.lock().unwrap().module("file.baseline")).unwrap()["available"], false);
+    assert_eq!(symbiotd::docker_recovery::status(
+        &r.store.lock().unwrap().module("docker.inventory")).unwrap()["available"], false);
+    let mut valid = connect(&r);
+    hello_as(&mut valid, "human:local");
+    assert!(call(&mut valid, 99, "assessment.status", json!({}))["result"].is_object());
+}
+
+#[test]
 fn new_tools_require_hello_before_dispatch_without_side_effects() {
     let r = start("new-tools-prehello-matrix");
     let before_events = r.store.lock().unwrap().count().unwrap();
@@ -1693,6 +1733,7 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
             "kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z",
             "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
         ("assessment.jobs.start", json!({})),
+        ("vulnerability.evaluations.start", json!({})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),

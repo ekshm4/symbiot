@@ -71,11 +71,14 @@ change the machine, and the difference matters:
   change.
 - **`lookups.update` is not registered.** Atomic list replacement works and
   is tested; exposing it needs increment 2's list management.
-- **Pairing cannot happen, and would not survive a restart.** Remote access
-  needs a TLS stack that is not available offline (no `rustls`, no `rcgen`),
-  so no client can pair. The client list is also held in memory: once pairing
-  works, a restart would silently unpair every device. `pairing.list_clients`
-  returns an empty list and says both things in its answer, because an empty
+- **Pairing cannot happen: there is no listener.** The parts around it are
+  built now — `certs.rs` generates the Agent's ECDSA P-256 certificate with
+  `rcgen` (0600 key, 0700 directory, ten years), `cert_generation_available()`
+  returns true, and paired clients persist in the encrypted store's `pairing`
+  namespace, so a restart no longer unpairs every device. What does not exist
+  is the TCP/mTLS listener, `pairing.exchange`, the `symbiot pair` CLI and
+  role enforcement on the wire. So no client can pair, and
+  `pairing.list_clients` returns an empty list and says so, because an empty
   list otherwise reads as "nothing is paired".
 - **The process tree's CPU figure is a lifetime average**, not an
   instantaneous sample — `(utime+stime)/(uptime-starttime)`, which is what
@@ -105,6 +108,49 @@ change the machine, and the difference matters:
 - **The inbox polls.** There is no `alerts.subscribe`, so the App asks
   `alerts.query` every few seconds. An ACT NOW alert can be one interval old
   before its desktop notification fires.
+
+## The coding agent
+
+Built at the user's direction outside any increment (RETURN-QUEUE group 4),
+so it is newer and less exercised than the rest.
+
+- **The loop has never driven a real model end to end.** Every part is tested
+  against a fake one — the JSON protocol, the refusals, the gating, the apply
+  and the undo — but no local model has actually run a task here, because this
+  build machine has no model runtime installed. The most likely failure is a
+  small model not holding the one-JSON-object-per-turn protocol; the loop
+  survives that by design (an unparseable reply is a turn that did nothing and
+  asked again) but how often it happens is unmeasured.
+- **The sandbox needs the shipped AppArmor profile, and the package now
+  installs it.** On Ubuntu 24.04 and later, `kernel.apparmor_restrict_
+  unprivileged_userns=1` is the default and `bwrap` ships no profile, so
+  without `/etc/apparmor.d/symbiot-bwrap` no sandbox can be created and every
+  command the agent would run is refused with the reason and the fix. The
+  `.deb` installs and loads the profile; a `cargo`-built or tarball install
+  does not, so that path still needs the two commands by hand.
+- **The sandbox's runtime tests skip rather than pass when it is blocked.**
+  Nine of them assert what a sandboxed process actually cannot reach — the
+  control socket, `~/.ssh`, a `.env`. On a machine where no sandbox can be
+  built they print SKIPPED with the reason. They have not run on this box.
+- **`run_command` takes no shell.** A line with `|`, `&&`, `;`, `>` or `$()`
+  is refused rather than run, so a task that genuinely needs a pipeline has to
+  be done by the person in the terminal. This is a deliberate trade: the
+  alternative is an agent that can write any shell line it likes.
+- **Permission modes are session state, not settings.** They reset to "ask
+  every time" on every launch. That is the safe default and it is also not yet
+  the persisted preference the spec describes.
+- **Saved commands and notebooks (D-050) are not built.**
+- **The Agent SDK provider is not built.** It needs Node and the closed
+  `@anthropic-ai/claude-code` binary, so it can never be the default in a
+  local-first app; it is a selectable backend behind the same amber badge as
+  any hosted model, and that work has not started.
+- **What the modes cannot do is enforced twice, deliberately.** Symbiot's own
+  controls — block an address, change a profile, pause capture — always go
+  through plan → confirm, whatever the App is set to. The App refuses first
+  (`permissions.ts`) and the Agent refuses anyway (`plan.rs` maxes the gate
+  over profile, effect and actor; `coding_agent` maps to Confirm; `shell_exec`
+  is not in `AUTO_ALLOWED`; only a human may confirm). The duplication is the
+  point: the App's copy is a better message, the Agent's copy is the boundary.
 
 ## Enrichment and data
 
@@ -156,11 +202,11 @@ change the machine, and the difference matters:
 Not design limits — things this particular box cannot do, listed so they are
 not mistaken for missing work:
 
-- **No TLS crate offline.** No rustls, tokio-rustls, native-tls or rcgen is in
-  the cargo registry here, so the remote server (TLS 1.3, pinned client
-  certificates) is unbuilt and the Agent's own ECDSA P-256 certificate is not
-  generated. The pairing logic around it — codes, lockout, the stored
-  fingerprint, revocation — is built and tested.
+- **No `tokio-rustls` offline.** `rustls` 0.23 and `rcgen` 0.13 ARE in the
+  registry, so certificate generation is built and tested; the async TLS
+  wrapper the listener needs is not, which is why the remote server (TLS 1.3,
+  pinned client certificates) is still unbuilt. The pairing logic around it —
+  codes, lockout, the stored fingerprint, revocation — is built and tested.
 - **No MaxMind reader and no `.mmdb`.** `geoip_local`'s absent-database half is
   tested for real; the parse half is not.
 - **No Playwright.** Its core is not in the npm cache and its browsers need

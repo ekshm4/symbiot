@@ -188,6 +188,46 @@ else
   mark note "systemd-analyze not present" "cannot score the unit in this image"
 fi
 
+# ------------------------------------------- 7.5 the bwrap AppArmor profile
+#
+# This is the whole reason the acceptance VM is Ubuntu 24.04 rather than
+# something older: 24.04 sets kernel.apparmor_restrict_unprivileged_userns=1
+# by default and bwrap ships no profile, so this is the only image where the
+# profile is load-bearing rather than decorative.
+if [ -f /etc/apparmor.d/symbiot-bwrap ]; then
+  mark ok "the package installed the bwrap AppArmor profile" "/etc/apparmor.d/symbiot-bwrap"
+  if command -v aa-status >/dev/null 2>&1 && aa-status 2>/dev/null | grep -q "bwrap"; then
+    mark ok "the profile is loaded into the kernel" "$(aa-status 2>/dev/null | grep -m1 bwrap | tr -d ' ')"
+  else
+    mark note "the profile is installed but not reported loaded" \
+      "postinst load is best-effort; aa-status: $(command -v aa-status >/dev/null && echo present || echo absent)"
+  fi
+  # The profile must grant a namespace and NO file rule. A profile that hands
+  # bwrap file access makes the sandbox's own rules stop being what decides
+  # what a command can see.
+  if grep -q "userns," /etc/apparmor.d/symbiot-bwrap && \
+     ! grep -Ev "^[[:space:]]*(#|$)" /etc/apparmor.d/symbiot-bwrap | grep -qE " (r|w|rw),"; then
+    mark ok "the profile grants a namespace and no file rule" "userns, only"
+  else
+    mark no "the profile grants a namespace and no file rule" "it has a file rule"
+  fi
+  # And the thing it exists for: can an unprivileged user actually make one?
+  if command -v bwrap >/dev/null 2>&1; then
+    if setpriv --reuid 1000 --regid 1000 --clear-groups \
+         bwrap --unshare-user --ro-bind /usr /usr --ro-bind /bin /bin \
+               --ro-bind /lib /lib /bin/true 2>/tmp/bwrap.err; then
+      mark ok "an unprivileged user can create a sandbox" "bwrap --unshare-user succeeded"
+    else
+      mark no "an unprivileged user can create a sandbox" \
+        "$(tr -d '\n' </tmp/bwrap.err | cut -c1-160)"
+    fi
+  else
+    mark note "bwrap is not installed in this image" "the App's .deb depends on it; this one installs only the Agent"
+  fi
+else
+  mark no "the package installed the bwrap AppArmor profile" "/etc/apparmor.d/symbiot-bwrap is absent"
+fi
+
 # --------------------------------------------------------- 8. purge is clean
 systemctl stop symbiotd 2>/dev/null
 if apt-get purge -y -qq symbiot >/tmp/purge.log 2>&1; then
@@ -197,7 +237,8 @@ else
 fi
 left=""
 for p in /etc/symbiot /var/lib/symbiot /run/symbiot /usr/bin/symbiotd /usr/bin/symbiot \
-         /lib/systemd/system/symbiotd.service /usr/share/symbiot; do
+         /lib/systemd/system/symbiotd.service /usr/share/symbiot \
+         /etc/apparmor.d/symbiot-bwrap; do
   [ -e "$p" ] && left="$left $p"
 done
 getent group symbiot >/dev/null && left="$left group:symbiot"

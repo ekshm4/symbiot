@@ -69,3 +69,28 @@
   padding:2px 6px;border-radius:999px}
 .terminal-task-step{font:var(--text-12)/1.6 var(--font-mono);margin:0}
 .terminal-task-step[data-failed]{color:var(--warning-text)}
+
+/* The permission-mode selector, beside the workspace chip. */
+.terminal-workspace-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--gray-11);
+}
+.terminal-workspace-mode select {
+  font: inherit;
+  color: var(--gray-12);
+  background: var(--sym-panel);
+  border: 1px solid var(--gray-6);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+/* What no mode covers. Always shown while a workspace is open — the one
+   sentence that keeps "apply automatically" from reading as "do anything". */
+.terminal-workspace-caveat {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--gray-11);
+}

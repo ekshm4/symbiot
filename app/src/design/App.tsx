@@ -326,7 +326,7 @@ export default class App extends React.Component<AppProps, AppState> {
         try {
             const run = await codingTask.run(this.state.settings, id, goal, step => {
                 patch({ steps: [...(this.state.termAi.find((b: Row) => b.id === id)?.steps ?? []), step] });
-            });
+            }, this.state.codingMode ?? 'ask');
             patch({ state: 'completed', output: run.summary, changeSet: run.changeSet,
                     steps: run.steps, finished: new Date().toISOString() });
         } catch (e) {

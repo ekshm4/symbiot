@@ -1,3 +1,4 @@
+import { MODES, modeCaveat } from '../services/coding/permissions';
 import type {Host} from './models';
 import type {Row} from './runtime';
 import {TONE} from './static';
@@ -38,6 +39,14 @@ export function terminalModel(h:Host) {
         workspaceCwd:nativeState?.session?.cwd??resource.value.cwd??'',
         openWorkspace:()=>h.openWorkspace?.(nativeState?.session?.cwd??resource.value.cwd??''),
         closeWorkspace:()=>h.closeWorkspace?.(),
+        // Permission modes reach workspace changes only. The caveat under the
+        // row says so in every mode, because a selector called "apply
+        // automatically" invites the belief that it covers everything.
+        codingMode:s.codingMode??'ask',
+        codingModes:MODES,
+        codingModeNote:MODES.find(o=>o.id===(s.codingMode??'ask'))?.note??'',
+        codingCaveat:modeCaveat(s.codingMode??'ask'),
+        setCodingMode:(e:any)=>h.setState({codingMode:e.target.value}),
         placeholder:'run a command — or just say what you want',
         error:s.termError||'',notice:isAi?'':blocked||(nativeStarting?'Loading your shell configuration…':''),empty:!blocks.length,emptyText:'Your commands and AI answers, one block at a time.',
         help:running?'Command is running · output appears when it finishes'

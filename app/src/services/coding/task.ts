@@ -19,6 +19,7 @@ import * as ai from "../ai";
 import type { Settings } from "../../design/settings/config";
 import * as coding from "./index";
 import type { ChangeSet, FileEdit } from "./index";
+import { decide, DEFAULT_RULES, type Mode, type Rules } from "./permissions";
 
 /** A model that cannot finish in this many turns is lost, not thinking. */
 export const MAX_TURNS = 12;
@@ -29,6 +30,7 @@ export type Step =
   | { kind: "plan"; steps: string[] }
   | { kind: "tool"; name: string; args: Record<string, unknown>; result: string; failed: boolean }
   | { kind: "proposed"; changeSet: ChangeSet }
+  | { kind: "applied"; changeSet: ChangeSet; files: number; why: string }
   | { kind: "answer"; text: string }
   | { kind: "stopped"; why: string };
 
@@ -127,6 +129,8 @@ export async function run(
   taskId: string,
   goal: string,
   onStep: (s: Step) => void = () => {},
+  mode: Mode = "ask",
+  rules: Rules = DEFAULT_RULES,
 ): Promise<TaskRun> {
   const steps: Step[] = [];
   const record = (s: Step) => {
@@ -173,6 +177,31 @@ export async function run(
       try {
         const changeSet = await coding.propose(taskId, call.edits);
         record({ kind: "proposed", changeSet });
+
+        // The one thing a permission mode buys: in `acceptEdits` and above,
+        // the change set applies without waiting. A checkpoint is still taken
+        // first by `apply`, and Undo is still there — the mode skips the
+        // question, not the way back.
+        const verdict = decide(
+          { kind: "edit", paths: call.edits.map((e) => e.path) },
+          mode,
+          rules,
+        );
+        if (verdict.verdict === "allow") {
+          const applied = await coding.apply(changeSet.id);
+          record({
+            kind: "applied",
+            changeSet,
+            files: applied.applied.length,
+            why: verdict.reason,
+          });
+          return {
+            steps,
+            changeSet,
+            summary: `Applied ${call.edits.length} change${call.edits.length === 1 ? "" : "s"}. Undo is in the block header.`,
+          };
+        }
+
         return {
           steps,
           changeSet,

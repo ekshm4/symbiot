@@ -69,10 +69,15 @@ export default function TerminalView({model:m}:{model:Model}) {
      {m.workspace
        ?<><span className="terminal-workspace-name">Working in <code>{m.workspace.name}</code></span>
           {!m.workspace.sandboxReady&&<span className="terminal-workspace-warn" title={m.workspace.sandboxNote}>commands cannot be sandboxed here</span>}
+          <label className="terminal-workspace-mode">Changes
+           <select value={m.codingMode} onChange={m.setCodingMode} title={m.codingModeNote}>
+            {m.codingModes.map((o:any)=><option key={o.id} value={o.id}>{o.label}</option>)}
+           </select></label>
           <button className="ek-btn" data-variant="ghost" onClick={m.closeWorkspace}>Stop working here</button></>
        :<><span className="terminal-muted">Ask a question, or open this folder to let the agent work in it.</span>
           <button className="ek-btn" data-variant="secondary" disabled={!m.workspaceCwd} onClick={m.openWorkspace}>Work in {m.workspaceCwd?m.workspaceCwd.split('/').pop():'this folder'}</button></>}
     </div>
+    {m.workspace&&<p className="terminal-workspace-caveat">{m.codingCaveat}</p>}
     <div className="terminal-composer-top">{/* One input: the chip says where this line is going, before Enter. */}
      <span className="terminal-route" data-route={m.isAi?'ai':'shell'} data-forced={m.routeForced||undefined} aria-live="polite">{m.routeHint}</span>
      <span className="terminal-composer-detail">{m.detail}</span></div>

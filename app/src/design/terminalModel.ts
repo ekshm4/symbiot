@@ -19,7 +19,9 @@ export function terminalModel(h:Host) {
         header:(c.started?new Date(c.started).toLocaleTimeString():'—'),hasExit:c.state!=='running',exitText:c.state==='running'?'Running':c.exit_code==null?c.state:c.exit_code===0?'Completed':'exit '+c.exit_code,
         exitC:c.exit_code===0?TONE.success:TONE.warning,lines:String(c.output||(c.state==='running'?'Running… Output appears when the command finishes.':'No output.')).split('\n').map((v:string,i:number)=>({id:i,k:'',v,plain:true,masked:false})),
         copy:()=>void navigator.clipboard.writeText(c.command).catch(()=>{}),rerun:()=>h.runCommand(c.command,'command'),explain:()=>h.runCommand('Explain this command and its redacted output:\n'+c.command+'\n'+c.output,'ai')}));
-    const aiBlocks=(s.termAi??[]).map((b:Row)=>({...b,kind:'ai',cmd:b.prompt,header:new Date(b.started).toLocaleTimeString(),exitText:b.state==='running'?'Thinking':b.state==='completed'?'Answered':b.state,
+    const aiBlocks=(s.termAi??[]).map((b:Row)=>({...b,kind:b.kind==='task'?'task':'ai',cmd:b.prompt,
+        approve:b.changeSet?()=>h.applyChangeSet?.(b.id,b.changeSet.id):undefined,
+        undoChange:b.changeSet?()=>h.undoChangeSet?.(b.id,b.changeSet.id):undefined,header:new Date(b.started).toLocaleTimeString(),exitText:b.state==='running'?'Thinking':b.state==='completed'?'Answered':b.state,
         duration:b.finished?Date.parse(b.finished)-Date.parse(b.started):null,copy:()=>void navigator.clipboard.writeText(b.output).catch(()=>{})}));
     const blocks=[...commandBlocks,...aiBlocks].sort((a,b)=>(Date.parse(a.started)||0)-(Date.parse(b.started)||0));
     return {native,nativeStarting,nativeConnected:snap.connection==='connected',nativeActive:!!active,nativeFullScreen:!!active&&!!nativeState?.alternate&&!isAi,nativeCommand:active?.command,nativeTheme:s.theme,nativeError:nativeState?.error??'',cwd:nativeState?.session?.cwd??resource.value.cwd??'Workspace',shell:resource.value.shell??'bash',blocks,isAi,mode:isAi?'ai':'command',q:s.termQ,
@@ -30,6 +32,12 @@ export function terminalModel(h:Host) {
         // From the full-screen menu, where there is no composer to type in:
         // put the AI override in the box so the next line goes to the model.
         askInstead:()=>h.setState({termQ:'#',termError:''}),
+        // The workspace: what turns a question into a task. Explicit, because
+        // opening one is what decides where an agent may write.
+        workspace:s.workspace??null,
+        workspaceCwd:nativeState?.session?.cwd??resource.value.cwd??'',
+        openWorkspace:()=>h.openWorkspace?.(nativeState?.session?.cwd??resource.value.cwd??''),
+        closeWorkspace:()=>h.closeWorkspace?.(),
         placeholder:'run a command — or just say what you want',
         error:s.termError||'',notice:isAi?'':blocked||(nativeStarting?'Loading your shell configuration…':''),empty:!blocks.length,emptyText:'Your commands and AI answers, one block at a time.',
         help:running?'Command is running · output appears when it finishes'

@@ -20,6 +20,8 @@ import { loadSettings, saveSettings, type Settings } from './settings/config';
 import { redact } from './settings/redact';
 import { assistantLabel, type ChatMessage } from './settings/connection';
 import * as ai from '../services/ai';
+import * as coding from '../services/coding';
+import * as codingTask from '../services/coding/task';
 import { NO_MODEL, route, type RoutingWorld } from './routing';
 const d3: any = D3;
 const topojson: any = TopoJSON;
@@ -282,6 +284,79 @@ export default class App extends React.Component<AppProps, AppState> {
     }
 
     /**
+     * Open the folder the terminal is in as the workspace.
+     *
+     * The terminal already knows where it is, so this is one button rather
+     * than a file dialog — and it is explicit rather than automatic, because
+     * opening a workspace is what decides where an agent may write.
+     */
+    async openWorkspace(path: string) {
+        try {
+            const workspace = await coding.open(path);
+            this.setState({ workspace, termError: '' });
+            if (!workspace.sandboxReady) {
+                // Said now, not at the moment someone asks it to run
+                // something: the reason has a fix in it.
+                this.toastType('warning', 'Commands cannot be sandboxed here',
+                               { description: workspace.sandboxNote });
+            }
+        } catch (e) { this.setState({ termError: errorText(e) }); }
+    }
+
+    closeWorkspace() { this.setState({ workspace: null }); }
+
+    /**
+     * Hand the goal to the coding agent, when a workspace is open.
+     *
+     * The same input that asks a question starts a task: the difference is
+     * whether there is a folder to work in. Steps arrive as they happen, so
+     * the plan and each file it reads are on screen while it works rather
+     * than in a summary afterwards.
+     */
+    async codingTask(goal: string) {
+        if (this.state.termAiBusy) return;
+        const id = crypto.randomUUID(), started = new Date().toISOString();
+        this.setState((s: AppState) => ({
+            termQ: s.termQ === goal ? '' : s.termQ, termError: '', termAiBusy: true,
+            termAi: [...s.termAi.slice(-29), { id, prompt: redact(goal), started,
+                state: 'running', output: '', kind: 'task', steps: [], model: s.settings.assistant.model }],
+        }));
+        const patch = (fields: Row) => { if (this.mounted) this.setState((s: AppState) => ({
+            termAi: s.termAi.map((b: Row) => b.id === id ? { ...b, ...fields } : b) })); };
+        try {
+            const run = await codingTask.run(this.state.settings, id, goal, step => {
+                patch({ steps: [...(this.state.termAi.find((b: Row) => b.id === id)?.steps ?? []), step] });
+            });
+            patch({ state: 'completed', output: run.summary, changeSet: run.changeSet,
+                    steps: run.steps, finished: new Date().toISOString() });
+        } catch (e) {
+            patch({ state: 'failed', output: errorText(e), finished: new Date().toISOString() });
+        } finally { if (this.mounted) this.setState({ termAiBusy: false }); }
+    }
+
+    /** Approve a proposed change set. The checkpoint is taken on the Rust side. */
+    async applyChangeSet(blockId: string, changeSetId: string) {
+        try {
+            const r = await coding.apply(changeSetId);
+            const warning = await coding.undoWarning(changeSetId).catch(() => '');
+            this.setState((s: AppState) => ({ termAi: s.termAi.map((b: Row) => b.id === blockId
+                ? { ...b, changeSet: { ...b.changeSet, state: r.state, checkpoint_id: r.checkpoint },
+                    undoWarning: warning } : b) }));
+            this.toastType('success', r.applied.length + ' file(s) changed', { description: 'A checkpoint was saved first.' });
+        } catch (e) { this.toastType('error', 'Nothing was changed', { description: errorText(e) }); }
+    }
+
+    /** Put it back. */
+    async undoChangeSet(blockId: string, changeSetId: string) {
+        try {
+            const r = await coding.undo(changeSetId);
+            this.setState((s: AppState) => ({ termAi: s.termAi.map((b: Row) => b.id === blockId
+                ? { ...b, changeSet: { ...b.changeSet, state: r.state } } : b) }));
+            this.toastType('success', r.restored.length + ' file(s) put back');
+        } catch (e) { this.toastType('error', 'Could not undo', { description: errorText(e) }); }
+    }
+
+    /**
      * One input, two destinations.
      *
      * The person does not say which: `git status` is a command and "why did
@@ -299,7 +374,10 @@ export default class App extends React.Component<AppProps, AppState> {
         if(decided.route==='ai'){
             // Behaviour 4: English with no model runs NOTHING, and says why.
             if(!ai.available(this.state.settings)){this.setState({termError:NO_MODEL});return;}
-            void this.terminalAsk(command);
+            // With a workspace open the same words start a task; without
+            // one there is nothing to work in, so it answers instead.
+            if (this.state.workspace) void this.codingTask(command);
+            else void this.terminalAsk(command);
             return;
         }
         if(this.terminalSubmitting||this.state.confirm||this.state.snapshot.terminal.value.items?.some((c:Row)=>c.state==='running'))return;

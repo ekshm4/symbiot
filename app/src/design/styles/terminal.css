@@ -58,3 +58,14 @@
 .plan-step[data-state="now"]{color:var(--text-primary);font-weight:600}
 .plan-step[data-state="done"]{color:var(--text-tertiary)}
 .plan-mark{width:1.2ch;user-select:none}
+
+/* The workspace line: what turns a question into a task. */
+.terminal-workspace{display:flex;align-items:center;gap:var(--space-2);
+  flex-wrap:wrap;padding:0 var(--space-1) var(--space-2)}
+.terminal-workspace-name{font:var(--text-12)/1 var(--font-sans);color:var(--text-primary)}
+.terminal-workspace-name code{font:var(--text-12)/1 var(--font-mono)}
+.terminal-workspace-warn{font:var(--text-12)/1 var(--font-sans);
+  color:var(--warning-text);background:var(--warning-bg);
+  padding:2px 6px;border-radius:999px}
+.terminal-task-step{font:var(--text-12)/1.6 var(--font-mono);margin:0}
+.terminal-task-step[data-failed]{color:var(--warning-text)}

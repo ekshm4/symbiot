@@ -10,6 +10,8 @@ function Code({text,language,review}:{text:string;language:string;review:(s:stri
  const[copied,setCopied]=useState(false);const shell=['bash','sh','shell','zsh','console'].includes(language.toLowerCase());
  return <div className="terminal-code"><div className="terminal-code-bar"><span>{language||'Code'}</span><span><button onClick={()=>{void navigator.clipboard.writeText(text).then(()=>{setCopied(true);setTimeout(()=>setCopied(false),1500)}).catch(()=>{})}}>{copied?'Copied':'Copy'}</button>{shell&&text.length<=8192&&<button onClick={()=>review(text)}>Review command {icon('arrow-up-right')}</button>}</span></div><pre><code>{text}</code></pre></div>;
 }
+import {ChangeSetView, PlanView} from './DiffView';
+
 export function FormattedAnswer({text,review}:{text:string;review:(s:string)=>void}) {
  const lines=text.slice(0,65536).split('\n'),out=[];let i=0;
  while(i<lines.length){const line=lines[i];const fence=line.match(/^\x60{3}([a-zA-Z0-9_-]*)\s*$/);
@@ -40,7 +42,22 @@ export default function TerminalView({model:m}:{model:Model}) {
    {m.blocks.map((b:any)=><article key={b.id} className="terminal-block" data-kind={b.kind} data-state={b.state} data-exit={b.exit_code} aria-label={b.kind==='ai'?'AI response':'Command result'}>
     <div className="terminal-block-meta"><span className="terminal-block-kind">{icon(b.kind==='ai'?'sparkles':'terminal')}{b.kind==='ai'?'AI assistant':'Command'}{b.kind==='ai'&&b.model&&<span className="terminal-model">{b.model}</span>}</span><span className="terminal-block-time">{b.header}<span>{duration(b.duration)}</span></span><span className="terminal-status" data-good={b.exit_code===0||b.state==='completed'&&b.kind==='ai'}>{b.exitText}</span><div className="terminal-block-actions"><button aria-label={b.kind==='ai'?'Copy response':'Copy command'} title={b.kind==='ai'?'Copy response':'Copy command'} onClick={b.copy}>{icon('copy')}</button>{b.kind==='command'&&<><button disabled={m.running||m.busy} aria-label="Run again" title="Run again" onClick={b.rerun}>{icon('rotate-cw')}</button><button aria-label="Explain with AI" title="Explain with AI" onClick={b.explain}>{icon('sparkles')}</button></>}</div></div>
     <div className="terminal-block-input"><span aria-hidden="true" className="terminal-prompt">{b.kind==='ai'?'✦':'❯'}</span><pre>{b.cmd}</pre></div>
-    {b.kind==='ai'?<div className="terminal-ai-output">{b.state==='running'?<p role="status" className="terminal-muted">Thinking with {b.model}…</p>:<FormattedAnswer text={b.output} review={m.review}/>}<span className="terminal-ai-note">Suggestions only · commands require your approval</span></div>:<CommandOutput output={b.output} state={b.state}/>}
+    {b.kind==='task'?<div className="terminal-ai-output">
+      {/* The plan and each step as they happen: an agent that works in
+          silence is one nobody can interrupt. */}
+      {(b.steps??[]).filter((x:any)=>x.kind==='plan').slice(-1).map((x:any,i:number)=>
+        <PlanView key={i} steps={x.steps} done={(b.steps??[]).filter((y:any)=>y.kind==='tool').length}/>)}
+      {(b.steps??[]).filter((x:any)=>x.kind==='tool').map((x:any,i:number)=>
+        <p key={i} className="terminal-muted terminal-task-step" data-failed={x.failed||undefined}>
+          {x.failed?'✕':'·'} {x.name}{x.args?.path?' '+x.args.path:''}{x.args?.needle?' “'+x.args.needle+'”':''}
+        </p>)}
+      {b.state==='running'&&<p role="status" className="terminal-muted">Working with {b.model}…</p>}
+      {b.changeSet
+        ?<ChangeSetView changeSet={b.changeSet} undoWarning={b.undoWarning}
+                        onApprove={b.approve} onUndo={b.undoChange}/>
+        :b.output?<FormattedAnswer text={b.output} review={m.review}/>:null}
+      <span className="terminal-ai-note">Nothing runs or changes until you approve it</span>
+    </div>:b.kind==='ai'?<div className="terminal-ai-output">{b.state==='running'?<p role="status" className="terminal-muted">Thinking with {b.model}…</p>:<FormattedAnswer text={b.output} review={m.review}/>}<span className="terminal-ai-note">Suggestions only · commands require your approval</span></div>:<CommandOutput output={b.output} state={b.state}/>}
    </article>)}
   </div>
   {m.native&&<div className="terminal-live" hidden={!m.nativeActive||m.isAi}><div className="terminal-live-bar" hidden={m.nativeFullScreen}><span>Running <code>{m.nativeCommand}</code></span><span><button onClick={()=>void m.native?.interrupt()}>Send Ctrl+C</button><button onClick={()=>void m.native?.close()}>Close session</button></span></div><NativeTerminalPane controller={m.native} connected={m.nativeConnected} active={m.nativeActive&&!m.isAi} theme={m.nativeTheme}/></div>}
@@ -48,6 +65,14 @@ export default function TerminalView({model:m}:{model:Model}) {
   <div className="terminal-composer-wrap" hidden={m.nativeFullScreen}>
    {m.notice&&<p role="status" className="terminal-notice">{m.notice}{m.nativeStarting&&<button className="terminal-startup-close" onClick={()=>void m.native?.close()}>Close session</button>}</p>}{(m.error||m.nativeError)&&<p id="terminal-error" role="alert" className="terminal-error">{m.error||m.nativeError}</p>}
    <div className="terminal-composer" data-mode={m.mode}>
+    <div className="terminal-workspace">
+     {m.workspace
+       ?<><span className="terminal-workspace-name">Working in <code>{m.workspace.name}</code></span>
+          {!m.workspace.sandboxReady&&<span className="terminal-workspace-warn" title={m.workspace.sandboxNote}>commands cannot be sandboxed here</span>}
+          <button className="ek-btn" data-variant="ghost" onClick={m.closeWorkspace}>Stop working here</button></>
+       :<><span className="terminal-muted">Ask a question, or open this folder to let the agent work in it.</span>
+          <button className="ek-btn" data-variant="secondary" disabled={!m.workspaceCwd} onClick={m.openWorkspace}>Work in {m.workspaceCwd?m.workspaceCwd.split('/').pop():'this folder'}</button></>}
+    </div>
     <div className="terminal-composer-top">{/* One input: the chip says where this line is going, before Enter. */}
      <span className="terminal-route" data-route={m.isAi?'ai':'shell'} data-forced={m.routeForced||undefined} aria-live="polite">{m.routeHint}</span>
      <span className="terminal-composer-detail">{m.detail}</span></div>

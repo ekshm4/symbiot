@@ -24,6 +24,10 @@ export interface Host {
     }[], alertId?: string, source?:'copilot_draft'): void;
     /** What the terminal's classifier knows about this machine. */
     routingWorld?(): import('./routing').RoutingWorld;
+    openWorkspace?(path: string): void;
+    closeWorkspace?(): void;
+    applyChangeSet?(blockId: string, changeSetId: string): void;
+    undoChangeSet?(blockId: string, changeSetId: string): void;
     triage(id: string, action: 'ack' | 'resolve' | 'false-positive'): void;
     confirmStep(plan: Row): void;
     planOperation(method: string, plan: Row, step?: string): void;

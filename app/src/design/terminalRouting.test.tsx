@@ -113,3 +113,41 @@ describe("no model", () => {
     expect(NO_MODEL).toContain("start the line with !");
   });
 });
+
+describe("the workspace turns a question into a task", () => {
+  it("offers to open the folder the terminal is in", () => {
+    // One button rather than a file dialog: the terminal already knows where
+    // it is. Explicit rather than automatic, because opening a workspace is
+    // what decides where an agent may write.
+    const m = terminalModel(host("", {
+      termNative: { session: { alive: true, ready: true, cwd: "/home/ek/project" }, error: "" },
+    }));
+    expect(m.workspace).toBeNull();
+    expect(m.workspaceCwd).toBe("/home/ek/project");
+  });
+
+  it("carries the sandbox warning on the workspace rather than hiding it", () => {
+    // Said when the folder is opened, not at the moment someone asks the
+    // agent to run something — the reason has a fix in it.
+    const m = terminalModel(host("", {
+      workspace: { id: "ws", root: "/p", name: "project", isGit: true,
+                   sandboxReady: false, sandboxNote: "bubblewrap is installed but…" },
+    }));
+    expect(m.workspace.sandboxReady).toBe(false);
+    expect(m.workspace.sandboxNote).toContain("bubblewrap");
+  });
+
+  it("a task block carries approve and undo only once there is a change set", () => {
+    const withChange = terminalModel(host("", {
+      termAi: [{ id: "b1", kind: "task", prompt: "fix it", started: new Date().toISOString(),
+                 state: "completed", output: "", changeSet: { id: "cs-1", state: "proposed", edits: [] } }],
+    })).blocks.find((b) => b.kind === "task");
+    expect(withChange?.approve).toBeTypeOf("function");
+
+    const without = terminalModel(host("", {
+      termAi: [{ id: "b2", kind: "task", prompt: "explain", started: new Date().toISOString(),
+                 state: "completed", output: "no change needed" }],
+    })).blocks.find((b) => b.kind === "task");
+    expect(without?.approve).toBeUndefined();
+  });
+});

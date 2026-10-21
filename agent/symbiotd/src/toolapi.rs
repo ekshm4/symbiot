@@ -181,6 +181,9 @@ pub struct Services {
     /// One mutex rather than four, because every write touches all of them
     /// and a plan half-recorded in the audit is worse than a slower lock.
     pub write: Arc<Mutex<crate::writeapi::WriteState>>,
+    /// Internal local Engine socket injection for deterministic Agent integration tests.
+    /// Production uses the fixed local Docker socket candidates.
+    pub docker_socket: Option<std::path::PathBuf>,
 }
 
 /// Run one write-path method.
@@ -429,11 +432,13 @@ where
             } else {
                 let result = {
                     let guard = svc.store.lock().expect("store");
-                    crate::docker_recovery::reconcile(
-                        &guard.module("docker.inventory"),
-                        params["gap_detected"].as_bool().unwrap_or(false),
-                        &now,
-                    )
+                    let module = guard.module("docker.inventory");
+                    let gap = params["gap_detected"].as_bool().unwrap_or(false);
+                    if let Some(socket) = svc.docker_socket.as_deref() {
+                        crate::docker_recovery::reconcile_with_socket(&module, socket, gap, &now)
+                    } else {
+                        crate::docker_recovery::reconcile(&module, gap, &now)
+                    }
                 };
                 match result {
                     Ok(report) => {
@@ -2084,6 +2089,7 @@ mod reliability_error_tests {
             live: Arc::new(Mutex::new(Vec::new())),
             pipeline: Arc::new(Mutex::new(PipelineState::default())),
             write: Arc::new(Mutex::new(crate::writeapi::WriteState::default())),
+            docker_socket: None,
         })
     }
 
@@ -2276,8 +2282,8 @@ mod reliability_error_tests {
             .env("SYMBIOT_SOCKET_CRASH_AFTER_CONFIRM", "1")
             .spawn().unwrap();
         let plan_file = dir.join("plan-id");
-        for _ in 0..200 {
-            if plan_file.exists() { break; }
+        let ready_deadline = Instant::now() + Duration::from_secs(15);
+        while !plan_file.exists() && Instant::now() < ready_deadline {
             if let Some(status) = child.try_wait().unwrap() { panic!("child exited before socket was ready: {status}"); }
             std::thread::sleep(Duration::from_millis(20));
         }

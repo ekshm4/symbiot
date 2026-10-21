@@ -796,6 +796,7 @@ fn main() {
         // answers with what the pipeline found rather than an empty list it
         // owns separately.
         write: write_state.clone(),
+        docker_socket: None,
     });
 
     // Accepting blocks; the signal handler sets `stopping` and closing the

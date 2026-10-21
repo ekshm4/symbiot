@@ -8,7 +8,7 @@
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -65,6 +65,7 @@ fn start(tag: &str) -> Running {
         // Not privileged: these tests run as an ordinary user, which is also
         // the case the write path has to be honest about.
         write: write.clone(),
+        docker_socket: Some(dir.join("docker.sock")),
     };
     let path = dir.join("sock");
     let (listener, _warning) = bind(&path).expect("bind");
@@ -1669,6 +1670,24 @@ fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
     );
 }
 
+fn complete_write_then_lose_reply(r: &Running, tool: &str, args: Value) {
+    let mut client = connect(r);
+    hello_as(&mut client, "human:local");
+    let guard = r.store.lock().unwrap();
+    send_line(&mut client, &json!({"jsonrpc":"2.0","id":1,"method":"tools.call",
+        "params":{"tool":tool,"args":args}}));
+    drop(client);
+    drop(guard);
+}
+
+fn wait_for_durable_state(mut ready: impl FnMut() -> bool) {
+    for _ in 0..150 {
+        if ready() { return; }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("a disconnected complete request did not reach a durable state");
+}
+
 #[test]
 fn fully_framed_scan_write_survives_lost_reply_as_durable_evidence() {
     let r = start("scan-lost-reply");
@@ -1696,6 +1715,208 @@ fn fully_framed_scan_write_survives_lost_reply_as_durable_evidence() {
     hello_as(&mut recovered, "human:local");
     let listed = call(&mut recovered, 2, "assessment.jobs.list", json!({}));
     assert_eq!(listed["result"]["jobs"].as_array().map(Vec::len), Some(1));
+}
+
+#[test]
+fn completed_content_import_survives_a_lost_reply_and_is_readable_again() {
+    let r = start("content-lost-reply");
+    let before = r.store.lock().unwrap().audit_count().unwrap();
+    let feed = json!({"schema_version":1,"kind":"ioc_feed","version":"1.0.0",
+        "generated_at":chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        "entries":[{"type":"ip","value":"203.0.113.9"}]});
+    complete_write_then_lose_reply(&r, "content.import",
+        json!({"trust":"unverified","content":feed}));
+    wait_for_durable_state(|| {
+        let guard = r.store.lock().unwrap();
+        symbiotd::content_generations::status(&guard.module("content.generations"))
+            .unwrap()["available"] == true && guard.audit_count().unwrap() > before
+    });
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    let observed = call(&mut fresh, 2, "content.status", json!({}));
+    assert_eq!(observed["result"]["available"], true);
+    assert_eq!(observed["result"]["trust"], "unverified");
+}
+
+#[test]
+fn completed_saved_vulnerability_review_survives_a_lost_reply() {
+    let r = start("vulnerability-lost-reply");
+    {
+        let guard = r.store.lock().unwrap();
+        let module = guard.module("assessment.jobs");
+        let now = symbiotd::normalize::now_rfc3339();
+        let job = symbiotd::assessment_jobs::start_kind(&module, &now,
+            &[json!({"package":"demo","version":"1.0","architecture":"amd64","ecosystem":"apt"})],
+            true, &now, "package_inventory", None, 0).unwrap();
+        symbiotd::assessment_jobs::advance(&module, job["id"].as_str().unwrap(), &now).unwrap();
+    }
+    let mut setup = connect(&r);
+    hello_as(&mut setup, "human:local");
+    let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0",
+        "generated_at":chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        "entries":[{"package":"demo","ecosystem":"apt","version_range":"<2.0",
+            "advisory":"TEST-1","severity":"high"}]});
+    assert_eq!(call(&mut setup, 1, "content.import",
+        json!({"trust":"unverified","content":feed}))["result"]["trust"], "unverified");
+    let before = r.store.lock().unwrap().audit_count().unwrap();
+    complete_write_then_lose_reply(&r, "vulnerability.evaluations.start", json!({}));
+    wait_for_durable_state(|| {
+        let guard = r.store.lock().unwrap();
+        !symbiotd::vulnerability_evaluation::list(&guard.module("vulnerability.evaluations"))
+            .unwrap().is_empty() && guard.audit_count().unwrap() > before
+    });
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    let observed = call(&mut fresh, 2, "vulnerability.evaluations.list", json!({}));
+    assert_eq!(observed["result"]["evaluations"].as_array().unwrap().len(), 1);
+    assert_eq!(observed["result"]["evaluations"][0]["counts_as_pass"], false);
+}
+
+#[test]
+fn completed_file_reconcile_and_stop_survive_lost_replies() {
+    let r = start("file-lost-replies");
+    let root = r.dir.join("selected");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("note.txt"), "only metadata is read").unwrap();
+    let before = r.store.lock().unwrap().audit_count().unwrap();
+    complete_write_then_lose_reply(&r, "file.baseline.reconcile",
+        json!({"roots":[root.display().to_string()],"gap_detected":false}));
+    wait_for_durable_state(|| {
+        let guard = r.store.lock().unwrap();
+        symbiotd::file_recovery::status(&guard.module("file.baseline"))
+            .unwrap()["available"] == true && guard.audit_count().unwrap() > before
+    });
+    let after_reconcile = r.store.lock().unwrap().audit_count().unwrap();
+    complete_write_then_lose_reply(&r, "file.baseline.stop_watching", json!({}));
+    wait_for_durable_state(|| {
+        let guard = r.store.lock().unwrap();
+        symbiotd::file_recovery::status(&guard.module("file.baseline"))
+            .unwrap()["available"] == false && guard.audit_count().unwrap() > after_reconcile
+    });
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    assert_eq!(call(&mut fresh, 2, "file.baseline.status", json!({}))["result"]["available"], false);
+}
+
+#[test]
+fn completed_docker_reconcile_survives_a_lost_reply_with_a_real_local_engine_socket() {
+    let r = start("docker-reconcile-lost-reply");
+    let socket = r.dir.join("docker.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let engine = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" { break; }
+        }
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]").unwrap();
+    });
+    let before = r.store.lock().unwrap().audit_count().unwrap();
+    complete_write_then_lose_reply(&r, "docker.reconcile", json!({"gap_detected":false}));
+    wait_for_durable_state(|| {
+        let guard = r.store.lock().unwrap();
+        symbiotd::docker_recovery::status(&guard.module("docker.inventory"))
+            .unwrap()["available"] == true && guard.audit_count().unwrap() > before
+    });
+    engine.join().unwrap();
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    let observed = call(&mut fresh, 2, "docker.status", json!({}));
+    assert_eq!(observed["result"]["available"], true);
+    assert_eq!(observed["result"]["count"], 0);
+    let saved = r.store.lock().unwrap().module("docker.inventory").get("active").unwrap().unwrap();
+    assert_eq!(saved["uncertain"], false, "the bounded Engine snapshot was complete");
+    assert_eq!(observed["result"]["uncertain"],
+        !observed["result"]["daemon_available"].as_bool().unwrap(),
+        "a daemon lost after the snapshot makes current coverage uncertain");
+}
+
+#[test]
+fn completed_docker_stop_survives_a_lost_reply_without_cloning_inventory() {
+    let r = start("docker-stop-lost-reply");
+    {
+        let guard = r.store.lock().unwrap();
+        guard.module("docker.inventory").put("active",
+            &json!({"generation":"seeded","containers":{},"count":0})).unwrap();
+    }
+    let before = r.store.lock().unwrap().audit_count().unwrap();
+    complete_write_then_lose_reply(&r, "docker.stop_watching", json!({}));
+    wait_for_durable_state(|| {
+        let guard = r.store.lock().unwrap();
+        symbiotd::docker_recovery::status(&guard.module("docker.inventory"))
+            .unwrap()["available"] == false && guard.audit_count().unwrap() > before
+    });
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    assert_eq!(call(&mut fresh, 2, "docker.status", json!({}))["result"]["available"], false);
+}
+
+#[test]
+fn reliability_reads_have_framed_authorized_replies() {
+    let r = start("new-read-authorized-matrix");
+    let cases = [
+        ("rules.replay", json!({"limit":1})),
+        ("content.status", json!({})),
+        ("docker.status", json!({})),
+        ("file.baseline.status", json!({})),
+        ("assessment.status", json!({})),
+        ("assessment.jobs.list", json!({})),
+        ("assessment.jobs.get", json!({"id":"missing"})),
+        ("vulnerability.preview", json!({})),
+        ("config_check.preview", json!({})),
+        ("vulnerability.evaluations.list", json!({})),
+        ("vulnerability.evaluations.get", json!({"id":"missing"})),
+        ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
+    ];
+    for (index, (tool, args)) in cases.into_iter().enumerate() {
+        let mut client = connect(&r);
+        hello_as(&mut client, "human:local");
+        let response = call(&mut client, (index + 1) as i64, tool, args);
+        assert_eq!(response["id"], index + 1, "{tool}: {response}");
+        assert!(response.get("result").is_some() || response.get("error").is_some(), "{tool}: {response}");
+        assert_ne!(response["error"]["code"], -32001, "authorized read denied: {tool}: {response}");
+    }
+}
+
+#[test]
+fn completed_reliability_reads_can_lose_replies_without_state_changes() {
+    let r = start("new-read-lost-replies");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let cases = [
+        ("rules.replay", json!({"limit":1})),
+        ("content.status", json!({})),
+        ("docker.status", json!({})),
+        ("file.baseline.status", json!({})),
+        ("assessment.status", json!({})),
+        ("assessment.jobs.list", json!({})),
+        ("assessment.jobs.get", json!({"id":"missing"})),
+        ("vulnerability.preview", json!({})),
+        ("config_check.preview", json!({})),
+        ("vulnerability.evaluations.list", json!({})),
+        ("vulnerability.evaluations.get", json!({"id":"missing"})),
+        ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
+    ];
+    for (index, (tool, args)) in cases.into_iter().enumerate() {
+        let mut client = connect(&r);
+        hello_as(&mut client, "human:local");
+        let guard = r.store.lock().unwrap();
+        send_line(&mut client, &json!({"jsonrpc":"2.0","id":index + 1,
+            "method":"tools.call","params":{"tool":tool,"args":args}}));
+        drop(client);
+        drop(guard);
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let guard = r.store.lock().unwrap();
+    assert_eq!(guard.count().unwrap(), before_events);
+    assert_eq!(guard.audit_count().unwrap(), before_audit);
+    drop(guard);
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    assert!(call(&mut fresh, 99, "assessment.status", json!({}))["result"].is_object());
 }
 
 #[test]

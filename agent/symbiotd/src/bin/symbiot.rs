@@ -7,7 +7,7 @@
 //! machine" because `/var/lib/symbiot` is 0700 root.
 
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -32,6 +32,7 @@ impl Client {
     /// not an errno. Someone reading this is trying to get their machine
     /// protected, and "Permission denied (os error 13)" does not tell them how.
     fn connect(path: &PathBuf, json_mode: bool) -> Result<Self, i32> {
+        let (group,service)=symbiotd::instance::access_names(path);
         match UnixStream::connect(path) {
             Ok(s) => {
                 let reader = BufReader::new(s.try_clone().expect("clone"));
@@ -43,7 +44,7 @@ impl Client {
                         "NOT_FOUND",
                         format!(
                             "No Agent is listening on {}.\n\
-                             Is symbiotd running? Try: sudo systemctl start symbiotd",
+                             Is symbiotd running? Try: sudo systemctl start {service}",
                             path.display()
                         ),
                     ),
@@ -51,8 +52,8 @@ impl Client {
                         "DENIED_BY_ACTOR",
                         format!(
                             "You are not allowed to talk to the Agent on {}.\n\
-                             Add yourself to the symbiot group: \
-                             sudo usermod -aG symbiot $USER\n\
+                             Add yourself to the {group} group: \
+                             sudo usermod -aG {group} $USER\n\
                              Then log out and back in for the group to take effect.",
                             path.display()
                         ),
@@ -120,14 +121,17 @@ impl Client {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let json_mode = has(&args, "json");
+    let default_socket = if has(&args, "gpt") { symbiotd::instance::GPT_SOCKET } else { DEFAULT_SOCKET };
     let socket = arg(&args, "socket")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_SOCKET));
+        .unwrap_or_else(|| PathBuf::from(default_socket));
     let cmd = args.get(1).map(String::as_str).unwrap_or("help");
 
     let code = match cmd {
         "status" => cmd_status(&socket, json_mode),
         "doctor" => cmd_doctor(&socket, json_mode),
+        "backup" => cmd_portable_backup(&args, &socket, json_mode, false),
+        "restore" => cmd_portable_backup(&args, &socket, json_mode, true),
         "events" => match args.get(2).map(String::as_str) {
             Some("tail") => cmd_events_tail(&socket, json_mode, arg(&args, "category")),
             _ => {
@@ -144,16 +148,95 @@ fn main() {
                 "symbiot — talk to the Symbiot Agent\n\n\
                  symbiot status [--json]                  how this machine is doing\n\
                  symbiot doctor [--json]                  check this machine can run Symbiot\n\
+                 symbiot backup --output <file>           create encrypted local Agent backup\n\
+                 symbiot restore --input <file>            restore a same-Agent backup\n\
                  symbiot events tail [--category <c>]     live events, one per line\n\
                  symbiot version\n\n\
-                 Options: --socket <path>, --json\n\n\
-                 Increment 0 ships these two commands. alerts, scan, tools and\n\
-                 kill-switch arrive with the increments that implement them."
+                 Options: --socket <path>, --db <path>, --key <path>, --lock <path>, --gpt, --json\n\n\
+                 Use backup --output <file> or restore --input <file>; both require a stopped Agent and interactive passphrase entry."
             );
             if cmd == "help" { 0 } else { 2 }
         }
     };
     std::process::exit(code);
+}
+
+
+struct Secret(Vec<u8>);
+impl Secret {
+    fn as_str(&self) -> Result<&str, String> { std::str::from_utf8(&self.0).map_err(|_| "Passphrase is not valid UTF-8".into()) }
+}
+impl Drop for Secret { fn drop(&mut self) { self.0.fill(0); std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst); } }
+
+fn read_secret(prompt: &str) -> Result<Secret, String> {
+    use std::io::BufRead as _;
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() { return Err("Run this command from a terminal so the passphrase can be entered without echo".into()); }
+    let fd = 0;
+    let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
+    if unsafe { libc::tcgetattr(fd, &mut original) } != 0 { return Err("Cannot protect terminal input".into()); }
+    let mut hidden = original;
+    hidden.c_lflag &= !libc::ECHO;
+    if unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &hidden) } != 0 { return Err("Cannot disable terminal echo".into()); }
+    eprint!("{prompt}");
+    let mut line = String::new();
+    let read = stdin.lock().read_line(&mut line);
+    let restored = unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &original) };
+    eprintln!();
+    if restored != 0 { unsafe { line.as_mut_vec().fill(0); } line.clear(); return Err("Could not restore terminal settings; check the current terminal".into()); }
+    if let Err(error) = read { unsafe { line.as_mut_vec().fill(0); } line.clear(); return Err(format!("Could not read passphrase: {error}")); }
+    while line.ends_with(['\n','\r']) { line.pop(); }
+    let secret = Secret(line.as_bytes().to_vec());
+    unsafe { line.as_mut_vec().fill(0); }
+    line.clear();
+    if secret.as_str()?.is_empty() { return Err("Passphrase cannot be empty".into()); }
+    Ok(secret)
+}
+
+fn cmd_portable_backup(args: &[String], socket: &PathBuf, json_mode: bool, restore: bool) -> i32 {
+    match UnixStream::connect(socket) {
+        Ok(_) => return fail(json_mode, "DENIED_BY_ACTOR", "Stop the Agent before backing up or restoring its database."),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return fail(json_mode, "DENIED_BY_ACTOR", "Cannot verify that the Agent is stopped; use an account that can inspect its local socket."),
+        Err(_) => {}
+    }
+    let gpt = has(args, "gpt");
+    let default_lock = if gpt { symbiotd::instance::GPT_LOCK } else { "/run/symbiot/symbiotd.lock" };
+    let lock_path = arg(args, "lock").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(default_lock));
+    let _agent_lock = match symbiotd::runtime::ProcessLock::acquire(&lock_path) {
+        Ok(lock) => lock,
+        Err(error) => return fail(json_mode, "DENIED_BY_ACTOR", &format!("Cannot obtain the Agent data lock ({error}); stop symbiotd before continuing.")),
+    };
+    let db = arg(args, "db").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(if gpt { symbiotd::instance::GPT_STATE } else { "/var/lib/symbiot/events.db" }));
+    let key_path = arg(args, "key").map(PathBuf::from).unwrap_or_else(|| db.with_file_name("storage.key"));
+    let file = match arg(args, if restore { "input" } else { "output" }) {
+        Some(value) => PathBuf::from(value),
+        None => return fail(json_mode, "INVALID_ARGS", if restore { "Use: symbiot restore --input <file> [--db <path>] [--key <path>]" } else { "Use: symbiot backup --output <file> [--db <path>] [--key <path>]" }),
+    };
+    if restore {
+        eprintln!("Restore replaces this Agent database after validation. The current database will be retained as a recovery copy.");
+        eprint!("Type RESTORE to continue: ");
+        let mut answer = String::new();
+        if let Err(e) = std::io::stdin().read_line(&mut answer) { return fail(json_mode, "INVALID_ARGS", &format!("Could not read confirmation: {e}")); }
+        let confirmed = answer.trim() == "RESTORE";
+        unsafe { answer.as_mut_vec().fill(0); }
+        answer.clear();
+        if !confirmed { return fail(json_mode, "DENIED_BY_ACTOR", "Restore cancelled; no data was changed."); }
+    }
+    let key = match symbiotd::portable_backup::read_local_key(&key_path) { Ok(k) => Secret(k.into_bytes()), Err(e) => return fail(json_mode, "NOT_FOUND", &e) };
+    let passphrase = match read_secret(if restore { "Portable backup passphrase: " } else { "New portable backup passphrase: " }) { Ok(p) => p, Err(e) => return fail(json_mode, "INVALID_ARGS", &e) };
+    if restore {
+        match key.as_str().and_then(|local_key| passphrase.as_str().and_then(|secret| symbiotd::portable_backup::restore(&db, local_key, &file, secret))) {
+            Ok(rollback) => { if json_mode { println!("{}", json!({"ok":true,"restored":true,"recovery_copy":rollback})); } else { println!("Backup restored. Previous data is retained at {}.", rollback.display()); } 0 }
+            Err(e) => fail(json_mode, "SERVICE_ERROR", &e),
+        }
+    } else {
+        let confirm = match read_secret("Repeat portable backup passphrase: ") { Ok(p) => p, Err(e) => return fail(json_mode, "INVALID_ARGS", &e) };
+        if passphrase.0 != confirm.0 { return fail(json_mode, "INVALID_ARGS", "Passphrases did not match; no backup was created."); }
+        match key.as_str().and_then(|local_key| passphrase.as_str().and_then(|secret| symbiotd::portable_backup::create(&db, local_key, &file, secret))) {
+            Ok(agent) => { if json_mode { println!("{}", json!({"ok":true,"backup":file,"agent_id":agent,"encrypted":true})); } else { println!("Encrypted backup created for Agent {agent}: {}", file.display()); } 0 }
+            Err(e) => fail(json_mode, "SERVICE_ERROR", &e),
+        }
+    }
 }
 
 /// Behaviour 1: capture state, latency, module health, kill switch, active
@@ -352,6 +435,7 @@ fn fail(json_mode: bool, code: &str, message: &str) -> i32 {
 /// tells you something is wrong without telling you what to do about it has
 /// moved the work to the reader and kept the hard part.
 fn cmd_doctor(socket: &PathBuf, json_mode: bool) -> i32 {
+    let(group,service)=symbiotd::instance::access_names(socket);
     struct Check {
         name: &'static str,
         ok: bool,
@@ -430,7 +514,7 @@ fn cmd_doctor(socket: &PathBuf, json_mode: bool) -> i32 {
     // 2.39 and made it refuse to install on Debian 12 — which D-015 lists as a
     // supported platform.
     let am_root = unsafe { libc_getuid() } == 0;
-    let in_group = group_gid("symbiot")
+    let in_group = group_gid(group)
         .map(|gid| own_groups().contains(&gid))
         .unwrap_or(false);
     checks.push(Check {
@@ -443,7 +527,7 @@ fn cmd_doctor(socket: &PathBuf, json_mode: bool) -> i32 {
         } else {
             "no".into()
         },
-        fix: Some("sudo usermod -aG symbiot $USER, then log out and back in.".into()),
+        fix: Some(format!("sudo usermod -aG {group} $USER, then log out and back in.")),
     });
 
     // the socket, and whether it answers
@@ -471,7 +555,7 @@ fn cmd_doctor(socket: &PathBuf, json_mode: bool) -> i32 {
         fix: Some(if exists {
             "You are probably not in group symbiot — see above.".into()
         } else {
-            "sudo systemctl start symbiotd".to_string()
+            format!("sudo systemctl start {service}")
         }),
     });
 

@@ -1,3 +1,4 @@
+import {LOCAL,targetKey,type MachineTarget} from './machines';
 import type { AgentClient, AgentStatus, SymbiotEvent, ToolDescriptor } from '../contracts/types';
 import { toAlert } from '../features/user-layer/alerts/live';
 import type { Alert } from '../features/user-layer/types';
@@ -14,10 +15,14 @@ export interface Resource<T> {
     error: string;
     updated: number | null;
 }
+export interface InventoryMeta { generation: string; observed_at: string; completeness: "complete" | "incomplete"; skipped_unreadable: number; item_count: number; stale: boolean; }
 export interface Snapshot {
     connection: 'connecting' | 'connected' | 'offline';
+    target?: MachineTarget;
+    connectionEpoch?: number;
     hostname: string;
     agentId: string;
+    connectionIdentity: {kind:string;address:string;host_key_verification?:string;verification_detail?:string} | null;
     status: AgentStatus | null;
     error: string;
     lastSeen: number | null;
@@ -29,18 +34,29 @@ export interface Snapshot {
     destinations: Resource<Row[]>;
     rollups: Resource<Row[]>;
     tree: Resource<Row[]>;
+    treeMeta: Resource<InventoryMeta | null>;
     rules: Resource<Row[]>;
     plans: Resource<Row[]>;
+    reconciliation: Resource<Row[]>;
     audit: Resource<Row[]>;
     clients: Resource<Row[]>;
     config: Resource<Row>;
+    traffic: Resource<Row>;
+    requests: Resource<Row[]>;
+    policies: Resource<Row[]>;
+    learning: Resource<Row>;
+    labels: Resource<Row>;
+    terminal: Resource<Row>;
+    checkpoints: Resource<Row[]>;
+    canvas: Resource<Row>;
+    scope: Resource<Row>;
     chain: Row | null;
 }
 export function resource<T>(value: T): Resource<T> { return { value, state: 'loading', error: '', updated: null }; }
 export function initialSnapshot(): Snapshot {
-    return { connection: 'connecting', hostname: 'this machine', agentId: '', status: null, error: '', lastSeen: null, dropped: 0, recoveryGap: false,
-        tools: resource([]), events: resource([]), alerts: resource([]), destinations: resource([]), rollups: resource([]), tree: resource([]),
-        rules: resource([]), plans: resource([]), audit: resource([]), clients: resource([]), config: resource({}), chain: null };
+    return { connection: 'connecting', hostname: 'this machine', agentId: '', connectionIdentity:null, status: null, error: '', lastSeen: null, dropped: 0, recoveryGap: false,
+        tools: resource([]), events: resource([]), alerts: resource([]), destinations: resource([]), rollups: resource([]), tree: resource([]), treeMeta: resource(null),
+        rules: resource([]), plans: resource([]), reconciliation:resource([]), audit: resource([]), clients: resource([]), config: resource({}), traffic:resource({}), requests:resource([]), policies:resource([]), learning:resource({}), labels:resource({}), terminal:resource({}), checkpoints:resource([]), canvas:resource({}), scope:resource({items:[]}), chain: null };
 }
 export function errorText(error: unknown): string {
     const e = error as {
@@ -75,6 +91,7 @@ export function mergeEvents(old: SymbiotEvent[], incoming: SymbiotEvent[]): Symb
 const unavailable = (error: unknown) => ['NOT_FOUND', '-32601', 'MODULE_DISABLED'].includes(normalizeError(error).code);
 export class AppRuntime {
     snapshot = initialSnapshot();
+    target: MachineTarget=LOCAL;
     private listeners = new Set<() => void>();
     private connection: Connection | null = null;
     private disposers: (() => void)[] = [];
@@ -86,7 +103,10 @@ export class AppRuntime {
     private polling = false;
     private sequence = 0;
     private mutations = new Set<string>();
-    constructor(private connect: () => Promise<Connection | null>, readonly native: boolean) { }
+    private processScope: {pid:number;start_ms:number}[] | null=null;
+    private scopeEpoch=0;
+    setProcessScope = (processes:{pid:number;start_ms:number}[]|null) => {const next=processes?[...processes].sort((a,b)=>a.pid-b.pid||a.start_ms-b.start_ms):null;if(JSON.stringify(next)===JSON.stringify(this.processScope))return;this.processScope=next;this.scopeEpoch++;this.patch({scope:resource({items:[]})});void this.refresh();};
+    constructor(private connect: (target:MachineTarget) => Promise<Connection | null>, readonly native: boolean) { }
     onChange = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
     private publish() { for (const fn of this.listeners)
         fn(); }
@@ -98,11 +118,21 @@ export class AppRuntime {
         off(); this.connection?.dispose(); this.connection = null; }
     retry = () => { if (this.stopped)
         return; clearTimeout(this.retryTimer); clearTimeout(this.pollTimer); this.cleanup(); void this.open(); };
+    async selectTarget(target:MachineTarget) {
+        if(!this.native)throw Error('Remote computers use SSH in the desktop app.');
+        if(this.mutations.size)throw Error('Wait for the current action before changing machines.');
+        if(targetKey(target)===targetKey(this.target)&&this.snapshot.connection==='connected')return;
+        this.epoch++;clearTimeout(this.retryTimer);clearTimeout(this.pollTimer);this.cleanup();
+        this.target=target;this.sequence=0;this.processScope=null;this.scopeEpoch++;this.polling=false;
+        this.snapshot={...initialSnapshot(),target,hostname:target.kind==='ssh'?target.host:'this machine'};this.publish();
+        if(!this.stopped)await this.open();
+        if(this.snapshot.connection==='offline')throw Error(this.snapshot.error);
+    }
     private async open() {
         const epoch = ++this.epoch;
         this.patch({ connection: 'connecting', error: '' });
         try {
-            const connection = await this.connect();
+            const connection = await this.connect(this.target);
             if (this.stopped || epoch !== this.epoch) {
                 connection?.dispose();
                 return;
@@ -118,7 +148,7 @@ export class AppRuntime {
                 this.snapshot = initialSnapshot();
             }
             this.retryDelay = 1000;
-            this.patch({ connection: 'connected', hostname: connection.info.hostname, agentId: connection.id, status, lastSeen: Date.now(), error: '' });
+            this.patch({ connection: 'connected', target:this.target, connectionEpoch:epoch, hostname: connection.info.hostname, agentId: connection.id, connectionIdentity:connection.info.connection??null, status, lastSeen: Date.now(), error: '' });
             this.disposers.push(connection.onStatus(s => {
                 if (this.stopped || epoch !== this.epoch)
                     return;
@@ -181,10 +211,12 @@ export class AppRuntime {
             return;
         this.polling = true;
         const call = this.connection.rpc;
+        const originAgentId=this.connection.id;
+        const scopeEpoch=this.scopeEpoch,scope=this.processScope;
         const load = async (key: keyof Snapshot, fn: () => Promise<any>, map = (v: any) => v.items ?? []) => {
             try {
                 const reply = await fn();
-                if (epoch !== this.epoch || this.stopped)
+                if (epoch !== this.epoch || this.stopped || (key==='scope' && scopeEpoch!==this.scopeEpoch))
                     return;
                 if (key === 'events') {
                     const rows = reply.items ?? [];
@@ -193,16 +225,33 @@ export class AppRuntime {
                     this.acceptEvents(rows);
                 }
                 else {
-                    this.patch({ [key]: { value: map(reply), state: 'ready', error: '', updated: Date.now() } });
+                    if (key === 'tree') {
+                        const meta = reply.inventory && typeof reply.inventory.generation === 'string'
+                            ? { ...reply.inventory, stale: false } as InventoryMeta : null;
+                        const previous = this.snapshot.treeMeta.value;
+                        if (meta?.completeness === 'incomplete' && previous?.completeness === 'complete') {
+                            // Keep the last complete generation visible; partial refresh is evidence of a gap, not a replacement.
+                            this.patch({ treeMeta: { ...this.snapshot.treeMeta, value: { ...previous, stale: true }, state: 'error', error: 'The latest process scan was incomplete.' } });
+                        } else {
+                            this.patch({ tree: { value: map(reply), state: 'ready', error: '', updated: Date.now() },
+                                treeMeta: { value: meta, state: meta ? 'ready' : 'unavailable', error: '', updated: Date.now() } });
+                        }
+                    } else {
+                        this.patch({ [key]: { value: map(reply), state: 'ready', error: '', updated: Date.now() } });
+                    }
                     if (key === 'audit')
                         this.patch({ chain: reply.chain ?? null });
                 }
             }
             catch (e) {
-                if (epoch !== this.epoch || this.stopped)
+                if (epoch !== this.epoch || this.stopped || (key==='scope' && scopeEpoch!==this.scopeEpoch))
                     return;
                 const prior = this.snapshot[key] as Resource<unknown>;
                 this.patch({ [key]: { ...prior, state: unavailable(e) ? 'unavailable' : 'error', error: errorText(e) } });
+                if (key === 'tree' && this.snapshot.treeMeta.value) {
+                    const priorMeta = this.snapshot.treeMeta;
+                    this.patch({ treeMeta: { ...priorMeta, value: { ...priorMeta.value!, stale: true }, state: 'error', error: errorText(e) } });
+                }
             }
         };
         const tool = async (name: string, args = {}) => {
@@ -227,10 +276,20 @@ export class AppRuntime {
                 load('rollups', () => tool('network.process_rollup')),
                 load('tree', () => tool('system_map.get_process_tree')),
                 load('rules', () => tool('rules.list')),
-                load('plans', () => call('actions.list')),
+                load('plans', () => call('actions.list'),r=>(r.items??[]).map((plan:Row)=>({...plan,_agentId:originAgentId}))),
+                load('reconciliation', () => call('actions.list'),r=>(r.reconciliation??[])),
                 load('audit', () => call('audit.query', { limit: 1000 })),
                 load('clients', () => tool('pairing.list_clients')),
-                load('config', () => tool('config.get', {section:'capture'}), reply => reply.values ?? {}),
+                load('config', () => tool('config.get', {section:'capture'}), reply => reply),
+                load('traffic',()=>tool('traffic.status'),r=>r),
+                load('requests',()=>tool('traffic.requests')),
+                load('policies',()=>tool('privacy.list')),
+                load('learning',()=>tool('ml.dataset_health'),r=>r),
+                load('labels',()=>tool('ml.labels'),r=>r.labels ?? {}),
+                load('terminal',()=>tool('terminal.history'),r=>r),
+                load('checkpoints',()=>tool('checkpoints.list')),
+                load('canvas',()=>tool('canvas.get'),r=>r),
+                ...(scope?[load('scope',()=>tool('network.group_destinations',{processes:scope} as any),r=>r)]:[]),
             ]);
         }
         finally {
@@ -240,8 +299,9 @@ export class AppRuntime {
     async propose(title: string, steps: {
         tool: string;
         args: object;
-    }[], alertId?: string): Promise<Row> {
-        return this.mutate('proposal', () => this.rpc('actions.plan', { title, goal: title, source: alertId ? 'alert' : 'user_request', ...(alertId ? { alert_id: alertId } : {}), steps }));
+    }[], alertId?: string, source?:'copilot_draft'): Promise<Row> {
+        const originAgentId=this.snapshot.agentId;
+        return this.mutate('proposal', async () => {const reply=await this.rpc('actions.plan', { title, goal: title, source:source??(alertId ? 'alert' : 'user_request'), ...(alertId ? { alert_id: alertId } : {}), steps });return {...reply,...(reply.plan?{plan:{...reply.plan,_agentId:originAgentId}}:{})};});
     }
     async action(method: string, plan: string, step?: string): Promise<Row> {
         return this.mutate(plan, () => this.rpc(method, { plan, ...(step ? { step } : {}) }));
@@ -265,10 +325,10 @@ export class AppRuntime {
 export async function defaultRuntime(): Promise<AppRuntime> {
     const { isTauri } = await import('@tauri-apps/api/core');
     const native = isTauri();
-    return new AppRuntime(async () => {
+    return new AppRuntime(async target => {
         if (native) {
             const { connectTauriAgent } = await import('../tauri/agentClient');
-            return connectTauriAgent();
+            return connectTauriAgent({propagateErrors:true,...(target.kind==='ssh'?{ssh:{host:target.host,user:target.user,port:target.port}}:{})});
         }
         const base = import.meta.env.VITE_SYMBIOT_BRIDGE;
         if (!base)

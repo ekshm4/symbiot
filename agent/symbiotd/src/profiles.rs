@@ -154,6 +154,7 @@ impl ProfileError {
     }
 }
 
+#[derive(Clone)]
 pub struct ProfileSet {
     profiles: BTreeMap<String, Profile>,
     active: String,

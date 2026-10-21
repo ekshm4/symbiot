@@ -46,7 +46,7 @@ export interface SymbiotEvent {
   // event-schema.md §3 field groups, present when relevant.
   process?: {
     pid?: number; ppid?: number; name?: string; executable?: string;
-    args?: string[]; start?: string; exit_code?: number;
+    args?: string[]; start?: string; start_ms?: number; identity_available?: boolean; owner_uid?: number; exe_hash?: string; exit_code?: number;
   };
   user?: { name?: string };
   network?: { transport?: string; direction?: string; bytes?: number };
@@ -60,6 +60,7 @@ export interface SymbiotEvent {
     question?: { name?: string; type?: string };
     resolved_ip?: string[]; response_code?: string;
   };
+  device?: { type?: string; name?: string; manufacturer?: string; vendor_id?: string; product_id?: string; serial?: string; path?: string; interface_classes?: string[]; state?: string; promiscuous?: boolean; subtype?: string };
   package?: { name?: string; version?: string };
   [k: string]: unknown;
 }
@@ -104,14 +105,15 @@ export type ToolErrorCode =
   | "INVALID_ARGS" | "NOT_FOUND" | "DENIED_BY_PROFILE" | "DENIED_BY_ACTOR"
   | "NEEDS_CONFIRMATION" | "NEEDS_PLAN" | "TIMEOUT" | "MODULE_DISABLED"
   | "MODULE_FAILED" | "CONFLICT" | "INTERNAL" | "REMOTE_NOT_ALLOWED"
-  | "RATE_LIMITED"
+  | "RATE_LIMITED" | "SERVICE_ERROR" | "TRANSPORT" | "NOT_CONNECTED" | "STALE_CONNECTION"
   // app-agent-protocol.md §5 adds these three.
   | "PROTOCOL_VERSION" | "NOT_AUTHENTICATED" | "ROLE_FORBIDDEN";
 
 export type ToolResult<T = unknown> =
   | { ok: true; output: T; undo?: { tool: string; args: object };
       duration_ms: number; redactions: Redaction[] }
-  | { ok: false; error: { code: ToolErrorCode; message: string; retryable: boolean } };
+  | { ok: false; error: { code: ToolErrorCode; message: string; retryable: boolean;
+      outcome?: "not_admitted" | "failed" | "unknown"; retry?: "never" | "after_backoff" | "inspect_state" } };
 
 // ---------------------------------------------------------------- tool-api.md §1, §3
 /** tool-api.md §3. A full Condition is rule-format.md §3; inc-0 needs none. */
@@ -175,6 +177,8 @@ export interface AgentStatus {
   events_per_sec?: number;
   /** Per source: `process`, `network`, `dns`, `syscall`, `file`. */
   capture_sources?: Record<string, CaptureSourceMetrics>;
+  /** Lifetime counters since Agent start; subscriber_offers are offers, not confirmed client reads. */
+  pipeline?: { unit: string; since: "agent_start"; counts: Record<string, number>; queue_depth: number; queue_dropped_by_category?: Record<string, number> };
   queue_depth?: number;
   cpu_pct?: number;
   rss_mb?: number;
@@ -191,7 +195,7 @@ export interface AgentRef {
 
 export interface AgentClient {
   readonly id: string;
-  readonly info: { hostname: string; version: string; role: "owner" | "viewer" };
+  readonly info: { hostname: string; version: string; role: "owner" | "viewer"; connection?: {kind:string;address:string;host_key_verification?:string;verification_detail?:string} };
   status(): AgentStatus;
   onStatus(cb: (s: AgentStatus) => void): () => void;
   call<T = unknown>(

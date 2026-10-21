@@ -172,12 +172,40 @@ fn shedding_is_reported_every_interval_when_there_are_drops() {
     assert_eq!(r["error"]["dropped_total"], 8);
     assert_eq!(r["error"]["dropped_by_category"]["metric"], 5);
     assert_eq!(r["error"]["dropped_by_category"]["dns"], 3);
+    assert_eq!(q.admitted(), 1);
+    assert_eq!(q.dropped_lifetime(), 8);
     // The report itself is P0, so it cannot be shed by the condition it reports.
     assert_eq!(priority_of("agent", "error"), Priority::P0);
 
     // Counts reset, so each report covers its own interval rather than being a
     // running total that only ever grows.
-    assert!(q.shedding_report(Duration::from_millis(0)).is_none());
+    assert_eq!(q.drops().total, 0);
+    assert_eq!(q.dropped_lifetime(), 8, "interval reset must not erase lifetime loss");
+    assert_eq!(q.dropped_by_category_lifetime()["metric"], 5);
+    assert_eq!(q.dropped_by_category_lifetime()["dns"], 3);
+    let totals = q.totals();
+    assert_eq!(totals.admitted, 1);
+    assert_eq!(totals.dropped, totals.dropped_by_category.values().sum::<u64>());
+    assert_eq!(totals.depth, 1);
+}
+
+#[test]
+fn queue_health_observation_counts_each_drop_once() {
+    let q = EventQueue::new(QueueConfig { capacity: 1, rate_limit_eps: 1_000_000, burst: 1_000_000 });
+    let health = symbiotd::health::Health::new("test");
+    assert!(q.emit("process", "start", ev("process", "start")));
+    for _ in 0..5 { assert!(!q.emit("file", "access", ev("file", "access"))); }
+    health.observe_queue_totals(q.admitted(), q.dropped_lifetime(), q.dropped_by_category_lifetime());
+    health.observe_queue_totals(q.admitted(), q.dropped_lifetime(), q.dropped_by_category_lifetime());
+    assert_eq!(health.status()["dropped"], 5);
+    assert_eq!(health.status()["pipeline"]["counts"]["queue_admitted"], 1);
+    assert_eq!(health.status()["pipeline"]["counts"]["queue_dropped"], 5);
+    q.shedding_report(Duration::from_millis(0)).unwrap();
+    assert!(!q.emit("file", "access", ev("file", "access")));
+    health.observe_queue_totals(q.admitted(), q.dropped_lifetime(), q.dropped_by_category_lifetime());
+    assert_eq!(health.status()["dropped"], 6);
+    assert_eq!(health.status()["pipeline"]["counts"]["queue_dropped"], 6);
+    assert_eq!(health.status()["pipeline"]["queue_dropped_by_category"]["file"], 6);
 }
 
 #[test]

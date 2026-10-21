@@ -81,13 +81,10 @@ pub struct RejectCounts {
 /// holds the *reasons* previous redactions fired, and masking a reason would
 /// destroy the record of what was removed, which is the one thing behaviour 4
 /// exists to keep.
-fn is_envelope_path(path: &str) -> bool {
-    path == "@timestamp"
-        || path.starts_with("event.")
-        || path.starts_with("agent.")
-        || path.starts_with("host.")
-        || path.starts_with("schema.")
-        || path.starts_with("symbiot.redactions")
+fn is_envelope_path(pointer: &str) -> bool {
+    pointer == "/@timestamp"
+        || ["/event/","/agent/","/host/","/schema/"].iter().any(|prefix|pointer.starts_with(prefix))
+        || pointer == "/symbiot/redactions" || pointer.starts_with("/symbiot/redactions/")
 }
 
 pub struct Normalizer {
@@ -105,6 +102,7 @@ pub struct Normalizer {
     late: std::sync::Mutex<RejectCounts>,
     /// `(millisecond, last random half)` for MONOTONIC ULIDs.
     ulid: std::sync::Mutex<(u64, u128)>,
+    rules: std::sync::RwLock<crate::redact::Rules>,
 }
 
 fn get_path<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
@@ -162,6 +160,7 @@ impl Normalizer {
             rejects: std::sync::Mutex::new(RejectCounts::default()),
             late: std::sync::Mutex::new(RejectCounts::default()),
             ulid: std::sync::Mutex::new((0, 0)),
+            rules: std::sync::RwLock::new(crate::redact::Rules::compile(&[]).expect("built-in rules")),
         }
     }
 
@@ -188,6 +187,14 @@ impl Normalizer {
         (g.0, g.1)
     }
 
+    pub fn set_rules(&self,rules:crate::redact::Rules){*self.rules.write().expect("redaction rules")=rules;}
+    /// Metadata caches also persist producer fields. Mask them before they
+    /// leave capture, while retaining the normalizer's final safety-net pass.
+    pub fn redact_producer(&self,event:&mut Value){
+        if event.get("symbiot").is_none(){event["symbiot"]=json!({"redactions":[]});}
+        let module=event["event"]["module"].as_str().unwrap_or("unknown").to_owned();
+        self.redact_fields(event,&module,"producer_redaction",false);
+    }
     pub fn rejects(&self) -> (u64, BTreeMap<String, u64>) {
         let g = self.rejects.lock().expect("rejects");
         (g.total, g.by_module.clone())
@@ -298,23 +305,25 @@ impl Normalizer {
     /// the mask contains no secret shape, so re-scanning a correctly redacted
     /// event finds nothing and counts nothing. That is what makes the count
     /// meaningful rather than a tally of the same redaction twice.
-    fn safety_net_redaction(&self, event: &mut Value, module: &str) {
+    fn safety_net_redaction(&self,event:&mut Value,module:&str){self.redact_fields(event,module,"late_redaction",true);}
+    fn redact_fields(&self, event: &mut Value, module: &str, stage:&str, late:bool) {
+        let rules=self.rules.read().expect("redaction rules");
         let mut paths = Vec::new();
-        string_paths(event, "", &mut paths);
+        string_paths(event, &mut paths);
 
         let mut new_records: Vec<Value> = Vec::new();
-        for (path, _len) in &paths {
-            if is_envelope_path(path) {
+        for (pointer, path, _len) in &paths {
+            if is_envelope_path(pointer) {
                 continue;
             }
-            let Some(Value::String(original)) = get_path(event, path).cloned() else {
+            let Some(Value::String(original)) = event.pointer(pointer).cloned() else {
                 continue;
             };
-            let (clean, found) = crate::redact::redact_str(path, &original);
+            let (clean, found) = rules.redact_str(path, &original);
             if found.is_empty() {
                 continue;
             }
-            set_string(event, path, clean);
+            set_string(event, pointer, clean);
             for r in found {
                 new_records.push(json!({
                     "field": r.field,
@@ -323,7 +332,7 @@ impl Normalizer {
                     // than on the event because one event can carry both a
                     // redaction the producer made and one the net made, and a
                     // single event-level flag could not tell them apart.
-                    "stage": "late_redaction",
+                    "stage": stage,
                 }));
             }
         }
@@ -340,6 +349,7 @@ impl Normalizer {
             ledger.extend(new_records);
         }
 
+        if !late{return;}
         let mut g = self.late.lock().expect("late_redactions");
         *g.by_module.entry(module.to_string()).or_insert(0) += n;
         g.total += n;
@@ -356,46 +366,27 @@ impl Normalizer {
     }
 }
 
-/// Collect `(path, length)` for every string in the event, longest first.
-fn string_paths(v: &Value, prefix: &str, out: &mut Vec<(String, usize)>) {
-    match v {
-        Value::String(s) => out.push((prefix.to_string(), s.len())),
-        Value::Object(m) => {
-            for (k, val) in m {
-                let p = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
-                string_paths(val, &p, out);
-            }
+/// JSON pointers locate strings without interpreting captured object keys.
+/// The human-readable field label is separate: dots/brackets in an object key
+/// must not redirect redaction to a different value, and arrays need real indices.
+fn string_paths(v: &Value, out: &mut Vec<(String,String,usize)>) {
+    fn visit(v:&Value,pointer:&str,label:&str,out:&mut Vec<(String,String,usize)>){
+        match v {
+            Value::String(s)=>out.push((pointer.into(),label.into(),s.len())),
+            Value::Object(m)=>for(k,value)in m {
+                let escaped=k.replace('~',"~0").replace('/',"~1");
+                let next=if k.contains(['.','[',']']){format!("{label}[{}]",serde_json::to_string(k).expect("string"))}else if label.is_empty(){k.clone()}else{format!("{label}.{k}")};
+                visit(value,&format!("{pointer}/{escaped}"),&next,out);
+            },
+            Value::Array(a)=>for(i,value)in a.iter().enumerate(){visit(value,&format!("{pointer}/{i}"),&format!("{label}[{i}]"),out);},
+            _=>{}
         }
-        Value::Array(a) => {
-            for (i, val) in a.iter().enumerate() {
-                string_paths(val, &format!("{prefix}[{i}]"), out);
-            }
-        }
-        _ => {}
     }
+    visit(v,"","",out);
 }
 
-fn set_string(v: &mut Value, path: &str, new: String) {
-    let mut cur = v;
-    let parts: Vec<&str> = path.split('.').collect();
-    for (i, part) in parts.iter().enumerate() {
-        if let Some((name, idx)) = part.strip_suffix(']').and_then(|p| p.split_once('[')) {
-            let n: usize = idx.parse().unwrap_or(0);
-            cur = match cur.get_mut(name).and_then(|a| a.get_mut(n)) {
-                Some(x) => x,
-                None => return,
-            };
-        } else {
-            cur = match cur.get_mut(part) {
-                Some(x) => x,
-                None => return,
-            };
-        }
-        if i + 1 == parts.len() {
-            *cur = Value::String(new);
-            return;
-        }
-    }
+fn set_string(v: &mut Value, pointer: &str, new: String) {
+    if let Some(value)=v.pointer_mut(pointer){*value=Value::String(new);}
 }
 
 /// Behaviour 5: truncate field by field, longest text first, and tag the event.
@@ -419,25 +410,20 @@ pub fn truncate_to_fit(event: &mut Value) -> bool {
     }
 
     let mut paths = Vec::new();
-    string_paths(event, "", &mut paths);
-    paths.sort_by(|a, b| b.1.cmp(&a.1));
+    string_paths(event, &mut paths);
+    paths.sort_by(|a, b| b.2.cmp(&a.2));
 
     const SUFFIX: &str = "…[truncated]";
     const MIN_KEEP: usize = 16;
 
-    for (path, _len) in paths {
+    for (pointer, _path, _len) in paths {
         if size(event) <= MAX_EVENT_BYTES {
             break;
         }
         // Never truncate the envelope fields the contract requires — an event
         // that fits but has lost its category is worse than one that is large.
-        if path.starts_with("event.") || path.starts_with("agent.")
-            || path.starts_with("host.") || path.starts_with("schema.")
-            || path == "@timestamp"
-        {
-            continue;
-        }
-        let Some(Value::String(original)) = get_path(event, &path).cloned() else { continue };
+        if is_envelope_path(&pointer) { continue; }
+        let Some(Value::String(original)) = event.pointer(&pointer).cloned() else { continue };
         if original.len() <= MIN_KEEP {
             continue;
         }
@@ -455,7 +441,7 @@ pub fn truncate_to_fit(event: &mut Value) -> bool {
             keep = keep.saturating_sub(over + SUFFIX.len() + 8).max(MIN_KEEP);
             let mut cut: String = original.chars().take(keep).collect();
             cut.push_str(SUFFIX);
-            set_string(event, &path, cut);
+            set_string(event, &pointer, cut);
         }
     }
 

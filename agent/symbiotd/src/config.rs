@@ -5,6 +5,8 @@
 //! behaviour 4's atomic `config.set` belongs with the tool that calls it.
 
 use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use serde_json::{json, Value};
 
 /// The default path behaviour 1 names.
 pub const DEFAULT_PATH: &str = "/etc/symbiot/symbiotd.toml";
@@ -31,6 +33,9 @@ pub struct CaptureConfig {
     /// Default false, because on a developer machine loopback is most of the
     /// traffic and it would bury everything else.
     pub include_loopback: bool,
+    pub network_enabled: bool,
+    /// USB/block uevents and sysfs interface monitoring.
+    pub device_enabled: bool,
     /// Patterns that did NOT compile, as `(name, why)`. Reported at startup
     /// rather than discarded: a redaction rule that failed to load is a
     /// privacy hole the operator believes is closed.
@@ -55,10 +60,14 @@ pub struct Config {
     pub capture: CaptureConfig,
     pub storage: StorageConfig,
     pub api: ApiConfig,
+    /// Owner-installed public keys for offline content verification.
+    pub content_trusted_keys: BTreeMap<String, String>,
     /// Behaviour 3: one warning per unknown top-level key, otherwise ignored.
     pub warnings: Vec<String>,
     /// Which file this came from, or None when every value is a default.
     pub source: Option<PathBuf>,
+    /// Raw key presence from the source document, used only for provenance.
+    pub explicit: serde_json::Value,
     /// Behaviour 2: one entry per `[modules.<id>]` table, valid or not.
     pub modules: Vec<ModuleSection>,
 }
@@ -101,6 +110,8 @@ impl Default for Config {
                             custom_redaction: Vec::new(),
                             limits: Vec::new(),
                             include_loopback: false,
+                network_enabled: true,
+                            device_enabled: true,
                 custom_redaction_errors: Vec::new(),
             },
             storage: StorageConfig {
@@ -112,15 +123,17 @@ impl Default for Config {
                 socket: PathBuf::from("/run/symbiot/symbiotd.sock"),
                 max_clients: 20,
             },
+            content_trusted_keys: BTreeMap::new(),
             warnings: Vec::new(),
             source: None,
+            explicit: serde_json::json!({}),
             modules: Vec::new(),
         }
     }
 }
 
 /// The top-level tables this version knows. Anything else is a warning.
-const KNOWN_TABLES: [&str; 4] = ["capture", "storage", "api", "modules"];
+const KNOWN_TABLES: [&str; 6] = ["capture", "storage", "api", "modules", "enrichment", "content"];
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -164,6 +177,7 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
     })?;
     let mut cfg = Config::default();
     cfg.source = Some(path.to_path_buf());
+    cfg.explicit = toml_to_json(&doc);
 
     let table = match doc.as_table() {
         Some(t) => t,
@@ -194,9 +208,13 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                         cfg.capture.burst = v.max(1) as u64;
                     }
                     if let Some(n) = t.get("network").and_then(|n| n.as_table()) {
+                        if let Some(enabled)=n.get("enabled").and_then(|v|v.as_bool()){cfg.capture.network_enabled=enabled;}
                         if let Some(v) = n.get("include_loopback").and_then(|v| v.as_bool()) {
                             cfg.capture.include_loopback = v;
                         }
+                    }
+                    if let Some(v) = t.get("device").and_then(|v|v.get("enabled")).and_then(|v|v.as_bool()) {
+                        cfg.capture.device_enabled = v;
                     }
                     // performance-budget behaviour 2.
                     if let Some(l) = t.get("limits").and_then(|l| l.as_table()) {
@@ -263,6 +281,34 @@ pub fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
                     }
                     if let Some(v) = t.get("max_clients").and_then(|v| v.as_integer()) {
                         cfg.api.max_clients = v.clamp(1, 1000) as usize;
+                    }
+                }
+            }
+            "content" => {
+                let Some(content) = value.as_table() else {
+                    return Err(ConfigError::Parse { path: path.to_path_buf(), message: "content must be a table".into() });
+                };
+                if content.keys().any(|key| key != "trusted_ed25519_keys") {
+                    return Err(ConfigError::Parse { path: path.to_path_buf(), message: "content has an unknown setting".into() });
+                }
+                if let Some(keys) = content.get("trusted_ed25519_keys") {
+                    let Some(keys) = keys.as_table() else {
+                        return Err(ConfigError::Parse { path: path.to_path_buf(), message: "content.trusted_ed25519_keys must be a table".into() });
+                    };
+                    if keys.len() > 32 {
+                        return Err(ConfigError::Parse { path: path.to_path_buf(), message: "At most 32 content signing keys are supported".into() });
+                    }
+                    for (id, key) in keys {
+                        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                            return Err(ConfigError::Parse { path: path.to_path_buf(), message: format!("Invalid content signing key id {id:?}") });
+                        }
+                        let Some(hex) = key.as_str() else {
+                            return Err(ConfigError::Parse { path: path.to_path_buf(), message: format!("Content signing key {id} must be hexadecimal text") });
+                        };
+                        if !crate::content_generations::valid_public_key_hex(hex) {
+                            return Err(ConfigError::Parse { path: path.to_path_buf(), message: format!("Content signing key {id} is not a valid Ed25519 public key") });
+                        }
+                        cfg.content_trusted_keys.insert(id.clone(), hex.to_owned());
                     }
                 }
             }
@@ -443,4 +489,128 @@ where
         after: mask_secrets(after, schema),
     };
     Ok((outcome, audit))
+}
+
+/// Effective settings for the local UI. Never expose storage keys or redaction patterns.
+pub fn snapshot(c: &Config) -> serde_json::Value {
+    use serde_json::{json, Value};
+    let values = json!({
+        "capture":{
+            "queue_capacity":c.capture.queue_capacity,
+            "rate_limit_eps":c.capture.rate_limit_eps,
+            "burst":c.capture.burst,
+            "include_loopback":c.capture.include_loopback,
+            "network":{"enabled":c.capture.network_enabled,"include_loopback":c.capture.include_loopback},
+            "device":{"enabled":c.capture.device_enabled},
+            "limits":c.capture.limits
+        },
+        "storage":{"path":c.storage.path,"events_max_days":c.storage.events_max_days,"events_max_gb":c.storage.events_max_gb},
+        "api":{"socket":c.api.socket,"max_clients":c.api.max_clients}
+    });
+    fn explicit(doc:&Value, path:&[&str]) -> bool {
+        let mut at=doc;
+        for part in path { let Some(next)=at.get(*part) else { return false }; at=next; }
+        !at.is_null()
+    }
+    fn origins(value:&Value, doc:&Value, path:&mut Vec<String>, source:Option<&str>) -> Value {
+        match value {
+            Value::Object(o) => Value::Object(o.iter().map(|(k,v)| {
+                path.push(k.clone()); let out=origins(v,doc,path,source); path.pop(); (k.clone(),out)
+            }).collect()),
+            Value::Array(_) => {
+                let p:Vec<&str>=path.iter().map(String::as_str).collect();
+                let exists=if path == &["capture".to_string(),"limits".to_string()] {
+                    doc.get("capture").and_then(|v|v.get("limits")).is_some()
+                } else { explicit(doc,&p) };
+                if exists { json!({"kind":"config_file","source":source}) } else { json!({"kind":"default"}) }
+            }
+            _ => {
+                let mut aliases=vec![path.clone()];
+                if path == &["capture".to_string(),"include_loopback".to_string()] {
+                    aliases.push(vec!["capture".into(),"network".into(),"include_loopback".into()]);
+                }
+                let exists=aliases.iter().any(|p| {
+                    let refs:Vec<&str>=p.iter().map(String::as_str).collect();
+                    explicit(doc,&refs)
+                });
+                if exists { json!({"kind":"config_file","source":source}) } else { json!({"kind":"default"}) }
+            }
+        }
+    }
+    let doc=c.explicit.clone();
+    let source=c.source.as_ref().map(|p|p.display().to_string());
+    let origin=origins(&values,&doc,&mut Vec::new(),source.as_deref());
+    let bytes=serde_json::to_vec(&values).unwrap_or_default();
+    use sha2::Digest;
+    let generation=format!("sha256:{:x}",sha2::Sha256::digest(bytes));
+    let mut result=values;
+    if let Some(obj)=result.as_object_mut() {
+        obj.insert("source".into(),c.source.as_ref().map_or(Value::Null,|p|json!(p.display().to_string())));
+        obj.insert("origins".into(),origin);
+        obj.insert("generation".into(),json!(generation));
+    }
+    result
+}
+
+pub fn preview(section: &str, current: &Value, expected_generation: &str, changes: &Value) -> Result<Value,String> {
+    let generation=current["generation"].as_str().unwrap_or("");
+    if generation != expected_generation { return Err("Configuration changed since this preview was opened. Reload before previewing.".into()); }
+    let current_values=current.get(section).ok_or("Unknown or unavailable configuration section")?;
+    let patch=changes.as_object().ok_or("changes must be an object")?;
+    let mut candidate=current_values.clone();
+    let allowed: &[&str]=match section { "capture"=>&["queue_capacity","rate_limit_eps","burst","include_loopback","network","device","limits"], "storage"=>&["path","events_max_days","events_max_gb"], "api"=>&["socket","max_clients"], _=>return Err("Only capture, storage, and api sections can be previewed".into()) };
+    for (key,value) in patch {
+        if !allowed.contains(&key.as_str()) { return Err(format!("Unknown {section} setting: {key}")); }
+        if key=="network" || key=="device" || key=="limits" {
+            let nested=value.as_object().ok_or_else(||format!("{key} changes must be an object"))?;
+            let valid=match key.as_str(){"network"=>nested.iter().all(|(k,v)| (k=="enabled"||k=="include_loopback")&&v.is_boolean()),"device"=>nested.iter().all(|(k,v)| k=="enabled"&&v.is_boolean()),_=>nested.iter().all(|(k,v)| crate::budget::ALL_SOURCES.iter().any(|s|s.config_key()==k.as_str())&&v.as_u64().is_some())};
+            if !valid { return Err(format!("Invalid values in {key} changes")); }
+        } else {
+            let old=&candidate[key];
+            let kind=if old.is_boolean(){value.is_boolean()}else if old.is_string(){value.as_str().is_some_and(|s|s.len()<=4096)}else if key=="max_clients"{value.as_u64().is_some_and(|n|(1..=1000).contains(&n))}else{value.as_u64().is_some()};
+            if !kind { return Err(format!("Invalid value type or range for {key}")); }
+        }
+    }
+    if let Some(obj)=candidate.as_object_mut() {
+        for (key,value) in patch {
+            if let (Some(existing),Some(updates))=(obj.get_mut(key).and_then(Value::as_object_mut),value.as_object()) {
+                for (k,v) in updates { existing.insert(k.clone(),v.clone()); }
+            } else { obj.insert(key.clone(),value.clone()); }
+        }
+    }
+    fn redact(v:&Value,key:&str)->Value {
+        if ["password","secret","token","private_key","credential"].iter().any(|needle|key.to_lowercase().contains(needle)) { return json!("<redacted>"); }
+        match v { Value::Object(o)=>Value::Object(o.iter().map(|(k,v)|(k.clone(),redact(v,k))).collect()), Value::Array(a)=>Value::Array(a.iter().map(|v|redact(v,"")).collect()), _=>v.clone() }
+    }
+    Ok(json!({"section":section,"generation":generation,"changes":redact(changes,""),"before":redact(current_values,""),"after":redact(&candidate,""),"origins":current["origins"][section],"writes":false,"applies":false}))
+}
+
+
+#[cfg(test)]
+mod reliability_preview_tests {
+ use super::*;
+ #[test]
+ fn content_trust_keys_are_validated_and_not_exposed_in_effective_snapshot() {
+  let signer=ed25519_dalek::SigningKey::from_bytes(&[8u8;32]);
+  let key=signer.verifying_key().as_bytes().iter().map(|b|format!("{b:02x}")).collect::<String>();
+  let source=std::path::Path::new("/tmp/content-test.toml");
+  let cfg=parse(&format!("[content.trusted_ed25519_keys]\nowner = \"{key}\"\n"),source).unwrap();
+  assert_eq!(cfg.content_trusted_keys.get("owner"),Some(&key));
+  assert!(snapshot(&cfg).to_string().find(&key).is_none());
+  assert!(parse("[content.trusted_ed25519_keys]\nowner = \"broken\"\n",source).is_err());
+  assert!(parse("[content]\nunknown = true\n",source).is_err());
+ }
+ #[test]
+ fn preview_is_generation_bound_and_non_mutating() {
+  let c=Config::default(); let snapshot=snapshot(&c); let original=snapshot["capture"]["queue_capacity"].clone(); let generation=snapshot["generation"].as_str().unwrap();
+  let result=preview("capture",&snapshot,generation,&serde_json::json!({"queue_capacity":2048})).unwrap();
+  assert_eq!(result["before"]["queue_capacity"],original); assert_eq!(result["after"]["queue_capacity"],2048); assert_eq!(result["writes"],false); assert_eq!(result["applies"],false); assert_eq!(snapshot["capture"]["queue_capacity"],original);
+  assert!(preview("capture",&snapshot,"sha256:stale",&serde_json::json!({"queue_capacity":2048})).is_err());
+ }
+ #[test]
+ fn preview_rejects_unknown_and_invalid_changes() {
+  let snapshot=snapshot(&Config::default()); let generation=snapshot["generation"].as_str().unwrap();
+  assert!(preview("capture",&snapshot,generation,&serde_json::json!({"arbitrary_write":true})).is_err());
+  assert!(preview("capture",&snapshot,generation,&serde_json::json!({"network":{"enabled":"yes"}})).is_err());
+ }
 }

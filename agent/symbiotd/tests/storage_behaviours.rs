@@ -95,6 +95,10 @@ fn the_database_cannot_be_read_without_the_key() {
     let err = EventStore::open(&db, &wrong);
     assert!(err.is_err(), "a wrong key must not open the database");
 
+    // Plain SQLite must fail when querying the encrypted database without a key.
+    let plain=rusqlite::Connection::open(&db).expect("open raw SQLite handle");
+    assert!(plain.query_row("SELECT count(*) FROM events",[],|r|r.get::<_,i64>(0)).is_err());
+
     // No key at all: the file is not a readable SQLite database.
     let raw = fs::read(&db).expect("read bytes");
     assert!(!raw.starts_with(b"SQLite format 3\0"),

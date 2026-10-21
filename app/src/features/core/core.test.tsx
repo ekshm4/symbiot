@@ -53,6 +53,19 @@ describe("coreModel", () => {
     expect(nodeById(m, "network").health).toBe("warn");
   });
 
+  it("shows measured pipeline stages and keeps missing counters unknown", () => {
+    const m = coreModel({
+      status: status({
+        pipeline: { unit: "events", since: "agent_start",
+          counts: { queue_drained: 12, normalized: 10, rejected: 2, persisted: 10, subscriber_offers: 0 },
+          queue_depth: 4 },
+      }), rules: 3, alerts: 0,
+    });
+    expect(nodeById(m, "REDACTION").count).toBe("10 normalized · 2 rejected");
+    expect(nodeById(m, "SQLITE").count).toBe("10 persisted · 4 queued");
+    expect(nodeById(m, "REDACTION").what).toContain("unknown stages stay unknown");
+  });
+
   it("a source with no budget is OFF, not a source that has seen nothing", () => {
     const m = coreModel({
       status: status({ capture_sources: SOURCES }), rules: 3, alerts: 0,
@@ -139,6 +152,21 @@ describe("CoreView", () => {
       status: status(), rules: null, alerts: null,
     }).nodes.length);
     expect(screen.getByTestId("core-row-MODEL").textContent).toContain("NOT IN THIS BUILD");
+  });
+
+  it("shows measured queue loss and explains delivery offers", () => {
+    render(<CoreView status={status({ pipeline: {
+      unit: "events", since: "agent_start", queue_depth: 0,
+      queue_dropped_by_category: { file: 492 },
+      counts: { queue_admitted: 11, queue_dropped: 492, queue_drained: 10,
+        normalized: 9, rejected: 1, persisted: 9, subscriber_offers: 0 },
+    } })} rules={1} alerts={0} />);
+    const evidence = screen.getByTestId("core-queue-evidence");
+    expect(evidence.textContent).toContain("11 entered the queue");
+    expect(evidence.textContent).toContain("492 lost in the queue");
+    expect(evidence.textContent).toContain("file: 492");
+    expect(evidence.textContent).toContain("1 rejected during normalization");
+    expect(evidence.textContent).toContain("Offers are not confirmed deliveries");
   });
 
   it("says 'not measured' on screen where a count is missing", () => {

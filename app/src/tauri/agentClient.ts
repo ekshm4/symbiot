@@ -34,6 +34,7 @@ const OFFLINE: AgentStatus = {
 const STATUS_POLL_MS = 1000;
 
 interface Push {
+  connection_id?: string;
   subscription: string;
   items: unknown[];
   dropped: number;
@@ -42,6 +43,8 @@ interface Push {
 export interface TauriAgentOptions {
   /** An explicit socket path. Without one the Rust side tries its candidates. */
   socket?: string;
+  ssh?: {host:string;user:string;port:number};
+  propagateErrors?: boolean;
 }
 
 /**
@@ -58,46 +61,64 @@ export async function connectTauriAgent(
     const hello = await invoke<{
       agent?: { id?: string; hostname?: string; version?: string };
       role?: "owner" | "viewer";
-    }>("agent_connect", { socket: opts.socket ?? null });
+      connection?: {id:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string};
+    }>("agent_connect", { socket: opts.socket ?? null, ...(opts.ssh?{ssh:opts.ssh}:{}) });
     return new TauriAgentClient(hello);
-  } catch {
+  } catch (error) {
+    if(opts.propagateErrors)throw error;
     return null;
   }
 }
 
 export class TauriAgentClient implements AgentClient {
   readonly id: string;
-  readonly info: { hostname: string; version: string; role: "owner" | "viewer" };
+  readonly info: { hostname: string; version: string; role: "owner" | "viewer"; connection?: {kind:string;address:string;host_key_verification?:string;verification_detail?:string} };
 
   private disposed = false;
+  private connectionClosed = false;
+  private connectionId?: string;
   private current: AgentStatus = OFFLINE;
   private statusCbs = new Set<(s: AgentStatus) => void>();
   private poll: ReturnType<typeof setInterval> | null = null;
   /** Subscription id → the batch handler that asked for it. */
   private subs = new Map<string, (items: unknown[], dropped: number) => void>();
-  private unlisten: (() => void) | null = null;
+  private unlisteners: (() => void)[] = [];
+  private refreshing = false;
+  private revision = 0;
 
   constructor(hello: {
     agent?: { id?: string; hostname?: string; version?: string };
     role?: "owner" | "viewer";
+    connection?: {id:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string};
   }) {
+    this.connectionId=hello.connection?.id;
     this.id = hello.agent?.id ?? "local";
     this.info = {
       hostname: hello.agent?.hostname ?? "this machine",
       version: hello.agent?.version ?? "unknown",
       role: hello.role ?? "owner",
+      connection: hello.connection,
     };
 
-    void listen<Push>("symbiot://push", (e) => {
-      const p = e.payload;
-      if (!p) return;
+    this.listen<Push>("symbiot://push", (p) => {
+      if (!this.accepts(p)) return;
       const handler = this.subs.get(p.subscription);
-      // A push for a subscription this client did not ask for is dropped
-      // rather than broadcast: two screens subscribing with different filters
-      // must not see each other's events.
       if (handler) handler(p.items ?? [], p.dropped ?? 0);
-    }).then((un) => {
-      if (this.disposed) un(); else this.unlisten = un;
+    });
+    this.listen<{connection_id?:string;capture?:string}>("symbiot://status", p => {
+      if (!this.accepts(p)) return;
+      if (p.capture === "capturing" || p.capture === "paused") {
+        this.revision++;
+        this.publish({...this.current,capture:p.capture});
+      }
+      void this.refresh();
+    });
+    this.listen<{connection_id?:string}>("symbiot://closed", p => {
+      if (!this.accepts(p)) return;
+      this.revision++;
+      this.connectionClosed = true;
+      this.publish(OFFLINE);
+      if(this.poll){clearInterval(this.poll);this.poll=null;}
     });
 
     void this.refresh();
@@ -108,19 +129,47 @@ export class TauriAgentClient implements AgentClient {
    * One JSON-RPC call. Rejects with the Agent's OWN error object
    * (`{code, message, step?}`), which is what the confirm flow branches on.
    */
-  rpc = async (method: string, params: object = {}): Promise<unknown> =>
-    invoke("agent_rpc", { method, params });
-
-  private async refresh(): Promise<void> {
-    try {
-      this.current = (await this.rpc("system.status")) as AgentStatus;
-    } catch {
-      // Report OFFLINE rather than the last known state: a stale pill that
-      // still says "capturing" is the one lie the status bar must not tell.
-      this.current = OFFLINE;
-    }
-    for (const cb of this.statusCbs) cb(this.current);
+  private stale() { return {code:"STALE_CONNECTION",message:"This machine connection was closed."}; }
+  private request = (method:string,params:object={}) => invoke("agent_rpc",{method,params,...(this.connectionId?{connectionId:this.connectionId}:{})});
+  rpc = async (method: string, params: object = {}): Promise<unknown> => {
+    if(this.disposed)throw this.stale();
+    if(this.connectionClosed)throw {code:"TRANSPORT",message:"The Agent closed the connection."};
+    const revision=this.revision;
+    const result=await this.request(method,params);
+    if(this.disposed)throw this.stale();
+    if(revision!==this.revision&&this.current.capture==="offline")
+      throw {code:"TRANSPORT",message:"The Agent closed the connection."};
+    if(method==="system.status"&&revision!==this.revision)
+      return {...(result as AgentStatus),capture:this.current.capture};
+    return result;
+  };
+  private accepts(p:{connection_id?:string}|null|undefined):boolean {
+    return !this.disposed&&!this.connectionClosed&&!!p&&(!this.connectionId||p.connection_id===this.connectionId);
   }
+  private listen<T>(name:string,handler:(p:T)=>void):void {
+    void listen<T>(name,e=>handler(e.payload)).then(un=>{
+      if(this.disposed)un();else this.unlisteners.push(un);
+    }).catch(()=>{/* Status polling remains available if native event registration fails. */});
+  }
+  private publish(status:AgentStatus):void {
+    if(this.disposed)return;
+    this.current=status;
+    for(const cb of this.statusCbs)cb(status);
+  }
+  private async refresh(): Promise<void> {
+    if(this.disposed||this.refreshing)return;
+    this.refreshing=true;
+    const revision=this.revision;
+    try {
+      const status=await this.rpc("system.status") as AgentStatus;
+      if(revision===this.revision)this.publish(status);
+    } catch {
+      if(revision===this.revision)this.publish(OFFLINE);
+    } finally {this.refreshing=false;if(!this.disposed&&revision!==this.revision)queueMicrotask(()=>void this.refresh());}
+  }
+  // Cleanup is pinned to the original native generation even after disposal.
+  // It can remove subscriptions, never redirect a request to another machine.
+  private unsubscribe(id:string):void {void this.request("events.unsubscribe",{subscription:id}).catch(()=>{});}
 
   status(): AgentStatus {
     return this.current;
@@ -161,12 +210,12 @@ export class TauriAgentClient implements AgentClient {
     let cancelled = false;
     void (async () => {
       try {
-        const r = (await this.rpc("events.subscribe", { where })) as {
+        const r = (await this.request("events.subscribe", { where })) as {
           subscription?: string;
         };
         if (!r.subscription) return;
-        if (cancelled) {
-          void this.rpc("events.unsubscribe", { subscription: r.subscription }).catch(() => {});
+        if (cancelled || this.disposed) {
+          this.unsubscribe(r.subscription);
           return;
         }
         id = r.subscription;
@@ -184,7 +233,7 @@ export class TauriAgentClient implements AgentClient {
         // Unsubscribe on the Agent too: a connection lives as long as the
         // window, so a dropped handler alone would leave it producing
         // batches for a screen that closed.
-        void this.rpc("events.unsubscribe", { subscription: id }).catch(() => {});
+        this.unsubscribe(id);
       }
     };
   }
@@ -210,7 +259,7 @@ export class TauriAgentClient implements AgentClient {
       })) as ToolResult<T>;
       return r;
     } catch (e) {
-      const err = e as { code?: string; data?: { code?: string }; message?: string };
+      const err = e as { code?: string; data?: { code?: string; outcome?: "not_admitted" | "failed" | "unknown"; retryable?: boolean; retry?: "never" | "after_backoff" | "inspect_state" }; message?: string };
       return {
         ok: false,
         error: {
@@ -218,19 +267,23 @@ export class TauriAgentClient implements AgentClient {
           // DENIED_BY_ACTOR, and flattening both to INTERNAL loses that.
           code: (err.data?.code ?? err.code ?? "INTERNAL") as ToolErrorCode,
           message: err.message ?? String(e),
-          retryable: false,
+          retryable: err.data?.retryable ?? false,
+          ...(err.data?.outcome ? { outcome: err.data.outcome } : {}),
+          ...(err.data?.retry ? { retry: err.data.retry } : {}),
         },
       } as ToolResult<T>;
     }
   }
 
   dispose(): void {
-    this.disposed = true;
     if (this.poll) clearInterval(this.poll);
     this.poll = null;
-    this.unlisten?.();
-    this.unlisten = null;
-    for (const id of this.subs.keys()) void this.rpc("events.unsubscribe", { subscription: id }).catch(() => {});
+    for(const unlisten of this.unlisteners)unlisten();
+    this.unlisteners=[];
+    for (const id of this.subs.keys()) this.unsubscribe(id);
     this.subs.clear();
+    this.disposed = true;
+    this.revision++;
+    this.statusCbs.clear();
   }
 }

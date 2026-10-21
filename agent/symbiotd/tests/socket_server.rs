@@ -26,6 +26,7 @@ struct Running {
     /// The same `Health` the server holds, so a test can change the capture
     /// state the way `capture.pause` does and watch what reaches the client.
     health: Arc<Health>,
+    write: Arc<Mutex<symbiotd::writeapi::WriteState>>,
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
     dir: std::path::PathBuf,
@@ -51,6 +52,7 @@ fn start(tag: &str) -> Running {
     let store_handle = Arc::new(Mutex::new(store));
 
     let health = Arc::new(Health::new("0.1.0"));
+    let write = Arc::new(Mutex::new(symbiotd::writeapi::WriteState::default()));
     let services = Services {
         registry: ToolRegistry::new(symbiotd::tools::shipped()),
         health: health.clone(),
@@ -62,7 +64,7 @@ fn start(tag: &str) -> Running {
         pipeline: Arc::new(Mutex::new(seeded_pipeline())),
         // Not privileged: these tests run as an ordinary user, which is also
         // the case the write path has to be honest about.
-        write: Arc::new(Mutex::new(symbiotd::writeapi::WriteState::default())),
+        write: write.clone(),
     };
     let path = dir.join("sock");
     let (listener, _warning) = bind(&path).expect("bind");
@@ -75,7 +77,15 @@ fn start(tag: &str) -> Running {
         Server::new(services).serve(listener, None, Some(uid), s);
     });
     // The listener exists before serve() runs, so a connect cannot race it.
-    Running { path, store: store_handle, health, stop, handle: Some(handle), dir }
+    Running {
+        path,
+        store: store_handle,
+        health,
+        write,
+        stop,
+        handle: Some(handle),
+        dir,
+    }
 }
 
 extern "C" {
@@ -111,9 +121,15 @@ fn seeded_pipeline() -> PipelineState {
         city: Some("Frankfurt"),
         asn: Some(64512),
         as_org: Some("Example"),
-        program: Some(Program { executable: "/usr/bin/curl".into(), hash: None }),
+        program: Some(Program {
+            executable: "/usr/bin/curl".into(),
+            hash: None,
+        }),
         domain: Some("example.com"),
-        signals: Signals { ioc_hit: true, ..Signals::default() },
+        signals: Signals {
+            ioc_hit: true,
+            ..Signals::default()
+        },
     });
     p.destinations.observe(Observation {
         ip: "192.168.1.50",
@@ -130,7 +146,10 @@ fn seeded_pipeline() -> PipelineState {
     });
     p.rollup.on_event(
         &Conn {
-            pid: Pid { pid: 4242, start_ms: 1_000 },
+            pid: Pid {
+                pid: 4242,
+                start_ms: 1_000,
+            },
             exe: "/usr/bin/curl",
             exe_hash: "h-curl",
             dest_ip: "9.9.9.9",
@@ -145,8 +164,11 @@ fn seeded_pipeline() -> PipelineState {
 }
 
 fn call(s: &mut UnixStream, id: i64, tool: &str, args: Value) -> Value {
-    send_line(s, &json!({"jsonrpc":"2.0","id":id,"method":"tools.call",
-                         "params":{"tool":tool,"args":args}}));
+    send_line(
+        s,
+        &json!({"jsonrpc":"2.0","id":id,"method":"tools.call",
+                         "params":{"tool":tool,"args":args}}),
+    );
     read_line(s).unwrap_or_else(|| panic!("a reply to {tool}"))
 }
 
@@ -165,8 +187,11 @@ fn read_line(s: &UnixStream) -> Option<Value> {
 }
 
 fn hello(s: &mut UnixStream) -> Value {
-    send_line(s, &json!({"jsonrpc":"2.0","id":0,"method":"system.hello",
-                         "params":{"protocol":"1.0"}}));
+    send_line(
+        s,
+        &json!({"jsonrpc":"2.0","id":0,"method":"system.hello",
+                         "params":{"protocol":"1.0"}}),
+    );
     read_line(s).expect("a hello reply")
 }
 
@@ -176,10 +201,15 @@ fn hello(s: &mut UnixStream) -> Value {
 fn a_method_before_hello_is_refused() {
     let r = start("prehello");
     let mut c = connect(&r);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}),
+    );
     let reply = read_line(&c).expect("a reply");
-    assert_eq!(reply["error"]["data"]["code"], "NOT_AUTHENTICATED",
-               "ping before hello must be refused: {reply}");
+    assert_eq!(
+        reply["error"]["data"]["code"], "NOT_AUTHENTICATED",
+        "ping before hello must be refused: {reply}"
+    );
 }
 
 #[test]
@@ -187,8 +217,14 @@ fn hello_then_ping_works_and_hello_states_the_protocol() {
     let r = start("hello");
     let mut c = connect(&r);
     let h = hello(&mut c);
-    assert_eq!(h["result"]["protocol"], "1.0", "hello must state the protocol: {h}");
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}));
+    assert_eq!(
+        h["result"]["protocol"], "1.0",
+        "hello must state the protocol: {h}"
+    );
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}),
+    );
     assert_eq!(read_line(&c).expect("pong")["result"]["pong"], true);
 }
 
@@ -196,11 +232,16 @@ fn hello_then_ping_works_and_hello_states_the_protocol() {
 fn a_protocol_other_than_1_is_refused_by_version_not_by_authentication() {
     let r = start("proto");
     let mut c = connect(&r);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":0,"method":"system.hello",
-                              "params":{"protocol":"2.0"}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":0,"method":"system.hello",
+                              "params":{"protocol":"2.0"}}),
+    );
     let reply = read_line(&c).expect("a reply");
-    assert_eq!(reply["error"]["data"]["code"], "PROTOCOL_VERSION",
-               "a wrong major must say so, not look like a missing handshake: {reply}");
+    assert_eq!(
+        reply["error"]["data"]["code"], "PROTOCOL_VERSION",
+        "a wrong major must say so, not look like a missing handshake: {reply}"
+    );
 }
 
 #[test]
@@ -208,10 +249,15 @@ fn an_unknown_method_is_not_found_rather_than_ignored() {
     let r = start("unknown");
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"system.nope","params":{}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"system.nope","params":{}}),
+    );
     let reply = read_line(&c).expect("a reply");
-    assert_eq!(reply["error"]["data"]["code"], "NOT_FOUND",
-               "an unknown method must be refused, never silently accepted: {reply}");
+    assert_eq!(
+        reply["error"]["data"]["code"], "NOT_FOUND",
+        "an unknown method must be refused, never silently accepted: {reply}"
+    );
 }
 
 // --------------------------------------------------------------- framing
@@ -228,7 +274,10 @@ fn a_frame_over_4mb_is_refused_and_the_connection_closes() {
     let msg = json!({"jsonrpc":"2.0","id":1,"method":"system.ping",
                      "params":{"pad": huge}});
     let line = msg.to_string();
-    assert!(line.len() > MAX_MSG, "the test's own frame must exceed the cap");
+    assert!(
+        line.len() > MAX_MSG,
+        "the test's own frame must exceed the cap"
+    );
     let _ = writeln!(c, "{line}");
     let _ = c.flush();
 
@@ -243,9 +292,14 @@ fn a_frame_over_4mb_is_refused_and_the_connection_closes() {
         None => {}
     }
     // Either way the connection is finished: a further request gets nothing.
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":2,"method":"system.ping","params":{}}));
-    assert!(read_line(&c).is_none(),
-            "the connection must be closed after an oversized frame");
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":2,"method":"system.ping","params":{}}),
+    );
+    assert!(
+        read_line(&c).is_none(),
+        "the connection must be closed after an oversized frame"
+    );
 }
 
 #[test]
@@ -255,8 +309,11 @@ fn a_frame_just_under_the_cap_is_still_served() {
     let mut c = connect(&r);
     hello(&mut c);
     let pad = "A".repeat(1024 * 1024);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"system.ping",
-                              "params":{"pad": pad}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"system.ping",
+                              "params":{"pad": pad}}),
+    );
     let reply = read_line(&c).expect("a 1 MB frame must still be served");
     assert_eq!(reply["result"]["pong"], true, "{reply}");
 }
@@ -271,7 +328,10 @@ fn a_line_that_is_not_json_does_not_take_the_server_down() {
     // The server must still serve a NEW connection afterwards.
     let mut c2 = connect(&r);
     let h = hello(&mut c2);
-    assert_eq!(h["result"]["protocol"], "1.0", "server survived garbage: {h}");
+    assert_eq!(
+        h["result"]["protocol"], "1.0",
+        "server survived garbage: {h}"
+    );
 }
 
 // ----------------------------------------------------------- client limit
@@ -283,16 +343,27 @@ fn the_twenty_first_client_is_refused_with_a_reason() {
     for i in 0..MAX_CLIENTS {
         let mut c = connect(&r);
         let h = hello(&mut c);
-        assert_eq!(h["result"]["protocol"], "1.0", "client {i} should connect: {h}");
+        assert_eq!(
+            h["result"]["protocol"], "1.0",
+            "client {i} should connect: {h}"
+        );
         held.push(c);
     }
     // The ceiling is on CONCURRENT clients, so all twenty are still open.
     let extra = connect(&r);
     let reply = read_line(&extra).expect("the refused client must be told why");
-    assert_eq!(reply["error"]["data"]["code"], "RATE_LIMITED",
-               "the 21st client must be refused, not silently dropped: {reply}");
+    assert_eq!(
+        reply["error"]["data"]["code"], "RATE_LIMITED",
+        "the 21st client must be refused, not silently dropped: {reply}"
+    );
+    assert_eq!(reply["error"]["data"]["outcome"], "not_admitted");
+    assert_eq!(reply["error"]["data"]["retryable"], true);
+    assert_eq!(reply["error"]["data"]["retry"], "after_backoff");
     assert!(
-        reply["error"]["message"].as_str().unwrap_or("").contains(&MAX_CLIENTS.to_string()),
+        reply["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains(&MAX_CLIENTS.to_string()),
         "the refusal must name the limit so the operator can act on it: {reply}"
     );
 
@@ -302,8 +373,66 @@ fn the_twenty_first_client_is_refused_with_a_reason() {
     std::thread::sleep(Duration::from_millis(300));
     let mut again = connect(&r);
     let h = hello(&mut again);
-    assert_eq!(h["result"]["protocol"], "1.0",
-               "a slot must free up when a client leaves: {h}");
+    assert_eq!(
+        h["result"]["protocol"], "1.0",
+        "a slot must free up when a client leaves: {h}"
+    );
+    let recovered = rpc(
+        &mut again,
+        2,
+        "tools.call",
+        json!({"tool":"system.modules","args":{}}),
+    );
+    assert!(
+        recovered["result"].is_object(),
+        "a read tool must work after load subsides: {recovered}"
+    );
+}
+
+#[test]
+fn overloaded_socket_cannot_admit_new_reliability_writes() {
+    let r = start("new-tools-overload-matrix");
+    let mut held = Vec::new();
+    for _ in 0..MAX_CLIENTS {
+        let mut client = connect(&r);
+        assert_eq!(hello_as(&mut client, "human:local")["result"]["role"], "owner");
+        held.push(client);
+    }
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let cases = [
+        ("content.import", json!({"trust":"unverified","content":{"schema_version":1,
+            "kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z",
+            "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
+        ("assessment.jobs.start", json!({})),
+        ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
+        ("file.baseline.stop_watching", json!({})),
+        ("docker.reconcile", json!({"gap_detected":false})),
+        ("docker.stop_watching", json!({})),
+    ];
+    for (tool, args) in cases {
+        let mut extra = connect(&r);
+        // Race a valid request against the admission refusal. The server may
+        // have already closed the socket, so a failed client write is fine.
+        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools.call",
+            "params":{"tool":tool,"args":args}});
+        let _ = writeln!(extra, "{request}");
+        let _ = extra.flush();
+        let refused = read_line(&extra).expect("explicit load refusal");
+        assert_eq!(refused["error"]["data"]["code"], "RATE_LIMITED", "{tool}: {refused}");
+        assert_eq!(refused["error"]["data"]["outcome"], "not_admitted");
+        assert_eq!(refused["error"]["data"]["retry"], "after_backoff");
+    }
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert!(symbiotd::assessment_jobs::list(
+        &r.store.lock().unwrap().module("assessment.jobs")).unwrap().is_empty());
+    assert_eq!(symbiotd::content_generations::status(
+        &r.store.lock().unwrap().module("content.generations")).unwrap()["available"], false);
+    assert_eq!(symbiotd::file_recovery::status(
+        &r.store.lock().unwrap().module("file.baseline")).unwrap()["available"], false);
+    assert_eq!(symbiotd::docker_recovery::status(
+        &r.store.lock().unwrap().module("docker.inventory")).unwrap()["available"], false);
+    // Existing admitted clients stay useful while new clients are refused.
+    assert!(call(&mut held[0], 99, "assessment.status", json!({}))["result"].is_object());
 }
 
 // ------------------------------------------------------------- notifications
@@ -319,14 +448,22 @@ fn a_notification_is_executed_but_not_answered() {
     hello(&mut c);
 
     // No `id` member at all.
-    send_line(&mut c, &json!({"jsonrpc":"2.0","method":"system.ping","params":{}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","method":"system.ping","params":{}}),
+    );
 
     // Nothing may come back. A following REQUEST must then get its own answer,
     // which also proves the notification did not desynchronise the stream.
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":7,"method":"system.ping","params":{}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":7,"method":"system.ping","params":{}}),
+    );
     let reply = read_line(&c).expect("the request after it must still be answered");
-    assert_eq!(reply["id"], 7,
-               "the first frame back must answer the REQUEST, not the notification: {reply}");
+    assert_eq!(
+        reply["id"], 7,
+        "the first frame back must answer the REQUEST, not the notification: {reply}"
+    );
     assert_eq!(reply["result"]["pong"], true);
 }
 
@@ -338,7 +475,10 @@ fn an_id_of_null_is_a_request_and_is_still_answered() {
     let r = start("nullid");
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":null,"method":"system.ping","params":{}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":null,"method":"system.ping","params":{}}),
+    );
     let reply = read_line(&c).expect("an explicit null id is still a request");
     assert!(reply["id"].is_null(), "{reply}");
     assert_eq!(reply["result"]["pong"], true);
@@ -349,12 +489,20 @@ fn a_notification_before_hello_is_also_silent() {
     // The refusal path must not leak a frame either.
     let r = start("notifyprehello");
     let mut c = connect(&r);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","method":"system.ping","params":{}}));
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"system.hello",
-                              "params":{"protocol":"1.0"}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","method":"system.ping","params":{}}),
+    );
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"system.hello",
+                              "params":{"protocol":"1.0"}}),
+    );
     let reply = read_line(&c).expect("the hello must still be answered");
-    assert_eq!(reply["id"], 1,
-               "a refused notification must produce no frame: {reply}");
+    assert_eq!(
+        reply["id"], 1,
+        "a refused notification must produce no frame: {reply}"
+    );
     assert_eq!(reply["result"]["protocol"], "1.0");
 }
 
@@ -380,7 +528,10 @@ fn pause_notifies_live_subscribers_within_a_second() {
     assert_eq!(note["params"]["paused"], true, "{note}");
     assert_eq!(note["params"]["capture"], "paused", "{note}");
     // It is a notification: no `id`, because nothing asked for it.
-    assert!(note.get("id").is_none(), "a push must not carry an id: {note}");
+    assert!(
+        note.get("id").is_none(),
+        "a push must not carry an id: {note}"
+    );
 
     // Resuming notifies too, or the client stays showing PAUSED forever.
     r.health.set_paused(false);
@@ -444,7 +595,10 @@ fn the_shipped_read_tools_answer_over_the_socket() {
     let mut c = connect(&r);
     hello(&mut c);
 
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"tools.list","params":{}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"tools.list","params":{}}),
+    );
     let listed = read_line(&c).expect("a tools.list reply");
     let names: Vec<String> = listed["result"]["tools"]
         .as_array()
@@ -460,33 +614,56 @@ fn the_shipped_read_tools_answer_over_the_socket() {
         "network.process_rollup",
         "system.modules",
     ] {
-        assert!(names.contains(&want.to_string()), "{want} missing from {names:?}");
+        assert!(
+            names.contains(&want.to_string()),
+            "{want} missing from {names:?}"
+        );
     }
-    assert_eq!(names, {
-        let mut sorted = names.clone();
-        sorted.sort();
-        sorted
-    }, "tool-registry behaviour 5: stable-sorted by name");
+    assert_eq!(
+        names,
+        {
+            let mut sorted = names.clone();
+            sorted.sort();
+            sorted
+        },
+        "tool-registry behaviour 5: stable-sorted by name"
+    );
 
     let mut c = connect(&r);
     hello(&mut c);
     let d = call(&mut c, 2, "destinations.list", json!({}));
     let items = d["result"]["items"].as_array().expect("items");
-    assert_eq!(items.len(), 2, "the public address and the private aggregate: {d}");
+    assert_eq!(
+        items.len(),
+        2,
+        "the public address and the private aggregate: {d}"
+    );
     assert_eq!(items[0]["ip"], "9.9.9.9", "newest last_seen first");
-    assert_eq!(items[0]["verdict"], "flagged", "the verdict is served, not just the record");
+    assert_eq!(
+        items[0]["verdict"], "flagged",
+        "the verdict is served, not just the record"
+    );
     assert_eq!(items[0]["domains"][0], "example.com");
 
     // A filter that matches nothing returns nothing, not everything.
     let mut c = connect(&r);
     hello(&mut c);
     let none = call(&mut c, 3, "destinations.list", json!({"country": "ZZ"}));
-    assert_eq!(none["result"]["items"].as_array().expect("items").len(), 0, "{none}");
+    assert_eq!(
+        none["result"]["items"].as_array().expect("items").len(),
+        0,
+        "{none}"
+    );
 
     // The verdict filter narrows to the right record, not just to A record.
     let mut c = connect(&r);
     hello(&mut c);
-    let flagged = call(&mut c, 31, "destinations.list", json!({"verdict": "flagged"}));
+    let flagged = call(
+        &mut c,
+        31,
+        "destinations.list",
+        json!({"verdict": "flagged"}),
+    );
     let items = flagged["result"]["items"].as_array().expect("items");
     assert_eq!(items.len(), 1, "{flagged}");
     assert_eq!(items[0]["ip"], "9.9.9.9");
@@ -495,12 +672,20 @@ fn the_shipped_read_tools_answer_over_the_socket() {
     let clean = call(&mut c, 32, "destinations.list", json!({"verdict": "ok"}));
     let items = clean["result"]["items"].as_array().expect("items");
     assert_eq!(items.len(), 1, "{clean}");
-    assert_eq!(items[0]["aggregate"], true, "the LAN aggregate is the clean one");
+    assert_eq!(
+        items[0]["aggregate"], true,
+        "the LAN aggregate is the clean one"
+    );
 
     // The schema's enum rejects a bad verdict before dispatch, with a pointer.
     let mut c = connect(&r);
     hello(&mut c);
-    let bad = call(&mut c, 4, "destinations.list", json!({"verdict": "sketchy"}));
+    let bad = call(
+        &mut c,
+        4,
+        "destinations.list",
+        json!({"verdict": "sketchy"}),
+    );
     assert_eq!(bad["error"]["data"]["code"], "INVALID_ARGS", "{bad}");
 
     // An unknown property is refused rather than ignored.
@@ -519,7 +704,12 @@ fn the_shipped_read_tools_answer_over_the_socket() {
     // deliberately grouped.
     let mut c = connect(&r);
     hello(&mut c);
-    let lan = call(&mut c, 61, "destinations.get", json!({"ip": "192.168.1.50"}));
+    let lan = call(
+        &mut c,
+        61,
+        "destinations.get",
+        json!({"ip": "192.168.1.50"}),
+    );
     assert_eq!(lan["result"]["destination"]["aggregate"], true, "{lan}");
 
     let mut c = connect(&r);
@@ -536,25 +726,47 @@ fn the_shipped_read_tools_answer_over_the_socket() {
     assert_eq!(items[0]["executable"], "/usr/bin/curl");
     assert_eq!(items[0]["connections"]["total"], 1);
     assert_eq!(items[0]["verdicts"]["flagged"], 1);
-    assert!(items[0]["line"].as_str().expect("a line").starts_with("curl · 1 connection · flagged"),
-            "{}", items[0]["line"]);
+    assert!(
+        items[0]["line"]
+            .as_str()
+            .expect("a line")
+            .starts_with("curl · 1 connection · flagged"),
+        "{}",
+        items[0]["line"]
+    );
 
     // A pid filter needs both halves; a pid alone must not be treated as a
     // filter, or it would match a reused pid from a different program.
     let mut c = connect(&r);
     hello(&mut c);
     let half = call(&mut c, 9, "network.process_rollup", json!({"pid": 4242}));
-    assert_eq!(half["result"]["items"].as_array().expect("items").len(), 1, "{half}");
+    assert_eq!(
+        half["result"]["items"].as_array().expect("items").len(),
+        1,
+        "{half}"
+    );
     let mut c = connect(&r);
     hello(&mut c);
-    let whole = call(&mut c, 10, "network.process_rollup",
-                     json!({"pid": 4242, "start_ms": 999}));
-    assert_eq!(whole["result"]["items"].as_array().expect("items").len(), 0,
-               "a different start time is a different process: {whole}");
+    let whole = call(
+        &mut c,
+        10,
+        "network.process_rollup",
+        json!({"pid": 4242, "start_ms": 999}),
+    );
+    assert_eq!(
+        whole["result"]["items"].as_array().expect("items").len(),
+        0,
+        "a different start time is a different process: {whole}"
+    );
 
     let mut c = connect(&r);
     hello(&mut c);
-    let dests = call(&mut c, 11, "network.process_destinations", json!({"exe_hash": "h-curl"}));
+    let dests = call(
+        &mut c,
+        11,
+        "network.process_destinations",
+        json!({"exe_hash": "h-curl"}),
+    );
     let items = dests["result"]["items"].as_array().expect("items");
     assert_eq!(items.len(), 1, "{dests}");
     assert_eq!(items[0]["ip"], "9.9.9.9");
@@ -580,38 +792,57 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
 
     let seed = |from: u64, to: u64| {
         let evs: Vec<Value> = (from..=to)
-            .map(|n| json!({
-                "@timestamp": "2026-10-08T10:00:00Z",
-                // A distinct id per event: the store is INSERT OR REPLACE on
-                // the id, so events sharing one would collapse into a single
-                // row and the backfill would look correct on one event.
-                "event": {"id": format!("01JA00000000000000000000{n:02}"),
-                          "kind": "event", "category": "network", "type": "connection",
-                          "action": "start", "outcome": "success",
-                          "module": "capture.network", "sequence": n},
-            }))
+            .map(|n| {
+                json!({
+                    "@timestamp": "2026-10-08T10:00:00Z",
+                    // A distinct id per event: the store is INSERT OR REPLACE on
+                    // the id, so events sharing one would collapse into a single
+                    // row and the backfill would look correct on one event.
+                    "event": {"id": format!("01JA00000000000000000000{n:02}"),
+                              "kind": "event", "category": "network", "type": "connection",
+                              "action": "start", "outcome": "success",
+                              "module": "capture.network", "sequence": n},
+                })
+            })
             .collect();
-        r.store.lock().expect("store").insert_batch(&evs).expect("insert");
+        r.store
+            .lock()
+            .expect("store")
+            .insert_batch(&evs)
+            .expect("insert");
     };
 
     seed(1, 3);
 
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"events.query",
-                              "params":{"limit":100}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"events.query",
+                              "params":{"limit":100}}),
+    );
     let first = read_line(&c).expect("a query reply");
-    let seqs: Vec<u64> = first["result"]["items"].as_array().expect("items")
-        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
+    let seqs: Vec<u64> = first["result"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| e["event"]["sequence"].as_u64().expect("sequence"))
+        .collect();
     assert_eq!(seqs, vec![3, 2, 1], "newest first: {first}");
-    let cursor: u64 = first["result"]["cursor"].as_str().expect("a cursor")
-        .parse().expect("the cursor is a sequence");
+    let cursor: u64 = first["result"]["cursor"]
+        .as_str()
+        .expect("a cursor")
+        .parse()
+        .expect("the cursor is a sequence");
     // The NEWEST returned. The filter is `seq > cursor` and the order is
     // newest-first, so a client sending back the oldest would be re-delivered
     // the whole page. This assertion previously said 1 — the oldest — with a
     // comment that sounded right, and the round-trip test below is what
     // caught it.
-    assert_eq!(cursor, 3, "the cursor is the newest returned, so resuming from it is empty");
+    assert_eq!(
+        cursor, 3,
+        "the cursor is the newest returned, so resuming from it is empty"
+    );
 
     // The client goes away and misses three.
     drop(c);
@@ -619,22 +850,43 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
 
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":2,"method":"events.query",
-                              "params":{"after_sequence":3,"limit":100}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":2,"method":"events.query",
+                              "params":{"after_sequence":3,"limit":100}}),
+    );
     let missed = read_line(&c).expect("a backfill reply");
-    let seqs: Vec<u64> = missed["result"]["items"].as_array().expect("items")
-        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
-    assert_eq!(seqs, vec![6, 5, 4], "only the missed three, in order: {missed}");
+    let seqs: Vec<u64> = missed["result"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| e["event"]["sequence"].as_u64().expect("sequence"))
+        .collect();
+    assert_eq!(
+        seqs,
+        vec![6, 5, 4],
+        "only the missed three, in order: {missed}"
+    );
 
     // Asking again from the newest sequence returns NOTHING rather than
     // replaying the tail, which is what makes the cursor usable in a loop.
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":3,"method":"events.query",
-                              "params":{"after_sequence":6,"limit":100}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":3,"method":"events.query",
+                              "params":{"after_sequence":6,"limit":100}}),
+    );
     let empty = read_line(&c).expect("a reply");
-    assert_eq!(empty["result"]["items"].as_array().expect("items").len(), 0, "{empty}");
-    assert!(empty["result"]["cursor"].is_null(), "no cursor when nothing came back");
+    assert_eq!(
+        empty["result"]["items"].as_array().expect("items").len(),
+        0,
+        "{empty}"
+    );
+    assert!(
+        empty["result"]["cursor"].is_null(),
+        "no cursor when nothing came back"
+    );
 
     // Both parameter names work. `tool-api.md` §3 calls it `cursor` and
     // `event-subscriptions` behaviour 5 calls it `after_sequence`; the
@@ -644,12 +896,23 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
     // returns is a sequence number so they mean the same thing.
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":5,"method":"events.query",
-                              "params":{"cursor":"3","limit":100}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":5,"method":"events.query",
+                              "params":{"cursor":"3","limit":100}}),
+    );
     let by_cursor = read_line(&c).expect("a reply");
-    let seqs: Vec<u64> = by_cursor["result"]["items"].as_array().expect("items")
-        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
-    assert_eq!(seqs, vec![6, 5, 4], "`cursor` must mean what `after_sequence` means: {by_cursor}");
+    let seqs: Vec<u64> = by_cursor["result"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| e["event"]["sequence"].as_u64().expect("sequence"))
+        .collect();
+    assert_eq!(
+        seqs,
+        vec![6, 5, 4],
+        "`cursor` must mean what `after_sequence` means: {by_cursor}"
+    );
 
     // And the cursor the Agent HANDED BACK works when sent straight back,
     // which is the whole point of an opaque cursor.
@@ -657,11 +920,17 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
     hello(&mut c);
     let cursor = missed["result"]["cursor"].as_str().expect("a cursor");
     assert_eq!(cursor, "6", "the newest of [6,5,4]");
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":6,"method":"events.query",
-                              "params":{"cursor":cursor,"limit":100}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":6,"method":"events.query",
+                              "params":{"cursor":cursor,"limit":100}}),
+    );
     let round = read_line(&c).expect("a reply");
-    assert_eq!(round["result"]["items"].as_array().expect("items").len(), 0,
-               "sending the cursor straight back returns nothing new: {round}");
+    assert_eq!(
+        round["result"]["items"].as_array().expect("items").len(),
+        0,
+        "sending the cursor straight back returns nothing new: {round}"
+    );
     assert!(round["result"]["cursor"].is_null());
 
     // Which is the property that makes a tail loop correct: query, remember
@@ -669,11 +938,18 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
     seed(7, 8);
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":7,"method":"events.query",
-                              "params":{"cursor":cursor,"limit":100}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":7,"method":"events.query",
+                              "params":{"cursor":cursor,"limit":100}}),
+    );
     let next = read_line(&c).expect("a reply");
-    let seqs: Vec<u64> = next["result"]["items"].as_array().expect("items")
-        .iter().map(|e| e["event"]["sequence"].as_u64().expect("sequence")).collect();
+    let seqs: Vec<u64> = next["result"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| e["event"]["sequence"].as_u64().expect("sequence"))
+        .collect();
     assert_eq!(seqs, vec![8, 7], "only what arrived since: {next}");
     assert_eq!(next["result"]["cursor"].as_str(), Some("8"));
 
@@ -681,8 +957,11 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
     // silently, so a client cannot believe it asked for more than it got.
     let mut c = connect(&r);
     hello(&mut c);
-    send_line(&mut c, &json!({"jsonrpc":"2.0","id":4,"method":"events.query",
-                              "params":{"limit":0}}));
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":4,"method":"events.query",
+                              "params":{"limit":0}}),
+    );
     let bad = read_line(&c).expect("a reply");
     assert_eq!(bad["error"]["data"]["code"], "INVALID_ARGS", "{bad}");
 }
@@ -696,13 +975,19 @@ fn a_reconnecting_client_gets_only_what_it_missed_in_order() {
 
 /// `system.hello` naming WHICH human is asking.
 fn hello_as(s: &mut UnixStream, actor: &str) -> Value {
-    send_line(s, &json!({"jsonrpc":"2.0","id":0,"method":"system.hello",
-                         "params":{"protocol":"1.0","actor":actor}}));
+    send_line(
+        s,
+        &json!({"jsonrpc":"2.0","id":0,"method":"system.hello",
+                         "params":{"protocol":"1.0","actor":actor}}),
+    );
     read_line(s).expect("a hello reply")
 }
 
 fn rpc(s: &mut UnixStream, id: i64, method: &str, params: Value) -> Value {
-    send_line(s, &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+    send_line(
+        s,
+        &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+    );
     read_line(s).unwrap_or_else(|| panic!("a reply to {method}"))
 }
 
@@ -716,13 +1001,18 @@ fn an_identified_human_may_connect() {
     let r = start("actorkind");
     let mut c = connect(&r);
     let reply = hello_as(&mut c, "human:ek");
-    assert_eq!(reply["result"]["role"], "owner", "human:ek must be allowed: {reply}");
+    assert_eq!(
+        reply["result"]["role"], "owner",
+        "human:ek must be allowed: {reply}"
+    );
 
     // The kind still has to be one a local client may claim.
     let mut c2 = connect(&r);
     let bad = hello_as(&mut c2, "remote_operator:somebody");
-    assert_eq!(bad["error"]["data"]["code"], "DENIED_BY_ACTOR",
-               "a kind outside the local list is still refused: {bad}");
+    assert_eq!(
+        bad["error"]["data"]["code"], "DENIED_BY_ACTOR",
+        "a kind outside the local list is still refused: {bad}"
+    );
 }
 
 #[test]
@@ -730,8 +1020,12 @@ fn a_write_without_a_plan_is_refused_at_the_door() {
     let r = start("needsplan");
     let mut c = connect(&r);
     hello_as(&mut c, "human:ek");
-    let reply = call(&mut c, 1, "destinations.set_verdict",
-                     json!({"ip": "9.9.9.9", "verdict": "flagged"}));
+    let reply = call(
+        &mut c,
+        1,
+        "destinations.set_verdict",
+        json!({"ip": "9.9.9.9", "verdict": "flagged"}),
+    );
     assert_eq!(reply["error"]["data"]["code"], "NEEDS_PLAN", "{reply}");
 }
 
@@ -745,25 +1039,44 @@ fn the_whole_lifecycle_runs_over_the_socket_and_changes_the_cache() {
     // arrives `flagged` from its own signals (`verdict_source: computed`), so
     // the plan sets `watch` — a value the cache would never compute for it,
     // which makes the change observable instead of coincidental.
-    let created = rpc(&mut c, 1, "actions.plan", json!({"steps": [
-        {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "watch"}}
-    ]}));
-    let plan = created["result"]["plan"]["id"].as_str().expect("a plan id").to_string();
+    let created = rpc(
+        &mut c,
+        1,
+        "actions.plan",
+        json!({"steps": [
+            {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "watch"}}
+        ]}),
+    );
+    let plan = created["result"]["plan"]["id"]
+        .as_str()
+        .expect("a plan id")
+        .to_string();
     // `action-schema.md` §1's plan enum: nothing has run, so `proposed`.
     // Which step is waiting is on the step (§2), where a client can act on
     // it — the App's `nextAwaitingStep` reads exactly that.
     assert_eq!(created["result"]["plan"]["state"], "proposed");
-    assert_eq!(created["result"]["plan"]["steps"][0]["state"], "awaiting_confirm");
-    assert_eq!(created["result"]["plan"]["steps"][0]["gate"], "confirm",
-               "a write under the default profile waits for a human");
+    assert_eq!(
+        created["result"]["plan"]["steps"][0]["state"],
+        "awaiting_confirm"
+    );
+    assert_eq!(
+        created["result"]["plan"]["steps"][0]["gate"], "confirm",
+        "a write under the default profile waits for a human"
+    );
 
     // Submitting runs nothing, because the one step is gated. This is P3
     // over the wire: there is no `actions.execute` a client could call to
     // skip the confirmation, and submitting does not double as one.
-    assert_eq!(created["result"]["ran"].as_array().unwrap().len(), 0, "{created}");
+    assert_eq!(
+        created["result"]["ran"].as_array().unwrap().len(),
+        0,
+        "{created}"
+    );
     let still = call(&mut c, 3, "destinations.get", json!({"ip": "9.9.9.9"}));
-    assert_eq!(still["result"]["destination"]["verdict"], "flagged",
-               "unchanged, and still the COMPUTED verdict: {still}");
+    assert_eq!(
+        still["result"]["destination"]["verdict"], "flagged",
+        "unchanged, and still the COMPUTED verdict: {still}"
+    );
     assert_eq!(still["result"]["destination"]["verdict_source"], "computed");
 
     // Confirming is what runs it.
@@ -771,14 +1084,19 @@ fn the_whole_lifecycle_runs_over_the_socket_and_changes_the_cache() {
     assert_eq!(ran["result"]["ran"][0]["ok"], true, "{ran}");
 
     let after = call(&mut c, 6, "destinations.get", json!({"ip": "9.9.9.9"}));
-    assert_eq!(after["result"]["destination"]["verdict"], "watch",
-               "the write must be visible to the next reader: {after}");
+    assert_eq!(
+        after["result"]["destination"]["verdict"], "watch",
+        "the write must be visible to the next reader: {after}"
+    );
     // A human's verdict overrides the computed one, and the record says so —
     // otherwise the next recomputation would quietly undo the user's call.
     assert_eq!(after["result"]["destination"]["verdict_source"], "human");
     // The change is in the destination's history, with who made it.
     let h = &after["result"]["destination"]["history"][0];
-    assert_eq!(h["actor"], "human:ek", "the history must name the person: {h}");
+    assert_eq!(
+        h["actor"], "human:ek",
+        "the history must name the person: {h}"
+    );
     assert_eq!(h["from"], "flagged");
     assert_eq!(h["to"], "watch");
 }
@@ -792,22 +1110,44 @@ fn a_block_over_the_socket_says_it_was_not_applied() {
     let mut c = connect(&r);
     hello_as(&mut c, "human:ek");
 
-    let created = rpc(&mut c, 1, "actions.plan", json!({"steps": [
-        {"tool": "response.block_ip", "args": {"ip": "9.9.9.9"}}
-    ]}));
-    let plan = created["result"]["plan"]["id"].as_str().expect("a plan id").to_string();
-    assert_eq!(created["result"]["plan"]["steps"][0]["effect"], "destructive");
+    let created = rpc(
+        &mut c,
+        1,
+        "actions.plan",
+        json!({"steps": [
+            {"tool": "response.block_ip", "args": {"ip": "9.9.9.9"}}
+        ]}),
+    );
+    let plan = created["result"]["plan"]["id"]
+        .as_str()
+        .expect("a plan id")
+        .to_string();
+    assert_eq!(
+        created["result"]["plan"]["steps"][0]["effect"],
+        "destructive"
+    );
 
     let ran = rpc(&mut c, 2, "actions.confirm", json!({"plan": plan}));
     assert_eq!(ran["result"]["ran"][0]["ok"], true, "the step ran: {ran}");
-    assert_eq!(ran["result"]["ran"][0]["applied"], false, "but nothing was applied");
+    assert_eq!(
+        ran["result"]["ran"][0]["applied"], false,
+        "but nothing was applied"
+    );
 
     let got = rpc(&mut c, 3, "actions.get", json!({"plan": plan}));
     let res = &got["result"]["results"]["s1"];
-    assert!(res["not_applied_because"].as_str().unwrap().contains("privilege"),
-            "the reason must name the privilege: {res}");
+    assert!(
+        res["not_applied_because"]
+            .as_str()
+            .unwrap()
+            .contains("privilege"),
+        "the reason must name the privilege: {res}"
+    );
     // And it still carries the rule it would add, for whatever does have it.
-    assert!(res["changes"][0]["command"].as_str().unwrap().contains("nft"));
+    assert!(res["changes"][0]["command"]
+        .as_str()
+        .unwrap()
+        .contains("nft"));
 }
 
 #[test]
@@ -817,10 +1157,42 @@ fn a_client_that_never_said_who_it_is_cannot_write() {
     let r = start("anonwrite");
     let mut c = connect(&r);
     hello(&mut c);
-    let reply = rpc(&mut c, 1, "actions.plan", json!({"steps": [
-        {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "ok"}}
-    ]}));
+    let reply = rpc(
+        &mut c,
+        1,
+        "actions.plan",
+        json!({"steps": [
+            {"tool": "destinations.set_verdict", "args": {"ip": "9.9.9.9", "verdict": "ok"}}
+        ]}),
+    );
     assert_eq!(reply["error"]["data"]["code"], "DENIED_BY_ACTOR", "{reply}");
+}
+
+#[test]
+fn inventory_generation_is_atomic_and_freshness_is_visible() {
+    let r = start("process-inventory-freshness");
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let first = call(&mut human, 1, "system_map.get_process_tree", json!({}));
+    let second = call(&mut human, 2, "system_map.get_process_tree", json!({}));
+    let a = &first["result"]["inventory"];
+    let b = &second["result"]["inventory"];
+    assert!(a["generation"].as_str().is_some(), "{first}");
+    assert!(b["generation"].as_str().is_some(), "{second}");
+    assert_ne!(a["generation"], b["generation"]);
+    assert!(a["observed_at"].as_str().is_some(), "{first}");
+    assert!(matches!(a["completeness"].as_str(), Some("complete" | "incomplete")), "{first}");
+    assert!(a["skipped_unreadable"].as_u64().is_some(), "{first}");
+    assert_eq!(a["item_count"], first["result"]["process_count"]);
+    fn count_tree(nodes: &[Value]) -> u64 {
+        nodes.iter().map(|node| {
+            1 + node["children"].as_array().map_or(0, |children| count_tree(children))
+        }).sum()
+    }
+    assert_eq!(
+        a["item_count"].as_u64().unwrap(),
+        count_tree(first["result"]["items"].as_array().unwrap()),
+    );
 }
 
 #[test]
@@ -831,6 +1203,1034 @@ fn qualified_actor_identity_does_not_hide_its_tools() {
         assert!(hello_as(&mut s, actor).get("error").is_none());
         let reply = rpc(&mut s, 1, "tools.list", json!({}));
         let tools = reply["result"]["tools"].as_array().expect("tools array");
-        assert!(tools.iter().any(|t| t["name"] == "system_map.get_process_tree"), "qualified actor {actor} lost its read tools: {reply}");
+        assert!(
+            tools
+                .iter()
+                .any(|t| t["name"] == "system_map.get_process_tree"),
+            "qualified actor {actor} lost its read tools: {reply}"
+        );
     }
+}
+
+#[test]
+fn app_destinations_require_exact_process_identity_and_bounded_input() {
+    let r = start("app-scope");
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:test");
+    let correct = call(
+        &mut c,
+        1,
+        "network.group_destinations",
+        json!({"processes":[{"pid":4242,"start_ms":1000}]}),
+    );
+    assert_eq!(correct["result"]["matched_processes"], 1, "{correct}");
+    assert_eq!(correct["result"]["items"][0]["ip"], "9.9.9.9");
+    assert_eq!(correct["result"]["items"][0]["programs"][0]["pid"], 4242);
+    assert_eq!(
+        correct["result"]["items"][0]["programs"][0]["start_ms"],
+        1000
+    );
+    let reused = call(
+        &mut c,
+        2,
+        "network.group_destinations",
+        json!({"processes":[{"pid":4242,"start_ms":2000}]}),
+    );
+    assert_eq!(reused["result"]["items"], json!([]));
+    let invalid = call(
+        &mut c,
+        3,
+        "network.group_destinations",
+        json!({"processes":[{"pid":4242}]}),
+    );
+    assert_eq!(invalid["error"]["data"]["code"], "INVALID_ARGS");
+    let overflow = call(
+        &mut c,
+        5,
+        "network.group_destinations",
+        json!({"processes":[{"pid":4294971538_u64,"start_ms":1000}]}),
+    );
+    assert_eq!(overflow["error"]["data"]["code"], "INVALID_ARGS");
+    let large = call(
+        &mut c,
+        4,
+        "network.group_destinations",
+        json!({"processes":vec![json!({"pid":4242,"start_ms":1000});5001]}),
+    );
+    assert_eq!(large["error"]["data"]["code"], "INVALID_ARGS");
+}
+#[test]
+fn invalid_plan_arguments_do_not_empty_the_destination_cache() {
+    let r = start("invalid-plan-keeps-cache");
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:test");
+    let invalid = rpc(
+        &mut c,
+        1,
+        "actions.plan",
+        json!({"steps":[{"tool":"destinations.set_verdict","args":{"ip":"9.9.9.9","verdict":"bad"}}]}),
+    );
+    assert_eq!(invalid["error"]["data"]["code"], "INVALID_ARGS");
+    let after = call(&mut c, 2, "destinations.get", json!({"ip":"9.9.9.9"}));
+    assert_eq!(after["result"]["destination"]["ip"], "9.9.9.9");
+}
+
+#[test]
+fn an_ai_socket_cannot_claim_human_identity_for_direct_commands_or_confirmation() {
+    let r = start("terminal-identity");
+    let mut c = connect(&r);
+    send_line(
+        &mut c,
+        &json!({"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"protocol":"1.0","actor":"operator:test"}}),
+    );
+    assert!(read_line(&c).unwrap().get("result").is_some());
+    for (id, method, params) in [
+        (
+            2,
+            "terminal.run",
+            json!({"command":"printf should-not-run"}),
+        ),
+        (
+            3,
+            "terminal.run",
+            json!({"command":"printf should-not-run","actor":"human:fake"}),
+        ),
+        (
+            4,
+            "system.hello",
+            json!({"protocol":"1.0","actor":"human:fake"}),
+        ),
+        (
+            5,
+            "actions.confirm",
+            json!({"plan":"fake","actor":"human:fake"}),
+        ),
+        (
+            6,
+            "terminal.session",
+            json!({"op":"check","session_id":"s"}),
+        ),
+        (
+            7,
+            "terminal.session",
+            json!({"op":"check","session_id":"s","actor":"human:fake"}),
+        ),
+    ] {
+        send_line(
+            &mut c,
+            &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+        );
+        assert_eq!(
+            read_line(&c).unwrap()["error"]["data"]["code"],
+            "DENIED_BY_ACTOR"
+        );
+    }
+}
+
+#[test]
+fn inventory_scan_admission_is_local_human_only_and_audited() {
+    let r = start("assessment-human");
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:ek");
+    let admitted = rpc(
+        &mut human,
+        1,
+        "tools.call",
+        json!({
+            "actor":"human:ek", "tool":"assessment.jobs.start", "args":{}
+        }),
+    );
+    assert!(
+        admitted["result"]["job"]["id"].as_str().is_some(),
+        "{admitted}"
+    );
+    assert_eq!(admitted["result"]["job"]["assessment"], "inventory_only");
+    assert!(r.store.lock().unwrap().audit_count().unwrap() >= 1);
+
+    let r2 = start("assessment-operator");
+    let mut operator = connect(&r2);
+    hello_as(&mut operator, "operator:automation");
+    let refused = rpc(
+        &mut operator,
+        2,
+        "tools.call",
+        json!({
+            "actor":"operator:automation", "tool":"assessment.jobs.start", "args":{}
+        }),
+    );
+    assert_eq!(refused["error"]["data"]["code"], "DENIED_BY_ACTOR");
+    assert_eq!(
+        symbiotd::assessment_jobs::list(&r2.store.lock().unwrap().module("assessment.jobs"))
+            .unwrap()
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn package_inventory_job_is_durable_evidence_but_not_a_vulnerability_pass() {
+    let r = start("package-inventory-job");
+    let mut operator = connect(&r);
+    hello_as(&mut operator, "operator:automation");
+    let denied = call(&mut operator, 0, "assessment.jobs.start",
+        json!({"kind":"package_inventory"}));
+    assert_eq!(denied["error"]["data"]["code"], "DENIED_BY_ACTOR");
+    assert!(symbiotd::assessment_jobs::list(
+        &r.store.lock().unwrap().module("assessment.jobs")).unwrap().is_empty());
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let started = call(&mut human, 1, "assessment.jobs.start",
+        json!({"kind":"package_inventory"}));
+    let id = started["result"]["job"]["id"].as_str().expect("job id").to_owned();
+    assert_eq!(started["result"]["job"]["kind"], "package_inventory");
+    let total = started["result"]["job"]["total"].as_u64().unwrap();
+    assert!(total <= symbiotd::package_inventory::MAX_PACKAGES as u64);
+    let mut job = started["result"]["job"].clone();
+    for request_id in 2..110 {
+        if job["state"] == "completed" || job["state"] == "failed" { break; }
+        let reply = call(&mut human, request_id, "assessment.jobs.get", json!({"id":id}));
+        job = reply["result"]["job"].clone();
+    }
+    assert_eq!(job["state"], "completed", "{job}");
+    assert_eq!(job["processed"], job["total"]);
+    if job["source_completeness"] == "complete" {
+        assert!(total > 0, "a complete installed-package inventory cannot be empty");
+        assert_eq!(job["result_completeness"], "complete");
+    } else {
+        assert_eq!(job["result_completeness"], "incomplete");
+        assert!(job["source_reason"].as_str().is_some());
+    }
+    let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0",
+        "generated_at":"2026-10-20T00:00:00Z","entries":[{"package":"demo",
+        "ecosystem":"apt","version_range":"<2.0","advisory":"TEST-1","severity":"high"}]});
+    assert_eq!(call(&mut human, 110, "content.import",
+        json!({"trust":"unverified","content":feed}))["result"]["trust"], "unverified");
+    let status = call(&mut human, 111, "assessment.status", json!({}));
+    assert_eq!(status["result"]["package_inventory"]["job"]["id"], id);
+    assert_eq!(status["result"]["package_inventory"]["counts_as_pass"], false);
+    assert!(status["result"]["inventory"]["job"].is_null(),
+        "package evidence must not replace the process inventory");
+    assert_eq!(status["result"]["checks"][1]["status"], "unknown");
+    assert_eq!(status["result"]["vulnerability_content"]["consumed"], false);
+    assert!(r.store.lock().unwrap().audit_count().unwrap() >= 1);
+}
+
+#[test]
+fn vulnerability_preview_matches_saved_apt_evidence_without_claiming_a_pass() {
+    let r = start("vulnerability-preview");
+    let job_id = {
+        let guard = r.store.lock().unwrap();
+        let module = guard.module("assessment.jobs");
+        let job = symbiotd::assessment_jobs::start_kind(&module,
+            "2026-10-20T10:00:00Z",
+            &[json!({"package":"demo","version":"1:2.0~rc1-1",
+                "architecture":"amd64","ecosystem":"apt"})],
+            true, "2026-10-20T10:00:00Z", "package_inventory", None, 0).unwrap();
+        let id = job["id"].as_str().unwrap().to_owned();
+        assert_eq!(symbiotd::assessment_jobs::advance(&module, &id,
+            "2026-10-20T10:00:01Z").unwrap()["state"], "completed");
+        id
+    };
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0",
+        "generated_at":"2026-10-20T00:00:00Z","entries":[
+            {"package":"demo","ecosystem":"apt","version_range":"<1:2.0-1",
+                "advisory":"TEST-1","severity":"high","summary":"Update demo."}]});
+    assert_eq!(call(&mut human, 1, "content.import",
+        json!({"trust":"unverified","content":feed}))["result"]["trust"], "unverified");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let result = call(&mut human, 2, "vulnerability.preview", json!({}));
+    assert_eq!(result["result"]["available"], true, "{result}");
+    assert_eq!(result["result"]["package_job_id"], job_id);
+    assert_eq!(result["result"]["trust"], "unverified");
+    assert_eq!(result["result"]["matched_count"], 1);
+    assert_eq!(result["result"]["findings"][0]["advisory"], "TEST-1");
+    assert_eq!(result["result"]["side_effects"], false);
+    assert_eq!(result["result"]["counts_as_pass"], false);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    let status = call(&mut human, 3, "assessment.status", json!({}));
+    assert_eq!(status["result"]["checks"][1]["status"], "unknown");
+    assert_eq!(status["result"]["vulnerability_content"]["consumed"], false);
+}
+
+#[test]
+fn new_write_tools_reject_malformed_arguments_before_any_side_effect() {
+    let r = start("new-write-malformed-matrix");
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let cases = [
+        ("content.import", json!({"unexpected":true})),
+        ("assessment.jobs.start", json!({"unexpected":true})),
+        ("file.baseline.reconcile", json!({"unexpected":true})),
+        ("file.baseline.stop_watching", json!({"unexpected":true})),
+        ("docker.reconcile", json!({"unexpected":true})),
+        ("docker.stop_watching", json!({"unexpected":true})),
+    ];
+    for (index, (tool, args)) in cases.into_iter().enumerate() {
+        let reply = rpc(
+            &mut human,
+            index as i64 + 1,
+            "tools.call",
+            json!({"tool":tool,"args":args}),
+        );
+        assert_eq!(
+            reply["error"]["data"]["code"], "INVALID_ARGS",
+            "{tool} should reject unknown arguments"
+        );
+    }
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert_eq!(
+        symbiotd::assessment_jobs::list(&r.store.lock().unwrap().module("assessment.jobs"))
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        symbiotd::content_generations::status(
+            &r.store.lock().unwrap().module("content.generations")
+        )
+        .unwrap()["available"],
+        false
+    );
+    assert_eq!(
+        symbiotd::file_recovery::status(&r.store.lock().unwrap().module("file.baseline")).unwrap()
+            ["available"],
+        false
+    );
+    assert_eq!(
+        symbiotd::docker_recovery::status(&r.store.lock().unwrap().module("docker.inventory"))
+            .unwrap()["available"],
+        false
+    );
+}
+
+#[test]
+fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
+    let r = start("new-write-denial-matrix");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let cases = [
+        ("content.import", json!({"trust":"unverified","content":{}})),
+        ("assessment.jobs.start", json!({})),
+        ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
+        ("file.baseline.stop_watching", json!({})),
+        ("docker.reconcile", json!({"gap_detected":false})),
+        ("docker.stop_watching", json!({})),
+    ];
+    for actor in ["operator:automation", "copilot:assistant"] {
+        let mut client = connect(&r);
+        hello_as(&mut client, actor);
+        for (index, (tool, args)) in cases.iter().enumerate() {
+            let reply = rpc(
+                &mut client,
+                index as i64 + 1,
+                "tools.call",
+                json!({"actor":actor,"tool":tool,"args":args}),
+            );
+            assert_eq!(
+                reply["error"]["data"]["code"],
+                "DENIED_BY_ACTOR",
+                "{actor} must not execute {tool}: {reply}"
+            );
+            assert_eq!(reply["error"]["data"]["outcome"], "not_admitted");
+            assert_eq!(reply["error"]["data"]["retry"], "never");
+        }
+    }
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert!(
+        symbiotd::assessment_jobs::list(&r.store.lock().unwrap().module("assessment.jobs"))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        symbiotd::content_generations::status(
+            &r.store.lock().unwrap().module("content.generations")
+        )
+        .unwrap()["available"],
+        false
+    );
+    assert_eq!(
+        symbiotd::file_recovery::status(&r.store.lock().unwrap().module("file.baseline"))
+            .unwrap()["available"],
+        false
+    );
+    assert_eq!(
+        symbiotd::docker_recovery::status(&r.store.lock().unwrap().module("docker.inventory"))
+            .unwrap()["available"],
+        false
+    );
+}
+
+#[test]
+fn new_tools_require_hello_before_dispatch_without_side_effects() {
+    let r = start("new-tools-prehello-matrix");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    // Each request uses a new socket: a failed handshake cannot be inherited
+    // from a previous case. Include complete write shapes so authentication,
+    // rather than schema validation, is the refusal being exercised.
+    let cases = [
+        ("rules.replay", json!({"limit": 1})),
+        ("content.status", json!({})),
+        ("docker.status", json!({})),
+        ("file.baseline.status", json!({})),
+        ("assessment.status", json!({})),
+        ("assessment.jobs.list", json!({})),
+        ("assessment.jobs.get", json!({"id":"missing"})),
+        ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
+        ("content.import", json!({"trust":"unverified","content":{"schema_version":1,
+            "kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z",
+            "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
+        ("assessment.jobs.start", json!({})),
+        ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
+        ("file.baseline.stop_watching", json!({})),
+        ("docker.reconcile", json!({"gap_detected":false})),
+        ("docker.stop_watching", json!({})),
+    ];
+    for (index, (tool, args)) in cases.into_iter().enumerate() {
+        let mut client = connect(&r);
+        let reply = rpc(&mut client, index as i64 + 1, "tools.call",
+            json!({"tool":tool,"args":args}));
+        assert_eq!(reply["error"]["data"]["code"], "NOT_AUTHENTICATED",
+            "{tool} must not reach dispatch before hello: {reply}");
+        assert_eq!(reply["error"]["data"]["outcome"], "not_admitted");
+        assert_eq!(reply["error"]["data"]["retry"], "never");
+    }
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert!(symbiotd::assessment_jobs::list(
+        &r.store.lock().unwrap().module("assessment.jobs")).unwrap().is_empty());
+    assert_eq!(symbiotd::content_generations::status(
+        &r.store.lock().unwrap().module("content.generations")).unwrap()["available"], false);
+    assert_eq!(symbiotd::file_recovery::status(
+        &r.store.lock().unwrap().module("file.baseline")).unwrap()["available"], false);
+    assert_eq!(symbiotd::docker_recovery::status(
+        &r.store.lock().unwrap().module("docker.inventory")).unwrap()["available"], false);
+    let mut authenticated = connect(&r);
+    assert_eq!(hello_as(&mut authenticated, "human:local")["result"]["role"], "owner");
+    assert!(call(&mut authenticated, 99, "assessment.status", json!({}))["result"].is_object());
+}
+
+#[test]
+fn confirmation_only_plan_is_journaled_when_it_executes_over_socket() {
+    let r = start("action-plan-receipts");
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let created = rpc(
+        &mut human,
+        1,
+        "actions.plan",
+        json!({"steps":[{"tool":"destinations.set_verdict",
+            "args":{"ip":"9.9.9.9","verdict":"watch"}}]}),
+    );
+    let plan_id = created["result"]["plan"]["id"].as_str().expect("plan ID").to_owned();
+    let first = {
+        let guard = r.store.lock().unwrap();
+        symbiotd::action_reconciliation::list(&guard.module("action.reconciliation")).unwrap()
+    };
+    assert!(first.is_empty(), "a plan waiting for confirmation has no effect to reconcile");
+    let confirmed = rpc(&mut human, 2, "actions.confirm", json!({"plan":plan_id}));
+    assert_eq!(confirmed["result"]["ran"][0]["ok"], true, "{confirmed}");
+    let receipts = {
+        let guard = r.store.lock().unwrap();
+        symbiotd::action_reconciliation::list(&guard.module("action.reconciliation")).unwrap()
+    };
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0]["plan_id"], plan_id);
+    assert!(receipts[0]["step_id"].is_null());
+    assert_eq!(receipts[0]["state"], "observed");
+}
+
+#[test]
+fn step_specific_write_errors_keep_typed_retry_guidance_over_socket() {
+    let r = start("typed-step-error");
+    r.write
+        .lock()
+        .unwrap()
+        .profiles
+        .set_active("read-only", "human:local")
+        .unwrap();
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let denied = rpc(
+        &mut human,
+        1,
+        "actions.plan",
+        json!({"steps":[{"tool":"destinations.set_verdict","args":{"ip":"203.0.113.1","verdict":"flagged"}}]}),
+    );
+    assert_eq!(denied["error"]["data"]["code"], "DENIED_BY_PROFILE");
+    assert_eq!(denied["error"]["data"]["step"], "s1");
+    assert_eq!(denied["error"]["data"]["outcome"], "not_admitted");
+    assert_eq!(denied["error"]["data"]["retryable"], false);
+    assert_eq!(denied["error"]["data"]["retry"], "never");
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
+fn every_registered_tool_rejects_unknown_arguments_before_dispatch() {
+    let r = start("all-tools-malformed-matrix");
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let tools = symbiotd::tools::shipped();
+    assert!(!tools.is_empty());
+    for (index, descriptor) in tools.iter().enumerate() {
+        let name = descriptor["name"].as_str().expect("registered tool name");
+        let reply = rpc(
+            &mut human,
+            index as i64 + 1,
+            "tools.call",
+            json!({"tool":name,"args":{"__unexpected_probe__":true}}),
+        );
+        assert_eq!(
+            reply["error"]["data"]["code"], "INVALID_ARGS",
+            "{name} must reject unknown fields before dispatch: {reply}"
+        );
+        if descriptor["input_schema"]["required"]
+            .as_array()
+            .is_some_and(|required| !required.is_empty())
+        {
+            let missing = rpc(
+                &mut human,
+                tools.len() as i64 + index as i64 + 1,
+                "tools.call",
+                json!({"tool":name,"args":{}}),
+            );
+            assert_eq!(
+                missing["error"]["data"]["code"], "INVALID_ARGS",
+                "{name} must reject missing required fields before dispatch: {missing}"
+            );
+        }
+    }
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
+fn verified_content_import_uses_configured_key_over_socket_and_preserves_active_on_tamper() {
+    use ed25519_dalek::{Signer, SigningKey};
+    let r = start("verified-content-import");
+    let signer = SigningKey::from_bytes(&[9u8; 32]);
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    r.write.lock().unwrap().content_trust_keys.insert(
+        "owner".into(), hex(signer.verifying_key().as_bytes()));
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let status = call(&mut human, 1, "content.status", json!({}));
+    assert_eq!(status["result"]["verification_available"], true);
+    let mut bundle = json!({"schema_version":1,"kind":"ioc_feed","version":"1.0.0",
+        "generated_at":"2026-10-20T00:00:00Z","entries":[{"type":"ip","value":"203.0.113.11"}]});
+    let mut message = b"symbiot-content-v1\0".to_vec();
+    message.extend(serde_json::to_vec(&bundle).unwrap());
+    bundle["signature"] = json!({"algorithm":"ed25519","key_id":"owner",
+        "value":hex(&signer.sign(&message).to_bytes())});
+    let imported = call(&mut human, 2, "content.import", json!({"trust":"verified","content":bundle}));
+    assert_eq!(imported["result"]["trust"], "verified", "{imported}");
+    assert_eq!(imported["result"]["signing_key_id"], "owner");
+    let generation = imported["result"]["generation"].clone();
+    bundle["entries"][0]["value"] = json!("203.0.113.12");
+    let denied = rpc(&mut human, 3, "tools.call", json!({"tool":"content.import",
+        "args":{"trust":"verified","content":bundle}}));
+    assert_eq!(denied["error"]["data"]["code"], "INVALID_ARGS", "{denied}");
+    let after = call(&mut human, 4, "content.status", json!({}));
+    assert_eq!(after["result"]["generation"], generation);
+    assert_eq!(after["result"]["signing_key_id"], "owner");
+
+    let mut vulnerability = json!({"schema_version":1,"kind":"vulnerability_feed",
+        "version":"1.0.0","generated_at":"2026-10-20T00:00:00Z","entries":[]});
+    let mut message = b"symbiot-content-v1\0".to_vec();
+    message.extend(serde_json::to_vec(&vulnerability).unwrap());
+    vulnerability["signature"] = json!({"algorithm":"ed25519","key_id":"owner",
+        "value":hex(&signer.sign(&message).to_bytes())});
+    let imported_vulnerability = call(&mut human, 5, "content.import",
+        json!({"trust":"verified","content":vulnerability}));
+    assert_eq!(imported_vulnerability["result"]["trust"], "verified");
+    let assessment = call(&mut human, 6, "assessment.status", json!({}));
+    assert_eq!(assessment["result"]["vulnerability_content"]["trust"], "verified");
+    assert_eq!(assessment["result"]["vulnerability_content"]["consumed"], false);
+    assert_eq!(assessment["result"]["checks"][1]["status"], "unknown");
+    assert!(assessment["result"]["checks"][1]["reason"].as_str().unwrap().contains("verified vulnerability feed"));
+    let both = call(&mut human, 7, "content.status", json!({}));
+    assert_eq!(both["result"]["generations"]["ioc_feed"]["generation"], generation);
+}
+
+#[test]
+fn content_import_failure_preserves_active_generation() {
+    let r = start("content-import");
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:ek");
+    let valid = json!({"schema_version":1,"kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z","entries":[{"type":"ip","value":"203.0.113.5"}]});
+    let imported = rpc(
+        &mut human,
+        1,
+        "tools.call",
+        json!({
+            "tool":"content.import","args":{"trust":"unverified","content":valid}
+        }),
+    );
+    assert_eq!(imported["result"]["trust"], "unverified");
+    let generation = imported["result"]["generation"].clone();
+    let invalid = json!({"schema_version":1,"kind":"ioc_feed","version":"1.0.1","generated_at":"2026-10-20T00:00:00Z","entries":[{"type":"ip","value":"invalid"}]});
+    let refused = rpc(
+        &mut human,
+        2,
+        "tools.call",
+        json!({
+            "tool":"content.import","args":{"trust":"unverified","content":invalid}
+        }),
+    );
+    assert_eq!(refused["error"]["data"]["code"], "INVALID_ARGS");
+    let status = call(&mut human, 3, "content.status", json!({}));
+    assert_eq!(status["result"]["generation"], generation);
+    assert_eq!(status["result"]["trust"], "unverified");
+
+    let r2 = start("content-import-operator");
+    let mut operator = connect(&r2);
+    hello_as(&mut operator, "operator:automation");
+    let denied = rpc(
+        &mut operator,
+        4,
+        "tools.call",
+        json!({
+            "tool":"content.import","args":{"trust":"unverified","content":valid}
+        }),
+    );
+    assert_eq!(denied["error"]["data"]["code"], "DENIED_BY_ACTOR");
+    assert_eq!(
+        symbiotd::content_generations::status(
+            &r2.store.lock().unwrap().module("content.generations")
+        )
+        .unwrap()["available"],
+        false
+    );
+}
+
+#[test]
+fn pipeline_loss_is_visible_over_socket_without_double_counting() {
+    use symbiotd::normalize::Normalizer;
+    use symbiotd::pipeline::pump;
+    use symbiotd::queue::{EventQueue, QueueConfig};
+
+    let r = start("pipeline-loss-socket");
+    let queue = EventQueue::new(QueueConfig {
+        capacity: 10, rate_limit_eps: 100_000, burst: 100_000,
+    });
+    let normalizer = Normalizer::new("test-agent", "0.1.0", "test-host", 0);
+    let mut invalid = json!({
+        "@timestamp":"2026-10-20T10:00:00Z",
+        "event":{"kind":"event","category":"process","type":"start","action":"exec","outcome":"success","module":"test"},
+        "process":{"pid":1,"name":"true","executable":"/bin/true"}
+    });
+    invalid.as_object_mut().unwrap().remove("@timestamp");
+    assert!(queue.emit("process", "start", invalid));
+    for index in 0..500 {
+        let file = json!({"@timestamp":"2026-10-20T10:00:00Z",
+            "event":{"kind":"event","category":"file","type":"access","action":"open","outcome":"success","module":"test"},
+            "file":{"path":format!("/tmp/item-{index}")}});
+        queue.emit("file", "access", file);
+    }
+    let priority = json!({"@timestamp":"2026-10-20T10:00:00Z",
+        "event":{"kind":"event","category":"process","type":"start","action":"exec","outcome":"success","module":"test"},
+        "process":{"pid":999,"name":"true","executable":"/bin/true"}});
+    assert!(queue.emit("process", "start", priority));
+    let live = Mutex::new(Vec::new());
+    let stats = pump(&queue, &normalizer, &r.store, &live,
+        Some(&r.health), "2026-10-20T10:00:00Z", None);
+    assert_eq!(stats.stored, 9);
+    let totals = queue.totals();
+    r.health.set_queue_depth(totals.depth as u64);
+    r.health.observe_queue_totals(totals.admitted, totals.dropped, totals.dropped_by_category.clone());
+    r.health.observe_queue_totals(totals.admitted, totals.dropped, totals.dropped_by_category);
+
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+    let status = rpc(&mut c, 1, "system.status", json!({}));
+    let result = &status["result"];
+    assert_eq!(result["dropped"], 492);
+    assert_eq!(result["pipeline"]["counts"]["queue_admitted"], 11);
+    assert_eq!(result["pipeline"]["counts"]["queue_dropped"], 492);
+    assert_eq!(result["pipeline"]["queue_dropped_by_category"]["file"], 492);
+    assert_eq!(result["pipeline"]["counts"]["queue_drained"], 10);
+    assert_eq!(result["pipeline"]["counts"]["rejected"], 1);
+    assert_eq!(result["pipeline"]["counts"]["persisted"], 9);
+    assert_eq!(result["pipeline"]["counts"]["subscriber_offers"], 0);
+    assert_eq!(result["pipeline"]["queue_depth"], 0);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), 9);
+}
+
+#[test]
+fn retained_event_replay_is_read_only_and_bounded() {
+    let r = start("rules-replay");
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let result = call(&mut c, 1, "rules.replay", json!({"limit":100}));
+    assert_eq!(result["result"]["side_effects"], false);
+    assert_eq!(result["result"]["correlation_evaluation"], "applied");
+    assert_eq!(result["result"]["event_count"], 0);
+    assert!(result["result"]["run_id"].as_str().is_some());
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
+fn correlated_replay_over_socket_is_deterministic_and_read_only() {
+    let r = start("correlated-rules-replay");
+    let yaml = r#"
+- id: dns.repeated
+  category: dns
+  match: { field: dns.question.name, op: exists }
+  correlate: { group_by: [process.executable], window: 30s, count_gte: 2 }
+  output: { severity: 3, category: intrusion, summary: { what: "Review repeated DNS activity." } }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "socket-correlation.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    r.store.lock().unwrap().insert_batch(&[
+        json!({"@timestamp":"2026-10-20T10:00:00Z","event":{"id":"dns-1","sequence":1,"category":"dns"},"dns":{"question":{"name":"a.test"}},"process":{"executable":"curl"}}),
+        json!({"@timestamp":"2026-10-20T10:00:01Z","event":{"id":"dns-2","sequence":2,"category":"dns"},"dns":{"question":{"name":"b.test"}},"process":{"executable":"curl"}}),
+    ]).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+    let first = call(&mut c, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut c, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["correlation_evaluation"], "applied");
+    assert_eq!(first["result"]["correlation_skipped_event_count"], 0);
+    assert_eq!(first["result"]["generated_alert_count"], 1);
+    assert_eq!(first["result"]["alerts"][0]["rule_id"], "dns.repeated");
+    assert_eq!(first["result"]["side_effects"], false);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
+fn rules_replay_includes_active_unverified_ioc_preview_without_alert_side_effects() {
+    let r = start("ioc-preview");
+    r.store.lock().unwrap().insert_batch(&[
+        json!({"@timestamp":"2026-10-20T10:00:00Z","event":{"id":"ioc-event-1","sequence":1,"category":"network"},"destination":{"ip":"203.0.113.5"}}),
+    ]).unwrap();
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let feed = json!({"schema_version":1,"kind":"ioc_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z","entries":[{"type":"ip","value":"203.0.113.5"}]});
+    let imported = rpc(
+        &mut human,
+        1,
+        "tools.call",
+        json!({"tool":"content.import","args":{"trust":"unverified","content":feed}}),
+    );
+    assert_eq!(imported["result"]["trust"], "unverified");
+    let ioc_generation = imported["result"]["generation"].clone();
+    let vulnerability_feed = json!({"schema_version":1,"kind":"vulnerability_feed",
+        "version":"1.0.0","generated_at":"2026-10-20T00:00:00Z",
+        "entries":[{"package":"demo","ecosystem":"cargo","version_range":"<1.2.0",
+            "advisory":"GHSA-demo","severity":"high"}]});
+    let vulnerability = rpc(&mut human, 2, "tools.call",
+        json!({"tool":"content.import","args":{"trust":"unverified","content":vulnerability_feed}}));
+    let vulnerability_generation = vulnerability["result"]["generation"].clone();
+    let content_status = call(&mut human, 3, "content.status", json!({}));
+    assert_eq!(content_status["result"]["generations"]["ioc_feed"]["generation"], ioc_generation);
+    assert_eq!(content_status["result"]["generations"]["vulnerability_feed"]["generation"], vulnerability_generation);
+    let assessment = call(&mut human, 4, "assessment.status", json!({}));
+    assert_eq!(assessment["result"]["vulnerability_content"]["generation"], vulnerability_generation);
+    assert_eq!(assessment["result"]["vulnerability_content"]["consumed"], false);
+    assert_eq!(assessment["result"]["checks"][1]["status"], "unknown");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_alerts = r
+        .store
+        .lock()
+        .unwrap()
+        .module("alerts")
+        .keys()
+        .unwrap()
+        .len();
+    let result = call(&mut human, 5, "rules.replay", json!({"limit":100}));
+    assert_eq!(result["result"]["content_matches"]["trust"], "unverified");
+    assert_eq!(result["result"]["content_matches"]["match_count"], 1);
+    assert_eq!(
+        result["result"]["content_matches"]["matched_event_count"],
+        1
+    );
+    assert_eq!(result["result"]["content_matches"]["side_effects"], false);
+    assert_eq!(result["result"]["generated_alert_count"], 0);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(
+        r.store
+            .lock()
+            .unwrap()
+            .module("alerts")
+            .keys()
+            .unwrap()
+            .len(),
+        before_alerts
+    );
+}
+
+#[test]
+fn interrupted_inventory_source_is_failed_and_never_passes_over_socket() {
+    let r = start("assessment-interrupted-source");
+    let items: Vec<_> = (0..75).map(|pid| json!({"pid":pid})).collect();
+    let id = {
+        let guard = r.store.lock().unwrap();
+        let module = guard.module("assessment.jobs");
+        let job = symbiotd::assessment_jobs::start(
+            &module, "2026-10-20T10:00:00Z", &items, true, "2026-10-20T10:00:00Z"
+        ).unwrap();
+        let id = job["id"].as_str().unwrap().to_owned();
+        assert_eq!(symbiotd::assessment_jobs::advance(&module, &id, "2026-10-20T10:00:01Z").unwrap()["processed"], 50);
+        module.delete(&format!("source:{id}")).unwrap();
+        id
+    };
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:local");
+    let job = call(&mut c, 1, "assessment.jobs.get", json!({"id":id}));
+    assert_eq!(job["result"]["job"]["state"], "failed");
+    assert_eq!(job["result"]["job"]["processed"], 50);
+    assert_eq!(job["result"]["job"]["failure"]["code"], "SOURCE_UNAVAILABLE");
+    let status = call(&mut c, 2, "assessment.status", json!({}));
+    assert_eq!(status["result"]["status"], "unknown");
+    assert_eq!(status["result"]["inventory"]["freshness"], "incomplete");
+    assert_eq!(status["result"]["inventory"]["job"]["state"], "failed");
+    assert_eq!(status["result"]["inventory"]["counts_as_pass"], false);
+    assert!(status["result"]["checks"].as_array().unwrap().iter().all(|check| check["status"] == "unknown"));
+}
+
+#[test]
+fn assessment_status_marks_old_complete_sources_stale_without_a_passing_check() {
+    let r = start("assessment-stale-sources");
+    let old = (chrono::Utc::now() - chrono::Duration::days(32))
+        .format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    r.store.lock().unwrap().module("assessment.jobs").put("job:old-complete",
+        &json!({"id":"old-complete","kind":"process_inventory","state":"completed",
+            "source_completeness":"complete","result_completeness":"complete",
+            "observed_at":old,"processed":10,"total":10,"assessment":"inventory_only"})).unwrap();
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0",
+        "generated_at":old,"entries":[]});
+    let imported = call(&mut human, 1, "content.import",
+        json!({"trust":"unverified","content":feed}));
+    assert_eq!(imported["result"]["trust"], "unverified");
+    let status = call(&mut human, 2, "assessment.status", json!({}));
+    assert_eq!(status["result"]["inventory"]["freshness"], "stale");
+    assert_eq!(status["result"]["inventory"]["source_age"]["state"], "stale");
+    assert_eq!(status["result"]["vulnerability_content"]["freshness"]["state"], "stale");
+    assert_eq!(status["result"]["inventory"]["counts_as_pass"], false);
+    assert!(status["result"]["checks"].as_array().unwrap().iter()
+        .all(|check| check["status"] == "unknown"));
+}
+
+#[test]
+fn assessment_status_over_socket_never_counts_unknown_as_pass() {
+    let r = start("assessment-unknown-status");
+    let observed_at = symbiotd::normalize::now_rfc3339();
+    r.store.lock().unwrap().module("assessment.jobs").put(
+        "job:interrupted-incomplete",
+        &json!({"id":"interrupted-incomplete","kind":"process_inventory","state":"running","source_completeness":"incomplete","observed_at":observed_at.clone(),"processed":40,"total":100,"assessment":"inventory_only"}),
+    ).unwrap();
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:local");
+    let feed = json!({"schema_version":1,"kind":"vulnerability_feed","version":"1.0.0","generated_at":"2026-10-20T00:00:00Z","entries":[{"package":"demo","ecosystem":"cargo","version_range":"<1.2.0","advisory":"GHSA-demo","severity":"high"}]});
+    let imported = rpc(
+        &mut c,
+        1,
+        "tools.call",
+        json!({"tool":"content.import","args":{"trust":"unverified","content":feed}}),
+    );
+    assert_eq!(imported["result"]["trust"], "unverified");
+    let reply = rpc(
+        &mut c,
+        2,
+        "tools.call",
+        json!({"tool":"assessment.status","args":{}}),
+    );
+    assert_eq!(reply["result"]["status"], "unknown");
+    assert_eq!(reply["result"]["available"], false);
+    assert_eq!(reply["result"]["checks"][0]["status"], "unknown");
+    assert_eq!(reply["result"]["checks"][1]["status"], "unknown");
+    assert_eq!(reply["result"]["inventory"]["job"]["state"], "running");
+    assert_eq!(
+        reply["result"]["inventory"]["job"]["source_completeness"],
+        "incomplete"
+    );
+    assert_eq!(reply["result"]["inventory"]["counts_as_pass"], false);
+    assert_eq!(reply["result"]["vulnerability_content"]["available"], true);
+    assert_eq!(
+        reply["result"]["vulnerability_content"]["trust"],
+        "unverified"
+    );
+    assert_eq!(reply["result"]["vulnerability_content"]["consumed"], false);
+    assert_eq!(reply["result"]["checks"][1]["status"], "unknown");
+    assert_eq!(reply["result"]["inventory"]["freshness"], "incomplete");
+    r.store.lock().unwrap().module("assessment.jobs").put(
+        "job:interrupted-incomplete",
+        &json!({"id":"interrupted-incomplete","kind":"process_inventory","state":"completed",
+            "source_completeness":"complete","result_completeness":"complete",
+            "observed_at":observed_at.clone(),"processed":100,"total":100,"assessment":"inventory_only"}),
+    ).unwrap();
+    let completed = rpc(&mut c, 3, "tools.call", json!({"tool":"assessment.status","args":{}}));
+    assert_eq!(completed["result"]["inventory"]["freshness"], "complete");
+    assert_eq!(completed["result"]["inventory"]["counts_as_pass"], false);
+    assert_eq!(completed["result"]["status"], "unknown");
+    assert!(completed["result"]["checks"].as_array().unwrap().iter().all(|check| check["status"] == "unknown"));
+    r.store.lock().unwrap().module("assessment.jobs").put(
+        "job:interrupted-incomplete",
+        &json!({"id":"interrupted-incomplete","kind":"process_inventory","state":"completed",
+            "source_completeness":"complete","result_completeness":"incomplete",
+            "truncated_item_count":1,"observed_at":observed_at.clone(),
+            "processed":100,"total":100,"assessment":"inventory_only"}),
+    ).unwrap();
+    let truncated = rpc(&mut c, 4, "tools.call", json!({"tool":"assessment.status","args":{}}));
+    assert_eq!(truncated["result"]["inventory"]["freshness"], "incomplete");
+    assert_eq!(truncated["result"]["inventory"]["counts_as_pass"], false);
+    assert_eq!(truncated["result"]["status"], "unknown");
+}
+
+#[test]
+fn file_baseline_reconcile_is_local_human_only_and_audited() {
+    let r = start("file-baseline-human");
+    let root = r.dir.join("selected");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("note.txt"), "content is never read").unwrap();
+    let mut operator = connect(&r);
+    hello_as(&mut operator, "operator:automation");
+    let denied = rpc(
+        &mut operator,
+        1,
+        "tools.call",
+        json!({"tool":"file.baseline.reconcile","args":{"roots":[root.display().to_string()],"gap_detected":false}}),
+    );
+    assert_eq!(denied["error"]["data"]["code"], "DENIED_BY_ACTOR");
+    assert_eq!(
+        symbiotd::file_recovery::status(&r.store.lock().unwrap().module("file.baseline")).unwrap()
+            ["available"],
+        false
+    );
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let result = rpc(
+        &mut human,
+        1,
+        "tools.call",
+        json!({"tool":"file.baseline.reconcile","args":{"roots":[root.display().to_string()],"gap_detected":false}}),
+    );
+    assert_eq!(result["result"]["status"], "complete");
+    assert_eq!(result["result"]["counts"]["observed"], 1);
+    assert_eq!(result["result"]["paths_returned"], false);
+    assert!(r.store.lock().unwrap().audit_count().unwrap() >= 1);
+}
+#[test]
+fn docker_inventory_reconcile_is_local_human_only_and_audited() {
+    let r = start("docker-inventory-human");
+    let mut operator = connect(&r);
+    hello_as(&mut operator, "operator:automation");
+    let denied = rpc(
+        &mut operator,
+        1,
+        "tools.call",
+        json!({"tool":"docker.reconcile","args":{"gap_detected":true}}),
+    );
+    assert_eq!(denied["error"]["data"]["code"], "DENIED_BY_ACTOR");
+    assert_eq!(
+        symbiotd::docker_recovery::status(&r.store.lock().unwrap().module("docker.inventory"))
+            .unwrap()["available"],
+        false
+    );
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let result = rpc(
+        &mut human,
+        1,
+        "tools.call",
+        json!({"tool":"docker.reconcile","args":{"gap_detected":true}}),
+    );
+    assert!(result.get("error").is_some());
+    assert_eq!(
+        symbiotd::docker_recovery::status(&r.store.lock().unwrap().module("docker.inventory"))
+            .unwrap()["available"],
+        false
+    );
+}
+
+#[test]
+fn stopping_local_watchers_requires_human_and_clears_encrypted_baselines() {
+    let r = start("stop-watchers");
+    {
+        let guard = r.store.lock().unwrap();
+        guard
+            .module("file.baseline")
+            .put("active", &json!({"generation":"f","roots":[],"entries":{}}))
+            .unwrap();
+        guard
+            .module("docker.inventory")
+            .put(
+                "active",
+                &json!({"generation":"d","containers":{},"count":0}),
+            )
+            .unwrap();
+    }
+    let mut operator = connect(&r);
+    hello_as(&mut operator, "operator:automation");
+    let denied = rpc(
+        &mut operator,
+        1,
+        "tools.call",
+        json!({"tool":"file.baseline.stop_watching","args":{}}),
+    );
+    assert_eq!(denied["error"]["data"]["code"], "DENIED_BY_ACTOR");
+    assert_eq!(
+        symbiotd::file_recovery::status(&r.store.lock().unwrap().module("file.baseline")).unwrap()
+            ["available"],
+        true
+    );
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    for tool in ["file.baseline.stop_watching", "docker.stop_watching"] {
+        let result = rpc(&mut human, 1, "tools.call", json!({"tool":tool,"args":{}}));
+        assert_eq!(result["result"]["stopped"], true);
+    }
+    assert_eq!(
+        symbiotd::file_recovery::status(&r.store.lock().unwrap().module("file.baseline")).unwrap()
+            ["available"],
+        false
+    );
+    assert_eq!(
+        symbiotd::docker_recovery::status(&r.store.lock().unwrap().module("docker.inventory"))
+            .unwrap()["available"],
+        false
+    );
+    let file_status = rpc(
+        &mut human,
+        3,
+        "tools.call",
+        json!({"tool":"file.baseline.status","args":{}}),
+    );
+    assert_eq!(file_status["result"]["available"], false);
+    assert_eq!(file_status["result"]["continuous_watching"], false);
+    assert_eq!(file_status["result"]["root_count"], 0);
+    assert_eq!(file_status["result"]["counts"]["observed"], 0);
+    let docker_status = rpc(
+        &mut human,
+        4,
+        "tools.call",
+        json!({"tool":"docker.status","args":{}}),
+    );
+    assert_eq!(docker_status["result"]["available"], false);
+    assert!(docker_status["result"]["daemon_available"].is_boolean());
+    assert_eq!(docker_status["result"]["continuous_watching"], false);
+    assert!(
+        docker_status["result"]["watcher_error"].is_null()
+            || docker_status["result"]["watcher_error"].is_string()
+    );
+    assert!(r.store.lock().unwrap().audit_count().unwrap() >= 2);
 }

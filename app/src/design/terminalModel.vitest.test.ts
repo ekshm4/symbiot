@@ -1,0 +1,11 @@
+import {describe,expect,it,vi} from 'vitest';
+import {terminalModel} from './terminalModel';
+import {initialSnapshot,resource} from './runtime';
+import type {Host} from './models';
+function host():Host {const snapshot=initialSnapshot();snapshot.connection='connected';snapshot.terminal={...resource({uid:1000,cwd:'/observed/workspace',shell:'bash',items:[]}),state:'ready'};return {state:{snapshot,termQ:'pwd'},props:{runtime:{native:true}},setState:vi.fn(),runCommand:vi.fn(),ask:vi.fn()} as unknown as Host;}
+describe('terminal readiness',()=>{
+ it('renders real multiline output oldest first and keeps exit failures',()=>{const h=host();h.state.snapshot.terminal.value.items=[{id:'new',command:'false',state:'completed',exit_code:1,output:'line one\nline two'},{id:'old',command:'pwd',state:'completed',exit_code:0,output:'/observed/workspace'}];const t=terminalModel(h);expect(t.blocks.map(b=>b.id)).toEqual(['old','new']);expect(t.blocks[1].lines.map((l:{v:string})=>l.v)).toEqual(['line one','line two']);expect(t.blocks[1].exitText).toBe('exit 1');});
+ it('blocks conflicting submissions while running or reviewing',()=>{const h=host();h.state.confirm={};let t=terminalModel(h);expect(t.runDisabled).toBe(true);t.run();expect(h.runCommand).not.toHaveBeenCalled();h.state.confirm=null;h.state.snapshot.terminal.value.items=[{state:'running'}];t=terminalModel(h);expect(t.help).toContain('Command is running');expect(t.runDisabled).toBe(true);});
+ it('explains an unusable root Agent, disconnected transport and profile denial',()=>{const h=host();h.state.snapshot.terminal.value.uid=0;expect(terminalModel(h).notice).toContain('runs as root');h.state.snapshot.connection='offline';expect(terminalModel(h).notice).toContain('Connect to the Agent');h.state.snapshot.connection='connected';h.state.snapshot.terminal.value.uid=1000;h.state.snapshot.status={active_profile:'read-only'};expect(terminalModel(h).notice).toContain('read-only profile');});
+ it('only submits a non-composing Enter and preserves the typed text in state',()=>{const h=host(),t=terminalModel(h),preventDefault=vi.fn();t.key({key:'Enter',isComposing:true,preventDefault});expect(h.runCommand).not.toHaveBeenCalled();t.key({key:'Enter',preventDefault});expect(preventDefault).toHaveBeenCalledOnce();expect(h.runCommand).toHaveBeenCalledOnce();expect(h.state.termQ).toBe('pwd');});
+});

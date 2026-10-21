@@ -27,17 +27,22 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Where the Agent listens, in the order worth trying.
 ///
-/// The dev socket is LAST: a developer running `symbiotd --dev` wants it, and
-/// a packaged install must not silently prefer a socket in /tmp that anyone
-/// on the machine could have created.
+/// The historical /tmp socket is LAST so packaged installs prefer the system
+/// service. Debug builds first try their own private GPT checkout after an
+/// explicit override; release builds never add a developer checkout path.
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(p) = std::env::var("SYMBIOT_SOCKET") {
         out.push(PathBuf::from(p));
     }
-    out.push(PathBuf::from("/run/symbiot/symbiotd.sock"));
+    // Debug builds belong to this GPT checkout. Prefer its private Agent to
+    // a system Agent which may be an older build or run as root. Release builds
+    // never embed a developer workspace as a connection candidate.
+    #[cfg(debug_assertions)]
+    out.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/state/symbiotd.sock"));
+    out.push(PathBuf::from("/run/symbiot-gpt/symbiotd.sock"));
     if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
-        out.push(PathBuf::from(dir).join("symbiot/symbiotd.sock"));
+        out.push(PathBuf::from(dir).join("symbiot-gpt/symbiotd.sock"));
     }
     out.push(PathBuf::from("/tmp/symbiot-gpt/symbiotd.sock"));
     out
@@ -51,15 +56,31 @@ struct Conn {
     waiters: Waiters,
     path: PathBuf,
     alive: Arc<AtomicBool>,
+    connection_id: String,
+    target: Option<crate::ssh::SshTarget>,
+    tunnel: Mutex<Option<crate::ssh::Tunnel>>,
 }
 
 #[derive(Default, Clone)]
 pub struct AgentState {
     conn: Arc<Mutex<Option<Arc<Conn>>>>,
+    transition: Arc<Mutex<()>>,
 }
 
 fn rpc_error(code: &str, message: String) -> Value {
-    json!({ "code": code, "message": message })
+    // Keep the native command's string code while carrying the same safe
+    // outcome contract as Agent JSON-RPC errors.
+    let unknown = matches!(code, "TIMEOUT" | "TRANSPORT");
+    json!({
+        "code": code,
+        "message": message,
+        "data": {
+            "code": code,
+            "outcome": if unknown { "unknown" } else { "not_admitted" },
+            "retryable": false,
+            "retry": if unknown { "inspect_state" } else { "never" }
+        }
+    })
 }
 
 /// Read lines forever, handing each one to its waiter or to the window.
@@ -67,10 +88,13 @@ fn rpc_error(code: &str, message: String) -> Value {
 /// `events.push` has no id: it is the Agent's own notification, and it goes
 /// to the webview as an event rather than being queued, so a subscription is
 /// live rather than polled.
-fn pump<R: Runtime>(app: AppHandle<R>, read: UnixStream, waiters: Waiters, alive: Arc<AtomicBool>) {
-    let reader = BufReader::new(read);
-    for line in reader.lines() {
-        let Ok(line) = line else { break };
+fn pump<R: Runtime>(app: AppHandle<R>, read: UnixStream, waiters: Waiters, alive: Arc<AtomicBool>, connection_id:String) {
+    let mut reader = BufReader::new(read);
+    loop {
+        let mut line=String::new();
+        use std::io::Read as _;
+        let Ok(n)=reader.by_ref().take(4*1024*1024+1).read_line(&mut line) else {break};
+        if n==0||n>4*1024*1024{break}
         if line.trim().is_empty() {
             continue;
         }
@@ -90,8 +114,11 @@ fn pump<R: Runtime>(app: AppHandle<R>, read: UnixStream, waiters: Waiters, alive
             }
             continue;
         }
-        if msg.get("method").and_then(Value::as_str) == Some("events.push") {
-            let _ = app.emit("symbiot://push", msg.get("params").cloned());
+        let topic=match msg.get("method").and_then(Value::as_str){Some("events.push")=>Some("symbiot://push"),Some("system.push")=>Some("symbiot://status"),_=>None};
+        if let Some(topic)=topic {
+            let Some(mut params)=msg.get("params").filter(|p|p.is_object()).cloned() else {continue};
+            params["connection_id"]=json!(connection_id);
+            let _ = app.emit(topic, params);
         }
     }
     alive.store(false, Ordering::Relaxed);
@@ -104,7 +131,7 @@ fn pump<R: Runtime>(app: AppHandle<R>, read: UnixStream, waiters: Waiters, alive
             "the Agent closed the connection".into(),
         )));
     }
-    let _ = app.emit("symbiot://closed", ());
+    let _ = app.emit("symbiot://closed", json!({"connection_id":connection_id}));
 }
 
 fn send(conn: &Conn, method: &str, params: &Value) -> Result<Value, Value> {
@@ -133,67 +160,71 @@ fn send(conn: &Conn, method: &str, params: &Value) -> Result<Value, Value> {
     }
 }
 
-/// Connect and say hello. Returns the Agent's own hello reply.
+/// Connect to this PC or explicitly selected SSH host. Each frontend client
+/// receives a connection ID; stale requests can never follow a machine switch.
 #[tauri::command]
-pub async fn agent_connect<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, AgentState>,
-    socket: Option<String>,
-) -> Result<Value, Value> {
-    let owned = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || connect_sync(app, &owned, socket))
-        .await
-        .map_err(|e| rpc_error("TRANSPORT", e.to_string()))?
+pub async fn agent_connect<R: Runtime>(app:AppHandle<R>,state:State<'_,AgentState>,terminal:State<'_,crate::terminal::TerminalState>,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
+ let owned=state.inner().clone();let terminal=terminal.inner().clone();
+ tauri::async_runtime::spawn_blocking(move||connect_sync(app,&owned,&terminal,socket,ssh)).await.map_err(|e|rpc_error("TRANSPORT",e.to_string()))?
 }
 
-fn connect_sync<R: Runtime>(
-    app: AppHandle<R>,
-    state: &AgentState,
-    socket: Option<String>,
-) -> Result<Value, Value> {
-    let mut guard = state.conn.lock().expect("conn");
-    if let Some(existing) = guard.as_ref().filter(|c| c.alive.load(Ordering::Relaxed)) {
-        // Already connected: say hello again rather than opening a second
-        // socket. Two connections would mean two subscription sets, and the
-        // Agent frees a connection's subscriptions when it drops.
-        return send(existing, "system.hello", &hello_params());
-    }
-
-    let paths: Vec<PathBuf> = match socket {
-        Some(p) => vec![PathBuf::from(p)],
-        None => candidates(),
-    };
-    let mut last = String::new();
-    for path in &paths {
-        match UnixStream::connect(path) {
-            Ok(stream) => {
-                let read = stream
-                    .try_clone()
-                    .map_err(|e| rpc_error("TRANSPORT", e.to_string()))?;
-                let waiters: Waiters = Arc::new(Mutex::new(HashMap::new()));
-                let alive = Arc::new(AtomicBool::new(true));
-                let conn = Conn {
-                    write: Mutex::new(stream),
-                    next_id: AtomicU64::new(1),
-                    waiters: Arc::clone(&waiters),
-                    path: path.clone(),
-                    alive: alive.clone(),
-                };
-                let handle = app.clone();
-                std::thread::spawn(move || pump(handle, read, waiters, alive));
-                let hello = send(&conn, "system.hello", &hello_params())?;
-                *guard = Some(Arc::new(conn));
-                return Ok(hello);
-            }
-            Err(e) => last = format!("{}: {e}", path.display()),
-        }
-    }
-    Err(rpc_error(
-        "NOT_FOUND",
-        format!("no Agent socket could be opened ({last})"),
-    ))
+fn connect_sync<R:Runtime>(app:AppHandle<R>,state:&AgentState,terminal:&crate::terminal::TerminalState,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
+ if ssh.is_some()&&socket.is_some(){return Err(rpc_error("INVALID_ARGS","Choose a local socket or SSH, not both".into()))}
+ if let Some(target)=&ssh{target.validate().map_err(|e|rpc_error("INVALID_ARGS",e))?;}
+ let _transition=state.lock_transition().map_err(|e|rpc_error("TRANSPORT",e))?;
+ let mut guard=state.conn.lock().expect("conn");
+ if let Some(existing)=guard.as_ref().filter(|c|c.alive.load(Ordering::Relaxed)&&c.target==ssh&&(socket.is_none()||socket.as_ref().is_some_and(|p|std::path::Path::new(p)==c.path))){
+  let mut hello=send(existing,"system.hello",&hello_for(existing))?;decorate(&mut hello,existing);return Ok(hello)
+ }
+ terminal.prepare_agent_switch().map_err(|e|rpc_error("TERMINAL_ACTIVE",e))?;
+ if let Some(old)=guard.take(){old.close();}
+ let tunnel=ssh.as_ref().map(crate::ssh::Tunnel::start).transpose().map_err(|e|rpc_error("SSH",e))?;
+ let paths=if let Some(t)=&tunnel{vec![t.socket.clone()]}else if let Some(p)=socket{vec![PathBuf::from(p)]}else{candidates()};
+ let mut last=String::new();
+ for path in paths{
+  match UnixStream::connect(&path){Ok(stream)=>{
+   stream.set_write_timeout(Some(CALL_TIMEOUT)).map_err(|e|rpc_error("TRANSPORT",e.to_string()))?;
+   let read=stream.try_clone().map_err(|e|rpc_error("TRANSPORT",e.to_string()))?;
+   let waiters:Waiters=Arc::new(Mutex::new(HashMap::new()));let alive=Arc::new(AtomicBool::new(true));
+   static GENERATION:AtomicU64=AtomicU64::new(1);
+   let conn=Arc::new(Conn{write:Mutex::new(stream),next_id:AtomicU64::new(1),waiters:waiters.clone(),path,alive:alive.clone(),connection_id:format!("{}-{}",std::process::id(),GENERATION.fetch_add(1,Ordering::Relaxed)),target:ssh,tunnel:Mutex::new(tunnel)});
+   let handle=app.clone();let generation=conn.connection_id.clone();std::thread::spawn(move||pump(handle,read,waiters,alive,generation));
+   let mut hello=send(&conn,"system.hello",&hello_for(&conn)).map_err(|e|{
+    if let Some(tunnel)=conn.tunnel.lock().ok().and_then(|t|t.as_ref().map(|v|v.diagnostics())){rpc_error("SSH",format!("SSH could not reach the remote Agent. Check that symbiot-gpt-agent is running, the SSH account belongs to symbiot-gpt, and the installed Agent relay command is allowed. {tunnel}"))}else{e}
+   })?;decorate(&mut hello,&conn);*guard=Some(conn);return Ok(hello)
+  },Err(e)=>last=format!("{}: {e}",path.display())}
+ }
+ Err(rpc_error("NOT_FOUND",format!("No Agent socket could be opened ({last})")))
 }
+fn decorate(hello:&mut Value,conn:&Conn){let remote=conn.target.is_some();hello["connection"]=json!({"id":conn.connection_id,"kind":if remote{"ssh"}else{"local"},"address":conn.target.as_ref().map(|t|t.label()).unwrap_or_else(||"This PC".into()),"host_key_verification":if remote{"strict_openssh_verified"}else{"not_applicable"},"verification_detail":if remote{"OpenSSH StrictHostKeyChecking=yes completed successfully; key fingerprint is not exposed."}else{"Local Unix socket; SSH host-key verification does not apply."}});}
+impl Conn{
+ fn close(&self){self.alive.store(false,Ordering::Relaxed);let _=self.write.lock().map(|s|s.shutdown(std::net::Shutdown::Both));self.tunnel.lock().ok().and_then(|mut t|t.take());for(_,tx)in self.waiters.lock().expect("waiters").drain(){let _=tx.send(Err(rpc_error("STALE_CONNECTION","The selected machine changed. Review the request on the intended machine.".into())));}}
+}
+impl Drop for Conn{fn drop(&mut self){self.close();}}
 
+impl AgentState {
+    // Serialize shell creation and machine switching before either acquires
+    // the terminal/connection locks; those operations otherwise invert them.
+    pub(crate) fn lock_transition(&self)->Result<std::sync::MutexGuard<'_,()>,String>{self.transition.lock().map_err(|e|e.to_string())}
+    #[cfg(test)]
+    pub(crate) fn terminal_test_connect(path:&str)->Self{
+        let stream=UnixStream::connect(path).unwrap();let read=stream.try_clone().unwrap();let waiters:Waiters=Arc::new(Mutex::new(HashMap::new()));let replies=waiters.clone();
+        std::thread::spawn(move||{for line in BufReader::new(read).lines(){let Ok(line)=line else{break};let Ok(message)=serde_json::from_str::<Value>(&line)else{continue};if let Some(id)=message["id"].as_u64(){if let Some(tx)=replies.lock().unwrap().remove(&id){let _=tx.send(if let Some(e)=message.get("error"){Err(e.clone())}else{Ok(message["result"].clone())});}}}});
+        let conn=Arc::new(Conn{write:Mutex::new(stream),next_id:AtomicU64::new(1),waiters,path:PathBuf::from(path),alive:Arc::new(AtomicBool::new(true)),connection_id:"test".into(),target:None,tunnel:Mutex::new(None)});
+        send(&conn,"system.hello",&hello_params()).unwrap();Self{conn:Arc::new(Mutex::new(Some(conn))),transition:Arc::new(Mutex::new(()))}
+    }
+    pub(crate) fn pin_local(&self)->Result<Self,String>{
+        let conn=self.conn.lock().map_err(|e|e.to_string())?.as_ref().cloned().ok_or("Connect to this PC first")?;
+        if conn.target.is_some(){return Err("The terminal runs on this PC. Select This PC before opening a shell.".into())}
+        if !conn.alive.load(Ordering::Relaxed){return Err("This PC's Agent is disconnected".into())}
+        Ok(Self{conn:Arc::new(Mutex::new(Some(conn))),transition:self.transition.clone()})
+    }
+    pub(crate) fn terminal_rpc(&self, params: Value) -> Result<Value,String> {
+        let conn=self.conn.lock().map_err(|e|e.to_string())?.as_ref().cloned().ok_or("Connect to the Agent first")?;
+        if conn.target.is_some()||!conn.alive.load(Ordering::Relaxed){return Err("The local terminal Agent is no longer connected".into())}
+        send(&conn,"terminal.session",&params).map_err(|e|e["message"].as_str().unwrap_or("Terminal authorization failed").to_owned())
+    }
+}
 fn hello_params() -> Value {
     json!({
         "client": "symbiot-app",
@@ -210,6 +241,7 @@ pub async fn agent_rpc(
     state: State<'_, AgentState>,
     method: String,
     params: Option<Value>,
+    connection_id: Option<String>,
 ) -> Result<Value, Value> {
     let conn = state
         .conn
@@ -218,6 +250,7 @@ pub async fn agent_rpc(
         .as_ref()
         .cloned()
         .ok_or_else(|| rpc_error("NOT_CONNECTED", "connect to an Agent first".into()))?;
+    validate_route(&conn,connection_id.as_deref(),&method,params.as_ref())?;
     tauri::async_runtime::spawn_blocking(move || {
         send(&conn, &method, &params.unwrap_or_else(|| json!({})))
     })
@@ -241,6 +274,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn transport_timeout_is_unknown_and_never_retryable() {
+        let e = rpc_error("TIMEOUT", "no response".into());
+        assert_eq!(e["code"], "TIMEOUT");
+        assert_eq!(e["data"]["code"], "TIMEOUT");
+        assert_eq!(e["data"]["outcome"], "unknown");
+        assert_eq!(e["data"]["retryable"], false);
+        assert_eq!(e["data"]["retry"], "inspect_state");
+        let denied = rpc_error("NOT_CONNECTED", "offline".into());
+        assert_eq!(denied["data"]["outcome"], "not_admitted");
+        assert_eq!(denied["data"]["retry"], "never");
+    }
+
+    #[test]
     fn the_dev_socket_is_tried_last() {
         // A packaged install must not silently prefer a socket in /tmp that
         // any user on the machine could have created first.
@@ -249,7 +295,17 @@ mod tests {
             c.last().unwrap(),
             &PathBuf::from("/tmp/symbiot-gpt/symbiotd.sock")
         );
-        assert!(c.contains(&PathBuf::from("/run/symbiot/symbiotd.sock")));
+        assert!(c.contains(&PathBuf::from("/run/symbiot-gpt/symbiotd.sock")));
+        if std::env::var("SYMBIOT_SOCKET").ok().as_deref()!=Some("/run/symbiot/symbiotd.sock"){assert!(!c.contains(&PathBuf::from("/run/symbiot/symbiotd.sock")));}
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn debug_build_prefers_the_gpt_agent_before_a_system_agent() {
+        let c=candidates();
+        let own=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/state/symbiotd.sock");
+        assert!(c.iter().position(|p|p==&own).unwrap()<c.iter().position(|p|p==&PathBuf::from("/run/symbiot-gpt/symbiotd.sock")).unwrap());
+        if let Ok(explicit)=std::env::var("SYMBIOT_SOCKET") {assert_eq!(c[0],PathBuf::from(explicit));}
     }
 
     #[test]
@@ -260,6 +316,21 @@ mod tests {
         assert_eq!(p["actor"], "human:local-app");
         assert_eq!(p["protocol"], "1.0");
     }
+    #[test]
+    fn stale_ids_and_remote_terminal_requests_are_rejected_before_sending(){
+        let(client,_server)=UnixStream::pair().unwrap();
+        let mut conn=Conn{write:Mutex::new(client),next_id:AtomicU64::new(1),waiters:Arc::new(Mutex::new(HashMap::new())),path:PathBuf::from("test"),alive:Arc::new(AtomicBool::new(true)),connection_id:"current".into(),target:None,tunnel:Mutex::new(None)};
+        assert_eq!(validate_route(&conn,Some("previous"),"actions.confirm",None).unwrap_err()["code"],"STALE_CONNECTION");
+        assert!(validate_route(&conn,None,"system.status",None).is_err());
+        assert!(validate_route(&conn,Some("current"),"system.status",None).is_ok());
+        conn.target=Some(crate::ssh::SshTarget{host:"server".into(),user:"owner".into(),port:22});
+        assert!(validate_route(&conn,Some("current"),"system.status",None).is_ok());
+        assert_eq!(hello_for(&conn)["actor"],"human:ssh-app");
+        for(method,params)in [("terminal.session",json!({})),("terminal.run",json!({"command":"id"})),("actions.plan",json!({"steps":[{"tool":"terminal.run","args":{"command":"id"}}]}))]{assert_eq!(validate_route(&conn,Some("current"),method,Some(&params)).unwrap_err()["code"],"LOCAL_TERMINAL_ONLY");}
+        let state=AgentState{conn:Arc::new(Mutex::new(Some(Arc::new(conn)))),transition:Arc::new(Mutex::new(()))};
+        assert!(state.pin_local().is_err());
+    }
+
     #[test]
     fn concurrent_rpc_frames_remain_whole() {
         let (client, server) = UnixStream::pair().unwrap();
@@ -272,6 +343,7 @@ mod tests {
             waiters,
             path: PathBuf::from("test"),
             alive: Arc::new(AtomicBool::new(true)),
+            connection_id:"test".into(),target:None,tunnel:Mutex::new(None),
         });
         let server_thread = std::thread::spawn(move || {
             let mut writer = server.try_clone().unwrap();
@@ -311,3 +383,12 @@ mod tests {
         reply_thread.join().unwrap();
     }
 }
+
+fn validate_route(conn:&Conn,id:Option<&str>,method:&str,params:Option<&Value>)->Result<(),Value>{
+ if id!=Some(conn.connection_id.as_str())||!conn.alive.load(Ordering::Relaxed){return Err(rpc_error("STALE_CONNECTION","This request belongs to a different or disconnected machine".into()))}
+ let p=params.cloned().unwrap_or(json!({}));
+ if conn.target.is_some()&&(method.starts_with("terminal.")||p["tool"]=="terminal.run"||p["steps"].as_array().is_some_and(|steps|steps.iter().any(|s|s["tool"]=="terminal.run"))){return Err(rpc_error("LOCAL_TERMINAL_ONLY","The terminal runs on this PC. Select This PC, then run ssh normally for a remote shell.".into()))}
+ Ok(())
+}
+
+fn hello_for(conn:&Conn)->Value{let mut params=hello_params();if conn.target.is_some(){params["actor"]=json!("human:ssh-app");}params}

@@ -411,7 +411,7 @@ export function App({
 
     // PROTECT — what is capturing and what is switched on, from
     // `system.status`. Read-only: no tool changes any of these.
-    design("modules", () => <ModulesView status={status} />);
+    design("modules", () => <ModulesView status={status} agent={agent} />);
 
     // LEARN — the triage queue. The same open alerts Home counted, so a
     // decision taken here changes the number on Home at the next poll.
@@ -447,7 +447,7 @@ export function App({
       ),
     });
 
-    design("rules", () => <RulesView rules={rules.rules} error={rules.error} />);
+    design("rules", () => <RulesView rules={rules.rules} error={rules.error} agent={agent} />);
     design("audit", () => (
       <AuditView records={audit.records} chain={audit.chain} error={audit.error} />
     ));

@@ -143,6 +143,7 @@ impl Rollup {
     }
 
     fn fold_one(&mut self, e: Entry, table: &Table) {
+        if e.exe_hash.is_empty(){return;} // Unknown digests must never merge unrelated executables.
         let dests = self.exe_dests.entry(e.exe_hash.clone()).or_default();
         for d in &e.dests {
             if !dests.iter().any(|x| x == d) {
@@ -194,10 +195,7 @@ impl Rollup {
             }
         }
         ips.into_iter()
-            .map(|ip| {
-                let v = table.verdict(&ip).unwrap_or(Verdict::Ok);
-                json!({"ip": ip, "verdict": v.as_str()})
-            })
+            .map(|ip| {let key=Table::key_for(&ip);match table.get(&key){Some(r)=>{let mut v=crate::destinations::to_json(r,table.verdict(&key));v["ip"]=json!(ip);v},None=>json!({"ip":ip,"verdict":null})}})
             .collect()
     }
 

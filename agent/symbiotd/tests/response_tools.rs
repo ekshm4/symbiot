@@ -442,3 +442,26 @@ fn dry_run_all() {
     assert!(restart_service("symbiotd", true).is_err());
     assert!(lock_user("root", false, &e, prev, true).is_err());
 }
+
+#[test]
+fn ranges_cannot_hide_a_protected_address_and_invalid_ranges_never_become_commands(){
+ for range in ["192.168.1.0/24","192.168.0.0/16","1.0.0.0/8","126.0.0.0/7","0.0.0.0/0","::/0","::/127","::ffff:127.0.0.1"]{
+  assert_eq!(block_ip(range,"out",None,&env(),false).unwrap_err().code(),"CONFLICT","{range}");
+ }
+ let ipv6=Environment{gateways:vec!["2001:db8:1::ff".into()],paired_apps:vec!["2001:db8:2::9".into()],..Environment::default()};
+ for range in ["2001:db8:1::/64","2001:db8:2::/64"]{assert_eq!(block_guard(range,&ipv6).unwrap_err().code(),"CONFLICT");}
+ for bad in ["anything/24","203.0.113.1/33","::1/129","203.0.113.1/","203.0.113.1/24/1","203.0.113.1/-1","203.0.113.1/24;id","203.0.113.1\n","; id /24"]{
+  assert_eq!(block_ip(bad,"out",None,&env(),false).unwrap_err().code(),"INVALID_ARGS","{bad}");
+  assert_eq!(unblock_ip(bad,"out",false).unwrap_err().code(),"INVALID_ARGS","{bad}");
+ }
+ let canonical=block_ip("203.0.113.199/24","both",Some(60),&env(),false).unwrap();
+ assert_eq!(canonical.changes[0]["element"],"203.0.113.0/24");assert_eq!(canonical.undo.unwrap()["args"]["ip"],"203.0.113.0/24");
+ assert!(unblock_ip("203.0.113.9","sideways",false).is_err());
+ for duration in [0,u64::MAX]{assert!(block_ip("203.0.113.9","both",Some(duration),&env(),false).is_err());}
+}
+#[test]
+fn gpt_agent_protects_its_own_service_and_data(){
+ for service in ["symbiot-gpt-agent","symbiot-gpt-agent.service"," symbiot-gpt-agent.service "]{assert_eq!(restart_service(service,false).unwrap_err().code(),"CONFLICT");}
+ for path in ["/var/lib/symbiot-gpt","/var/lib/symbiot-gpt/events.db"]{assert_eq!(remove_file(path,"/var/lib/symbiot-gpt/quarantine","x",NOW,false).unwrap_err().code(),"CONFLICT");}
+ assert!(restart_service("symbiot-gpt-agent-helper.service",false).is_ok());
+}

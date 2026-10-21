@@ -69,6 +69,7 @@ pub fn pump(
     let raw = queue.drain(BATCH_MAX);
     st.drained = raw.len();
     if raw.is_empty() {
+        if let Some(h) = health { h.record_pipeline_turn(&st); }
         return st;
     }
 
@@ -83,6 +84,7 @@ pub fn pump(
     }
     st.normalized = batch.len();
     if batch.is_empty() {
+        if let Some(h) = health { h.record_pipeline_turn(&st); }
         return st;
     }
 
@@ -91,6 +93,7 @@ pub fn pump(
     // because it makes the history look like it lost something.
     if let Err(e) = store.lock().expect("store").insert_batch(&batch) {
         st.store_error = Some(e.to_string());
+        if let Some(h) = health { h.record_pipeline_turn(&st); }
         return st;
     }
     st.stored = batch.len();
@@ -121,5 +124,6 @@ pub fn pump(
             h.record_event();
         }
     }
+    if let Some(h) = health { h.record_pipeline_turn(&st); }
     st
 }

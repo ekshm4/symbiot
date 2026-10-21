@@ -1,4 +1,7 @@
 //! The Symbiot Agent (`symbiotd`) — increment 0 walking skeleton.
+pub mod action_reconciliation;
+pub mod file_recovery;
+pub mod docker_recovery;
 pub mod compat;
 pub mod redact;
 pub mod profiles;
@@ -8,6 +11,7 @@ pub mod alertcmd;
 pub mod cliout;
 pub mod config;
 pub mod dnsevent;
+pub mod devices;
 pub mod modules;
 pub mod netevent;
 pub mod netsource;
@@ -29,6 +33,7 @@ pub mod writeapi;
 pub mod tools;
 pub mod pairing;
 pub mod pipeline;
+pub mod portable_backup;
 pub mod proctree;
 pub mod plan;
 pub mod plancli;
@@ -36,3 +41,22 @@ pub mod response;
 pub mod rollup;
 pub mod rules;
 pub mod runtime;
+
+pub mod workspace;
+pub mod native_terminal;
+pub mod learning;
+pub mod traffic;
+pub mod capabilities;
+pub mod identity;
+pub mod geo;
+pub mod assessment_jobs;
+pub mod package_inventory;
+pub mod vulnerability_preview;
+pub mod assessment_freshness;
+pub mod content_generations;
+pub mod replay;
+
+pub mod instance;
+#[cfg(feature="ebpf")]pub mod tcp_capture;
+pub mod network_capture;
+pub mod relay;

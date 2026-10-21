@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+# Back up only a stopped GPT instance, including its encryption key.
+if [ "$1" = upgrade ] && [ -d /var/lib/symbiot-gpt ]; then
+    systemctl stop symbiot-gpt-agent.service
+    install -d -m 0700 /var/backups/symbiot-gpt
+    backup="/var/backups/symbiot-gpt/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ)-$$.tar"
+    (umask 077; tar -C /var/lib -cf "$backup" symbiot-gpt)
+fi

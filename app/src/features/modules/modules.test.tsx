@@ -3,8 +3,8 @@
 // What it must never do: imply a switch that does not exist, or let the
 // Agent's own warning about degraded capture go unseen.
 
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ModulesView } from "./ModulesView";
 import { moduleRows, surprising, switchesOf } from "./modules";
 import type { AgentStatus } from "../../contracts/types";
@@ -66,6 +66,167 @@ describe("moduleRows", () => {
 });
 
 describe("ModulesView", () => {
+  it("requires an explicit unverified acknowledgement before importing a local bundle", async () => {
+    const bundle = {
+      schema_version: 1, kind: "ioc_feed", version: "1.0.0",
+      generated_at: "2026-10-20T00:00:00Z",
+      entries: [{ type: "ip", value: "203.0.113.9" }],
+    };
+    const call = vi.fn(async (tool: string) => {
+      if (tool === "content.import") return { ok: true, output: { trust: "unverified", generation: "sha256:demo" } };
+      if (tool === "content.status") return { ok: true, output: { available: true, trust: "unverified", generation: "sha256:demo", kind: "ioc_feed", version: "1.0.0", entry_count: 1 } };
+      return { ok: true, output: { jobs: [] } };
+    });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    const file = new File([JSON.stringify(bundle)], "offline-ioc.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => JSON.stringify(bundle) });
+    fireEvent.change(screen.getByTestId("offline-content-file"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByText("Selected: offline-ioc.json")).toBeTruthy());
+    const submit = screen.getByTestId("import-offline-content") as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText(/not been signature-verified/));
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() => expect(call).toHaveBeenCalledWith("content.import", {
+      trust: "unverified", content: bundle,
+    }, { actor: "human" }));
+    expect(screen.getByTestId("active-content-generation").textContent).toContain("unverified");
+  });
+
+  it("offers configured signature verification before activating a signed bundle", async () => {
+    const bundle = { schema_version: 1, kind: "ioc_feed", version: "1.0.0",
+      generated_at: "2026-10-20T00:00:00Z", entries: [],
+      signature: { algorithm: "ed25519", key_id: "owner", value: "signed-bytes" } };
+    const call = vi.fn(async (tool: string) => tool === "content.status"
+      ? { ok: true, output: { available: false, verification_available: true } }
+      : tool === "content.import"
+        ? { ok: true, output: { trust: "verified", signing_key_id: "owner" } }
+        : { ok: true, output: { jobs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    await waitFor(() => expect(screen.getByText(/can verify bundles signed/)).toBeTruthy());
+    const file = new File([JSON.stringify(bundle)], "signed.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => JSON.stringify(bundle) });
+    fireEvent.change(screen.getByTestId("offline-content-file"), { target: { files: [file] } });
+    await waitFor(() => expect((screen.getByLabelText("Import trust") as HTMLSelectElement).value).toBe("verified"));
+    const submit = screen.getByTestId("import-offline-content") as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(call).toHaveBeenCalledWith("content.import", {
+      trust: "verified", content: bundle,
+    }, { actor: "human" }));
+  });
+
+  it("shows IOC and vulnerability generations independently", async () => {
+    const call = vi.fn(async (tool: string) => tool === "content.status"
+      ? { ok: true, output: { available: true, kind: "vulnerability_feed", generations: {
+          ioc_feed: { available: true, kind: "ioc_feed", version: "1.0.0", entry_count: 2, trust: "unverified", generation: "sha256:ioc" },
+          vulnerability_feed: { available: true, kind: "vulnerability_feed", version: "2.0.0", entry_count: 5, trust: "unverified", generation: "sha256:vuln" },
+        } } }
+      : { ok: true, output: { jobs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    const generations = await screen.findByTestId("active-content-generation");
+    expect(generations).toHaveTextContent("IOC feed 1.0.0");
+    expect(generations).toHaveTextContent("generation sha256:ioc");
+    expect(generations).toHaveTextContent("vulnerability feed 2.0.0");
+    expect(generations).toHaveTextContent("generation sha256:vuln");
+  });
+
+  it("starts a human-owned inventory job and renders persisted progress", async () => {
+    const job = {
+      id: "scan-demo", state: "running", processed: 50, total: 120,
+      source_completeness: "complete", observed_at: "2026-10-20T10:00:00Z",
+    };
+    const call = vi.fn(async (tool: string) => tool === "assessment.jobs.start"
+      ? { ok: true, output: { job } }
+      : tool === "assessment.jobs.get"
+        ? { ok: true, output: { job: { ...job, processed: 100 } } }
+        : { ok: true, output: { jobs: [job] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    fireEvent.click(screen.getByTestId("start-inventory-review"));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("assessment.jobs.start", { kind: "process_inventory" }, { actor: "human" }));
+    await waitFor(() => expect(screen.getByTestId("scan-job-scan-demo").textContent).toContain("100 of 120"));
+    expect(screen.getByText(/These are observations, not security verdicts/)).toBeTruthy();
+  });
+
+  it("starts a package review and keeps its evidence separate from a vulnerability pass", async () => {
+    const job = { id: "scan-packages", kind: "package_inventory", state: "completed",
+      processed: 120, total: 120, source_completeness: "complete",
+      result_completeness: "complete", observed_at: "2026-10-20T10:00:00Z" };
+    const call = vi.fn(async (tool: string) => tool === "assessment.jobs.start"
+      ? { ok: true, output: { job } }
+      : tool === "assessment.jobs.list" ? { ok: true, output: { jobs: [job] } }
+      : tool === "assessment.status" ? { ok: true, output: { status: "unknown",
+          checks: [{ id: "vulnerability_check", status: "unknown", reason: "No evaluator yet." }],
+          package_inventory: { job, freshness: "complete", counts_as_pass: false } } }
+      : { ok: true, output: {} });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    fireEvent.click(screen.getByTestId("start-package-review"));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("assessment.jobs.start",
+      { kind: "package_inventory" }, { actor: "human" }));
+    expect(await screen.findByTestId("package-inventory-status")).toHaveTextContent("120 of 120 packages recorded");
+    expect(screen.getByTestId("assessment-status")).toHaveTextContent("No check is counted as passing");
+    expect(screen.getByTestId("scan-job-scan-packages")).toHaveTextContent("Package inventory");
+  });
+
+  it("shows an apt advisory match as a bounded non-passing preview", async () => {
+    const call = vi.fn(async (tool: string) => tool === "assessment.status"
+      ? { ok: true, output: { status: "unknown", checks: [],
+          vulnerability_content: { available: true, trust: "unverified", entry_count: 1, generation: "g" },
+          package_inventory: { job: { id: "packages", processed: 1, total: 1,
+            observed_at: "2026-10-20T10:00:00Z" }, freshness: "complete" } } }
+      : tool === "vulnerability.preview" ? { ok: true, output: { available: true,
+          trust: "unverified", generation: "g", package_job_id: "packages", coverage: "bounded_preview", comparisons: 1,
+          matched_count: 1, truncated: false, package_freshness: { state: "current" },
+          content_freshness: { state: "current" }, counts_as_pass: false,
+          findings: [{ package: "demo", installed_version: "1.0", advisory: "TEST-1",
+            severity: "high", summary: "Update demo." }] } }
+      : { ok: true, output: { jobs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    const button = screen.getByTestId("preview-vulnerabilities") as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(call).toHaveBeenCalledWith("vulnerability.preview", {}, { actor: "human" }));
+    expect(screen.getByTestId("vulnerability-preview-result")).toHaveTextContent("demo 1.0 · TEST-1 · high");
+    expect(screen.getByTestId("vulnerability-preview-result")).toHaveTextContent("cannot establish a passing check");
+  });
+
+  it("shows a failed inventory review as incomplete with a new-review step", async () => {
+    const job = { id: "failed-demo", state: "failed", processed: 50, total: 75,
+      source_completeness: "complete", result_completeness: "incomplete",
+      observed_at: "2026-10-20T10:00:00Z",
+      failure: { code: "SOURCE_UNAVAILABLE", message: "Saved inventory evidence is missing or incomplete. Start a new review." } };
+    const call = vi.fn(async (tool: string) => tool === "assessment.jobs.list"
+      ? { ok: true, output: { jobs: [job] } }
+      : tool === "assessment.status"
+        ? { ok: true, output: { status: "unknown", available: false, checks: [],
+            inventory: { job, freshness: "incomplete", counts_as_pass: false } } }
+        : { ok: true, output: {} });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    const row = await screen.findByTestId("scan-job-failed-demo");
+    expect(row.textContent).toContain("50 of 75 programs recorded");
+    expect(row.textContent).toContain("Start a new review");
+    await waitFor(() => expect(screen.getByText(/Latest inventory evidence: incomplete · job failed/)).toBeTruthy());
+    expect(screen.getByTestId("assessment-status").textContent).toContain("No check is counted as passing");
+  });
+
+  it("labels a shortened completed inventory as incomplete evidence", async () => {
+    const job = { id: "shortened-demo", state: "completed", processed: 1, total: 1,
+      source_completeness: "complete", result_completeness: "incomplete",
+      truncated_item_count: 1, observed_at: "2026-10-20T10:00:00Z" };
+    const call = vi.fn(async (tool: string) => tool === "assessment.jobs.list"
+      ? { ok: true, output: { jobs: [job] } }
+      : tool === "assessment.status"
+        ? { ok: true, output: { status: "unknown", available: false, checks: [],
+            inventory: { job, freshness: "incomplete", counts_as_pass: false } } }
+        : { ok: true, output: {} });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    const row = await screen.findByTestId("scan-job-shortened-demo");
+    expect(row.textContent).toContain("saved evidence incomplete");
+    expect(row.textContent).toContain("1 program record was shortened");
+    await waitFor(() => expect(screen.getByText(/Latest inventory evidence: incomplete · job completed/)).toBeTruthy());
+    expect(screen.getByTestId("assessment-status").textContent).toContain("No check is counted as passing");
+  });
+
   it("shows the Agent's own note about degraded capture", () => {
     // "eBPF unavailable, using the /proc poller" is the single most important
     // sentence about what this Agent can see. It is the Agent's words, shown.
@@ -90,6 +251,61 @@ describe("ModulesView", () => {
     expect(screen.getByTestId("no-modules").textContent).toContain("No Agent is connected");
     rerender(<ModulesView status={status()} />);
     expect(screen.getByTestId("no-modules").textContent).toContain("Nothing is being recorded");
+  });
+
+  it("marks Docker event gaps for bounded local reconciliation", async () => {
+    const agent:any={call:vi.fn(async(tool:string)=>tool==="docker.status"?{ok:true,output:{available:false,daemon_available:true,uncertain:true}}:tool==="assessment.status"?{ok:true,output:{available:false,status:"unknown",checks:[]}}:tool==="docker.reconcile"?{ok:true,output:{available:true,status:"reconciled_after_gap",uncertain:false,counts:{observed:2}}}:{ok:true,output:{jobs:[]}})};
+    render(<ModulesView status={status()} agent={agent}/>);
+    expect(await screen.findByText(/no inventory exists yet/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Docker events were missed/));
+    fireEvent.click(screen.getByTestId("reconcile-docker"));
+    await waitFor(()=>expect(agent.call).toHaveBeenCalledWith("docker.reconcile",{gap_detected:true},{actor:"human"}));
+    expect(await screen.findByText(/Last inventory: 2 containers/)).toBeTruthy();
+  });
+
+  it("starts a local file baseline reconcile with explicit gap acknowledgement", async () => {
+    const agent:any={call:vi.fn(async(tool:string)=>tool==="file.baseline.status"?{ok:true,output:{available:false,uncertain:true}}:tool==="assessment.status"?{ok:true,output:{available:false,status:"unknown",checks:[]}}:tool==="file.baseline.reconcile"?{ok:true,output:{generation:"sha256:test",status:"reconciled_after_gap",uncertain:false,counts:{added:1,changed:0,removed:0}}}:{ok:true,output:{jobs:[]}})};
+    render(<ModulesView status={status()} agent={agent}/>);
+    fireEvent.change(screen.getByLabelText("Folders to reconcile"),{target:{value:"/tmp/symbiot-test"}});
+    fireEvent.click(screen.getByLabelText(/I missed file events/));
+    fireEvent.click(screen.getByTestId("reconcile-file-baseline"));
+    await waitFor(()=>expect(agent.call).toHaveBeenCalledWith("file.baseline.reconcile",{roots:["/tmp/symbiot-test"],gap_detected:true},{actor:"human"}));
+    expect(await screen.findByText(/Generation sha256:test/)).toBeTruthy();
+  });
+
+  it("requires explicit confirmation before deleting watched local baselines", async () => {
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+    const agent:any={call:vi.fn(async(tool:string)=>tool==="docker.status"?{ok:true,output:{available:true,daemon_available:true,count:2,continuous_watching:true}}:tool==="file.baseline.status"?{ok:true,output:{available:true,generation:"sha256:file",root_count:1,continuous_watching:true,counts:{added:0,changed:0,removed:0}}}:tool==="assessment.status"?{ok:true,output:{available:false,status:"unknown",checks:[]}}:tool==="docker.stop_watching"||tool==="file.baseline.stop_watching"?{ok:true,output:{stopped:true}}:{ok:true,output:{jobs:[]}})};
+    render(<ModulesView status={status()} agent={agent}/>);
+    fireEvent.click(await screen.findByTestId("stop-file-watching"));
+    fireEvent.click(await screen.findByTestId("stop-docker-watching"));
+    await waitFor(()=>expect(agent.call).toHaveBeenCalledWith("file.baseline.stop_watching",{},{actor:"human"}));
+    expect(agent.call).toHaveBeenCalledWith("docker.stop_watching",{},{actor:"human"});
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
+  });
+
+  it("reports unsupported assessment checks as unknown, never passing", async () => {
+    const agent:any={call:vi.fn(async (tool:string)=>tool==="assessment.status"?{ok:true,output:{available:false,status:"unknown",checks:[{id:"config_check",status:"unknown",reason:"No trusted assessment baseline is configured."}],vulnerability_content:{available:true,trust:"unverified",entry_count:12,consumed:false}}}:{ok:true,output:{jobs:[]}})};
+    render(<ModulesView status={status()} agent={agent}/>);
+    expect(await screen.findByTestId("assessment-status")).toHaveTextContent("unknown. No check is counted as passing");
+    expect(await screen.findByTestId("vulnerability-content-status")).toHaveTextContent("unverified, 12 entries");
+    expect(screen.getByTestId("vulnerability-content-status")).toHaveTextContent("cannot produce a pass");
+    expect(await screen.findByText(/No trusted assessment baseline/)).toBeTruthy();
+  });
+
+  it("shows stale assessment sources and asks for a new inventory review", async () => {
+    const agent: any = { call: vi.fn(async (tool: string) => tool === "assessment.status"
+      ? { ok: true, output: { available: false, status: "unknown", checks: [],
+          vulnerability_content: { available: true, trust: "verified", entry_count: 4,
+            consumed: false, freshness: { state: "stale", age_secs: 3000000 } },
+          inventory: { freshness: "stale", source_age: { state: "stale" },
+            counts_as_pass: false, job: { id: "old", state: "completed", observed_at: "old" } } } }
+      : { ok: true, output: { jobs: [] } }) };
+    render(<ModulesView status={status()} agent={agent} />);
+    expect(await screen.findByTestId("vulnerability-content-status")).toHaveTextContent("source stale");
+    expect(await screen.findByText(/older than 24 hours; start a new review/)).toBeTruthy();
+    expect(screen.getByTestId("assessment-status")).toHaveTextContent("No check is counted as passing");
   });
 
   it("names what the design has and this build does not", () => {

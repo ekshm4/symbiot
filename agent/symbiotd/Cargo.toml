@@ -23,6 +23,8 @@ ebpf-probe = { path = "../ebpf-probe", optional = true }
 symbiotd-common = { path = "../symbiotd-common", optional = true }
 aya = { version = "0.13", optional = true }
 serde_json = "1"
+libc = "0.2"
+maxminddb = "0.30"
 toml = "0.8"
 # `redaction` behaviour 5 — user-supplied patterns. The spec names this crate
 # and RE2 syntax, and that is the point: a hand-rolled matcher over an
@@ -34,6 +36,8 @@ regex = "1"
 # that silently produce the WRONG hash if one constant is mistyped, and the
 # hash is what a user compares against a vendor's published digest.
 sha2 = "0.10"
+ed25519-dalek = "2.2"
+chrono = { version = "0.4.44", default-features = false, features = ["std", "clock"] }
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
 serde_yaml = "0.9.34"
 serde = { version = "1.0.229", features = ["derive"] }

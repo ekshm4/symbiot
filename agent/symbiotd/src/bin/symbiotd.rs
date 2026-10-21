@@ -26,7 +26,7 @@ use symbiotd::{
     },
     store::{load_or_create_key, EventStore},
     subs::SubscriptionSet,
-    toolapi::{bind, group_gid, PipelineState, Server, Services},
+    toolapi::{bind_group, group_gid, PipelineState, Server, Services},
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -36,7 +36,10 @@ extern "C" {
 }
 
 fn arg(args: &[String], key: &str) -> Option<String> {
-    args.iter().position(|a| a == &format!("--{key}")).and_then(|i| args.get(i + 1)).cloned()
+    args.iter()
+        .position(|a| a == &format!("--{key}"))
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 fn main() {
@@ -45,12 +48,33 @@ fn main() {
         println!("symbiotd {VERSION}");
         return;
     }
+    if args.iter().any(|a| a == "--build-info") {
+        println!(
+            "{}",
+            serde_json::json!({"version":VERSION,"ebpf":cfg!(feature="ebpf"),"standalone_gpt":true,"ssh_stdio_relay":true})
+        );
+        return;
+    }
+    if args.iter().any(|a| a == "--relay") {
+        let socket = arg(&args, "socket").unwrap_or_else(|| symbiotd::instance::GPT_SOCKET.into());
+        if let Err(e) = symbiotd::relay::run(std::path::Path::new(&socket)) {
+            eprintln!("Cannot reach the Agent socket: {e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     // tool-registry behaviour 4.
     if let Some(dir) = arg(&args, "export-tools") {
         export_tools(&dir);
         return;
     }
     let dev = args.iter().any(|a| a == "--dev");
+    let gpt = args.iter().any(|a| a == "--gpt");
+    let socket_group = if gpt {
+        symbiotd::instance::GPT_GROUP
+    } else {
+        "symbiot"
+    };
     // In --dev everything lives under one directory, which SYMBIOT_DEV_DIR can
     // move. Without that, two --dev Agents collide on the same lock and socket,
     // so parallel integration tests would fight over them and all but one
@@ -66,7 +90,11 @@ fn main() {
     let lock_path = if dev {
         dev_dir.join("symbiotd.lock")
     } else {
-        PathBuf::from("/run/symbiot/symbiotd.lock")
+        PathBuf::from(if gpt {
+            symbiotd::instance::GPT_LOCK
+        } else {
+            "/run/symbiot/symbiotd.lock"
+        })
     };
     let _lock = log.run(Stage::Lock, || match ProcessLock::acquire(&lock_path) {
         Ok(l) => l,
@@ -96,7 +124,7 @@ fn main() {
     });
 
     let cfg = log.run(Stage::Config, || {
-        let path = arg(&args, "config").map(PathBuf::from);
+        let path = symbiotd::instance::config_path(arg(&args, "config"), gpt);
         let mut c = match config::load(path.as_deref()) {
             Ok(c) => c,
             Err(e) => {
@@ -104,6 +132,9 @@ fn main() {
                 std::process::exit(1);
             }
         };
+        if gpt {
+            symbiotd::instance::isolate(&mut c);
+        }
         if dev {
             c.storage.path = dev_dir.join("events.db");
             c.api.socket = dev_dir.join("symbiotd.sock");
@@ -142,16 +173,15 @@ fn main() {
             burst: cfg.capture.burst,
         })
     });
-    // Network capture. The eBPF network probe does not exist yet, and the
-    // Globe, the destinations cache and the per-process rollup were all built
-    // and then fed by nothing — so the user saw an empty map on a machine
-    // that was plainly using the network. This poller answers "what is this
-    // machine talking to" without root, and every event it emits says it came
-    // from a poll rather than a probe.
-    let mut netsource = symbiotd::netsource::NetSource::new(
-        "/proc",
+    let mut netsource = symbiotd::network_capture::NetworkCapture::start(
+        cfg.capture.network_enabled,
         cfg.capture.include_loopback,
     );
+
+    let mut devices = cfg
+        .capture
+        .device_enabled
+        .then(|| symbiotd::devices::DeviceSource::start("/sys"));
 
     // The pipeline state the read tools serve from. It was constructed empty
     // and never written to, which is why destinations.list and
@@ -171,12 +201,56 @@ fn main() {
     let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|_| "unknown".into());
-    let agent_id = "7c0e9f1c-0000-4000-8000-00000000c0de".to_string();
+    let agent_id = {
+        let g = store.lock().expect("store");
+        let module = g.module("runtime");
+        if let Some(id) = module
+            .get("agent_id")
+            .expect("agent identity")
+            .and_then(|v| v.as_str().map(str::to_owned))
+        {
+            id
+        } else {
+            let mut bytes = [0u8; 16];
+            use std::io::Read as _;
+            std::fs::File::open("/dev/urandom")
+                .and_then(|mut f| f.read_exact(&mut bytes))
+                .expect("random agent identity");
+            bytes[6] = (bytes[6] & 15) | 64;
+            bytes[8] = (bytes[8] & 63) | 128;
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let id = format!(
+                "{}-{}-{}-{}-{}",
+                &hex[..8],
+                &hex[8..12],
+                &hex[12..16],
+                &hex[16..20],
+                &hex[20..]
+            );
+            module
+                .put("agent_id", &serde_json::json!(id))
+                .expect("persist agent identity");
+            id
+        }
+    };
     let normalizer = Arc::new(Normalizer::new(
-        agent_id.clone(), VERSION, hostname.clone(), start_seq,
+        agent_id.clone(),
+        VERSION,
+        hostname.clone(),
+        start_seq,
     ));
 
-    log.run(Stage::Executor, || { /* the action executor is a later increment */ });
+    normalizer.set_rules(
+        symbiotd::redact::Rules::compile(&cfg.capture.custom_redaction).unwrap_or_else(|e| {
+            eprintln!("symbiotd: cannot initialize custom redaction: {e}");
+            std::process::exit(1)
+        }),
+    );
+
+    log.run(
+        Stage::Executor,
+        || { /* the action executor is a later increment */ },
+    );
 
     let live: Arc<Mutex<Vec<Arc<Mutex<SubscriptionSet>>>>> = Arc::new(Mutex::new(Vec::new()));
     let mut capture = log.run(Stage::Modules, || {
@@ -199,31 +273,49 @@ fn main() {
         c
     });
 
-    // behaviour 8: agent/start.
-    emit(&queue, &normalizer, runtime::start_event(VERSION, &kernel_release(), &normalize::now_rfc3339()));
+    health.update_module(netsource.status());
+    health.update_module(
+        devices
+            .as_ref()
+            .map(|d| d.status())
+            .unwrap_or_else(symbiotd::devices::disabled_status),
+    );
 
-    let descriptors = symbiotd::tools::load();
+    // behaviour 8: agent/start.
+    emit(
+        &queue,
+        &normalizer,
+        runtime::start_event(VERSION, &kernel_release(), &normalize::now_rfc3339()),
+    );
+
+    let descriptors = symbiotd::tools::load_from(if gpt {
+        "/usr/share/symbiot-gpt/tools"
+    } else {
+        "/usr/share/symbiot/tools"
+    });
     let registry = ToolRegistry::new(descriptors);
     for d in registry.disabled() {
         // tool-registry behaviour 3.
         eprintln!("symbiotd: tool {} disabled: {}", d.name, d.reason);
     }
 
-    let listener = log.run(Stage::ToolApi, || match bind(&cfg.api.socket) {
-        Ok((l, group_warning)) => {
-            if let Some(why) = group_warning {
-                // Loud, because the socket's mode alone looks correct while
-                // every non-root group member is still refused.
-                eprintln!(
-                    "symbiotd: WARNING the tool-API socket is not group-owned by \
-                     symbiot: {why}"
-                );
+    let listener = log.run(Stage::ToolApi, || {
+        match bind_group(&cfg.api.socket, socket_group) {
+            Ok((l, group_warning)) => {
+                if let Some(why) = group_warning {
+                    // Loud, because the socket's mode alone looks correct while
+                    // every non-root group member is still refused.
+                    eprintln!(
+                        "symbiotd: WARNING the tool-API socket is not group-owned by \
+                     {socket_group}: {why}"
+                    );
+                }
+                l
             }
-            l
-        }
-        Err(e) => {
-            eprintln!("symbiotd: cannot bind {}: {e}", cfg.api.socket.display());
-            std::process::exit(1);
+            Err(e) => {
+                eprintln!("symbiotd: cannot bind {}: {e}", cfg.api.socket.display());
+                std::process::exit(1);
+            }
         }
     });
 
@@ -233,20 +325,6 @@ fn main() {
     // rss_mb 0, which reads as a broken metric rather than a fresh one. CPU
     // stays 0 until a second sample, because a rate needs two points.
     health.sample_proc();
-
-    // behaviour 7: READY=1 only now that the socket is listening.
-    if runtime::sd_notify("READY=1") {
-        eprintln!("symbiotd: notified systemd READY=1");
-    }
-    println!(
-        "SYMBIOTD_READY {}",
-        serde_json::json!({
-            "socket": cfg.api.socket, "version": VERSION, "hostname": hostname,
-            "tools": registry.len(), "start_sequence": start_seq,
-            "startup_ms": started.elapsed().as_millis(),
-            "stages": log.order().iter().map(|s| s.name()).collect::<Vec<_>>(),
-        })
-    );
 
     // The write state is created HERE, not at the Services construction, so
     // the pipeline thread and the socket server share one: the rules write
@@ -258,6 +336,9 @@ fn main() {
         // block that never happened.
         w.privileged = unsafe { getuid() } == 0;
         w.capture = Some(health.clone());
+        w.effective_config = symbiotd::config::snapshot(&cfg);
+        w.content_trust_keys = cfg.content_trusted_keys.clone();
+        symbiotd::geo::initialize(cfg.source.as_deref());
         // The inbox from last time. A triage decision that does not survive a
         // restart is worse than losing the alert: the user dealt with it, and
         // it comes back demanding to be dealt with again, which is how a list
@@ -273,8 +354,10 @@ fn main() {
             let v = w.audit.verify();
             match v {
                 symbiotd::audit::VerifyResult::Ok if !w.audit.is_empty() => {
-                    eprintln!("symbiotd: {} audit records restored, chain verifies",
-                              w.audit.len());
+                    eprintln!(
+                        "symbiotd: {} audit records restored, chain verifies",
+                        w.audit.len()
+                    );
                 }
                 symbiotd::audit::VerifyResult::Ok => {}
                 symbiotd::audit::VerifyResult::Broken { .. } => {
@@ -291,6 +374,22 @@ fn main() {
             }
         }
         w.alert_store = Some(store.clone());
+        let workspace_root = std::env::var_os("SYMBIOT_WORKSPACE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("working directory"));
+        w.workspace = Arc::new(Mutex::new(
+            symbiotd::workspace::Workspace::open(store.clone(), workspace_root).unwrap_or_else(
+                |e| {
+                    eprintln!("symbiotd: desktop state could not be opened: {e}");
+                    std::process::exit(1)
+                },
+            ),
+        ));
+        if let Some(dir) = w.workspace.lock().expect("workspace").data["geo_directory"].as_str() {
+            if let Err(e) = symbiotd::geo::configure(std::path::Path::new(dir)) {
+                eprintln!("symbiotd: GeoIP directory unavailable: {e}");
+            }
+        }
         if !w.alerts.is_empty() {
             eprintln!("symbiotd: {} alerts restored", w.alerts.len());
         }
@@ -305,16 +404,30 @@ fn main() {
     let ruleset = {
         let mut rules = Vec::new();
         let mut disabled = Vec::new();
-        for dir in ["/usr/share/symbiot/rules", "rules"] {
-            let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        for dir in [
+            if gpt {
+                "/usr/share/symbiot-gpt/rules"
+            } else {
+                "/usr/share/symbiot/rules"
+            },
+            "rules",
+        ] {
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                continue;
+            };
             let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
             paths.sort();
             let mut found = false;
             for path in paths {
-                if !matches!(path.extension().and_then(|e| e.to_str()), Some("yaml" | "yml")) {
+                if !matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("yaml" | "yml")
+                ) {
                     continue;
                 }
-                let Ok(text) = std::fs::read_to_string(&path) else { continue };
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
                 let name = path.display().to_string();
                 let (ok, bad) = symbiotd::rules::parse_rules(&text, &name);
                 rules.extend(ok);
@@ -335,25 +448,53 @@ fn main() {
     // One home for the ruleset: the detect pass matches against it and
     // `rules.list` serves it, and two copies would be two answers to "which
     // rules are running".
-    write_state.lock().expect("write").rules = ruleset;
+    {
+        let mut w = write_state.lock().expect("write");
+        w.rules = ruleset;
+        symbiotd::writeapi::apply_rule_overrides(&mut w);
+    }
 
     let stopping = Arc::new(AtomicBool::new(false));
     // Behaviour 6: SIGHUP reloads config without a restart.
     let reload = Arc::new(AtomicBool::new(false));
     install_signals(stopping.clone(), Some(reload.clone()));
+    let file_watcher = std::thread::Builder::new()
+        .name("file-baseline-watcher".into())
+        .spawn({
+            let store = store.clone();
+            let write = write_state.clone();
+            let stopping = stopping.clone();
+            move || symbiotd::file_recovery::run_watcher(store, write, stopping)
+        })
+        .map_err(|e| eprintln!("symbiotd: cannot start file baseline watcher: {e}"))
+        .ok();
+    let docker_watcher = std::thread::Builder::new()
+        .name("docker-event-watcher".into())
+        .spawn({
+            let store = store.clone();
+            let write = write_state.clone();
+            let stopping = stopping.clone();
+            move || symbiotd::docker_recovery::run_watcher(store, write, stopping)
+        })
+        .map_err(|e| eprintln!("symbiotd: cannot start Docker event watcher: {e}"))
+        .ok();
 
     // ---- the pipeline: capture -> queue -> normalize -> store -> subscribers
     {
         let (queue, normalizer, store, health, live, stopping) = (
-            queue.clone(), normalizer.clone(), store.clone(), health.clone(),
-            live.clone(), stopping.clone(),
+            queue.clone(),
+            normalizer.clone(),
+            store.clone(),
+            health.clone(),
+            live.clone(),
+            stopping.clone(),
         );
         let (reload, cfg_path) = (reload.clone(), cfg.source.clone());
-        let (write_for_rules, agent_id_for_alerts) =
-            (write_state.clone(), agent_id.clone());
+        let (write_for_rules, agent_id_for_alerts) = (write_state.clone(), agent_id.clone());
         let (store_cfg, retain_store) = (cfg.storage.clone(), store.clone());
         std::thread::spawn(move || {
             let mut last_sample = Instant::now();
+            let mut last_process_scan = Instant::now() - Duration::from_millis(250);
             // Nothing pruned ANYTHING before this. `EventStore::prune` was
             // written and tested with no production caller, so the database
             // grew until the disk did — on a machine that is meant to run
@@ -372,8 +513,36 @@ fn main() {
                 if reload.swap(false, Ordering::Relaxed) {
                     match symbiotd::config::load(cfg_path.as_deref()) {
                         Ok(fresh) => {
+                            let redaction = match symbiotd::redact::Rules::compile(
+                                &fresh.capture.custom_redaction,
+                            ) {
+                                Ok(r) => r,
+                                Err(e) => {
+                                    eprintln!("symbiotd: keeping previous configuration; custom redaction failed: {e}");
+                                    continue;
+                                }
+                            };
+                            normalizer.set_rules(redaction);
                             let was = queue.rate_limit();
                             queue.set_rate_limit(fresh.capture.rate_limit_eps);
+                            netsource.reconfigure(
+                                fresh.capture.network_enabled,
+                                fresh.capture.include_loopback,
+                            );
+                            let mut w = write_for_rules.lock().expect("write");
+                            if fresh.capture.device_enabled != devices.is_some() {
+                                devices = fresh
+                                    .capture
+                                    .device_enabled
+                                    .then(|| symbiotd::devices::DeviceSource::start("/sys"));
+                            }
+                            w.effective_config["capture"]["device"]["enabled"] =
+                                serde_json::json!(fresh.capture.device_enabled);
+                            // Report only settings actually applied.
+                            w.effective_config["capture"]["rate_limit_eps"] =
+                                serde_json::json!(fresh.capture.rate_limit_eps);
+                            w.content_trust_keys = fresh.content_trusted_keys.clone();
+                            drop(w);
                             eprintln!(
                                 "symbiotd: SIGHUP reloaded config: rate_limit_eps {was} -> {}",
                                 queue.rate_limit()
@@ -388,42 +557,72 @@ fn main() {
                         // The running config is kept. A bad edit must not take
                         // capture down — that is the moment someone most needs
                         // it still running.
-                        Err(e) => eprintln!("symbiotd: SIGHUP reload failed, keeping the running config: {e}"),
+                        Err(e) => eprintln!(
+                            "symbiotd: SIGHUP reload failed, keeping the running config: {e}"
+                        ),
                     }
                 }
                 // Capture, through the redactor (P6: redact before write).
                 if !health.state().eq(&symbiotd::health::CaptureState::Paused) {
-                    for mut e in capture.poll(&normalize::now_rfc3339()) {
-                        if let Some(args) = e["process"]["args"].as_array() {
-                            let owned: Vec<String> = args
-                                .iter()
-                                .map(|a| a.as_str().unwrap_or("").to_string())
-                                .collect();
-                            let (clean, found) = redact_args("process.args", &owned);
-                            e["process"]["args"] = serde_json::json!(clean);
-                            if !found.is_empty() {
-                                e["symbiot"] = serde_json::json!({
-                                    "redactions": found.iter().map(|r| serde_json::json!(
-                                        {"field": r.field, "reason": r.reason})
-                                    ).collect::<Vec<_>>()
-                                });
+                    if last_process_scan.elapsed() >= Duration::from_millis(250) {
+                        last_process_scan = Instant::now();
+                        for mut e in capture.poll(&normalize::now_rfc3339()) {
+                            if let Some(args) = e["process"]["args"].as_array() {
+                                let owned: Vec<String> = args
+                                    .iter()
+                                    .map(|a| a.as_str().unwrap_or("").to_string())
+                                    .collect();
+                                let (clean, found) = redact_args("process.args", &owned);
+                                e["process"]["args"] = serde_json::json!(clean);
+                                if !found.is_empty() {
+                                    e["symbiot"] = serde_json::json!({
+                                        "redactions": found.iter().map(|r| serde_json::json!(
+                                            {"field": r.field, "reason": r.reason})
+                                        ).collect::<Vec<_>>()
+                                    });
+                                }
+                            }
+                            let cat = e["event"]["category"].as_str().unwrap_or("").to_string();
+                            let ty = e["event"]["type"].as_str().unwrap_or("").to_string();
+                            queue.emit(&cat, &ty, e);
+                        }
+
+                        if let Some(source) = devices.as_mut() {
+                            for e in source.poll(&normalize::now_rfc3339()) {
+                                let ty = e["event"]["type"]
+                                    .as_str()
+                                    .unwrap_or("connection")
+                                    .to_string();
+                                queue.emit("device", &ty, e);
                             }
                         }
-                        let cat = e["event"]["category"].as_str().unwrap_or("").to_string();
-                        let ty = e["event"]["type"].as_str().unwrap_or("").to_string();
-                        queue.emit(&cat, &ty, e);
                     }
-
-                    // Network, from /proc/net. Emitted through the same queue
-                    // and pipeline as process events, so nothing downstream
-                    // needs to know where they came from.
-                    for e in netsource.poll(&normalize::now_rfc3339()) {
+                    // Kernel TCP, or clearly labeled /proc fallback, through
+                    // the same redaction/storage path as every other source.
+                    for mut e in netsource.poll(&normalize::now_rfc3339()) {
+                        normalizer.redact_producer(&mut e);
                         observe_network(&pipeline_for_capture, &e, &normalize::now_rfc3339());
                         let cat = e["event"]["category"].as_str().unwrap_or("").to_string();
                         let ty = e["event"]["type"].as_str().unwrap_or("").to_string();
                         queue.emit(&cat, &ty, e);
                     }
                 }
+
+                if health.state() == symbiotd::health::CaptureState::Paused {
+                    if let Some(source) = devices.as_mut() {
+                        source.discard_pending();
+                    }
+                    // Keep kernel rings drained while paused so resuming never
+                    // publishes observations collected during the pause.
+                    let _ = netsource.poll(&normalize::now_rfc3339());
+                }
+                health.update_module(
+                    devices
+                        .as_ref()
+                        .map(|d| d.status())
+                        .unwrap_or_else(symbiotd::devices::disabled_status),
+                );
+                health.update_module(netsource.status());
 
                 // Drain, normalize, store, publish — one turn, in
                 // `pipeline::pump` so the ordering is testable. It used to be
@@ -449,7 +648,13 @@ fn main() {
                         agent_id: &agent_id_for_alerts,
                     };
                     let st = symbiotd::pipeline::pump(
-                        &queue, &normalizer, &store, &live, Some(&health), &now, Some(det),
+                        &queue,
+                        &normalizer,
+                        &store,
+                        &live,
+                        Some(&health),
+                        &now,
+                        Some(det),
                     );
                     // PUT IT BACK. Taken and not returned, the second turn
                     // would match against an empty ruleset and `rules.list`
@@ -510,7 +715,9 @@ fn main() {
                     last_retention = Instant::now();
                     let now = normalize::now_rfc3339();
                     let guard = retain_store.lock().expect("store");
-                    let size = std::fs::metadata(&store_cfg.path).map(|m| m.len()).unwrap_or(0);
+                    let size = std::fs::metadata(&store_cfg.path)
+                        .map(|m| m.len())
+                        .unwrap_or(0);
                     match guard.prune(
                         &now,
                         store_cfg.events_max_days,
@@ -549,9 +756,10 @@ fn main() {
                     }
                 }
 
-                health.set_queue_depth(queue.len() as u64);
-                let d = queue.drops();
-                health.record_drops(d.total);
+                let totals = queue.totals();
+                health.set_queue_depth(totals.depth as u64);
+                health.observe_queue_totals(totals.admitted, totals.dropped,
+                    totals.dropped_by_category);
                 if let Some(report) = queue.shedding_report(Duration::from_secs(10)) {
                     queue.emit("agent", "error", report);
                 }
@@ -566,7 +774,11 @@ fn main() {
                         runtime::sd_notify("WATCHDOG=1");
                     }
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(Duration::from_millis(if netsource.kernel_active() {
+                    5
+                } else {
+                    250
+                }));
             }
         });
     }
@@ -588,28 +800,60 @@ fn main() {
 
     // Accepting blocks; the signal handler sets `stopping` and closing the
     // listener is what releases it.
-    let gid = group_gid("symbiot");
+    let gid = group_gid(socket_group);
     if gid.is_none() && !dev {
-        eprintln!("symbiotd: WARNING group \"symbiot\" does not exist, so no \
-                   non-root user can connect");
+        eprintln!(
+            "symbiotd: WARNING group {socket_group} does not exist, so no \
+                   non-root user can connect"
+        );
     }
     // In --dev the group does not exist and the Agent is not root, so without
     // this nobody could connect to their own socket. Stated loudly because it
     // is a relaxation of the access rule behaviour 2 exists to enforce.
     let dev_uid = if dev {
         let uid = unsafe { getuid() };
-        eprintln!("symbiotd: --dev allows uid {uid} to connect directly \
-                   (group \"symbiot\" is not used)");
+        eprintln!(
+            "symbiotd: --dev allows uid {uid} to connect directly \
+                   (group \"symbiot\" is not used)"
+        );
         Some(uid)
     } else {
         None
     };
+    // behaviour 7: READY=1 only after services, rules and signal handlers are initialized.
+    if runtime::sd_notify("READY=1") {
+        eprintln!("symbiotd: notified systemd READY=1");
+    }
+    println!(
+        "SYMBIOTD_READY {}",
+        serde_json::json!({
+            "socket": cfg.api.socket, "version": VERSION, "hostname": server.services.hostname,
+            "tools": server.services.registry.len(), "start_sequence": start_seq,
+            "startup_ms": started.elapsed().as_millis(),
+            "stages": log.order().iter().map(|s| s.name()).collect::<Vec<_>>(),
+        })
+    );
+
     server.serve(listener, gid, dev_uid, stopping.clone());
 
     // ---- behaviour 5: reverse-order shutdown within 5 s.
     stopping.store(true, Ordering::Relaxed);
-    emit(&queue, &normalizer,
-         runtime::end_event(VERSION, &kernel_release(), started.elapsed(), &normalize::now_rfc3339()));
+    if let Some(watcher) = file_watcher {
+        let _ = watcher.join();
+    }
+    if let Some(watcher) = docker_watcher {
+        let _ = watcher.join();
+    }
+    emit(
+        &queue,
+        &normalizer,
+        runtime::end_event(
+            VERSION,
+            &kernel_release(),
+            started.elapsed(),
+            &normalize::now_rfc3339(),
+        ),
+    );
     let t = Instant::now();
     for stage in runtime::shutdown_order() {
         eprintln!("symbiotd: stopping {}", stage.name());
@@ -619,7 +863,10 @@ fn main() {
 }
 
 fn emit(queue: &Arc<EventQueue>, _n: &Arc<Normalizer>, producer: serde_json::Value) {
-    let cat = producer["event"]["category"].as_str().unwrap_or("").to_string();
+    let cat = producer["event"]["category"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     let ty = producer["event"]["type"].as_str().unwrap_or("").to_string();
     queue.emit(&cat, &ty, producer);
 }
@@ -654,61 +901,73 @@ fn export_tools(dir: &str) {
 /// This is the wiring that was missing: both structures were built and
 /// tested, and then nothing called them, so every tool that reads them
 /// answered zero.
-fn observe_network(
-    state: &Arc<Mutex<PipelineState>>,
-    e: &serde_json::Value,
-    now: &str,
-) {
+fn observe_network(state: &Arc<Mutex<PipelineState>>, e: &serde_json::Value, now: &str) {
     use symbiotd::destinations::{Observation, Program, Signals};
     use symbiotd::rollup::{Conn as RollupConn, Pid};
 
-    // Only a connection start carries a destination worth recording. A
-    // listen event has no peer and an end event's peer is already known.
-    if e["event"]["type"] != "connection" {
+    let kind = e["event"]["type"].as_str().unwrap_or("");
+    if !["connection", "end"].contains(&kind) {
         return;
     }
-    let Some(ip) = e["destination"]["ip"].as_str() else { return };
-    let pid = e["process"]["pid"].as_u64().unwrap_or(0) as u32;
-    let comm = e["process"]["name"].as_str().unwrap_or("unknown").to_string();
-
+    let Some(ip) = e["destination"]["ip"].as_str() else {
+        return;
+    };
+    let process = &e["process"];
+    let pid = process["pid"].as_u64().unwrap_or(0) as u32;
+    let start = process["start_ms"].as_u64();
+    let executable = process["executable"].as_str();
+    let hash = process["exe_hash"].as_str();
     let mut g = state.lock().expect("pipeline");
-    g.destinations.observe(Observation {
-        ip,
-        now,
-        bytes_out: 0,
-        bytes_in: 0,
-        country: None,
-        city: None,
-        asn: None,
-        as_org: None,
-        program: Some(Program { executable: comm.clone(), hash: None }),
-        domain: None,
-        // A first sighting is not a finding. The rules engine decides what is
-        // worth an alert; the cache only records what was seen.
-        signals: Signals::default(),
-    });
-
-    // The rollup needs a start time to tell a reused pid apart. /proc gives
-    // one, but a poller that missed the process start has nothing, so the
-    // poll count stands in — two different processes with the same pid will
-    // at least land in different buckets.
-    let start_ms = e["process"]["start_ms"].as_u64().unwrap_or(0);
-    let exe_hash = format!("comm:{comm}");
+    let bytes_out = e["source"]["bytes"].as_u64().unwrap_or(0);
+    let bytes_in = e["destination"]["bytes"].as_u64().unwrap_or(0);
+    if kind == "end" {
+        g.destinations.add_bytes(ip, bytes_out, bytes_in);
+    }
+    if kind == "connection" {
+        g.destinations.observe(Observation {
+            ip,
+            now,
+            bytes_out,
+            bytes_in,
+            country: None,
+            city: None,
+            asn: None,
+            as_org: None,
+            program: executable.map(|exe| Program {
+                executable: exe.to_owned(),
+                hash: hash.map(str::to_owned),
+            }),
+            domain: None,
+            signals: Signals::default(),
+        });
+    }
+    // Never invent a reusable process identity or an executable digest.
+    let Some(start_ms) = start.filter(|_| pid > 0 && process["identity_available"] == true) else {
+        return;
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
     let conn = RollupConn {
         pid: Pid { pid, start_ms },
-        exe: &comm,
-        exe_hash: &exe_hash,
+        exe: executable.unwrap_or("unknown executable"),
+        exe_hash: hash.unwrap_or(""),
         dest_ip: ip,
-        bytes_out: 0,
-        bytes_in: 0,
-        open: true,
-        now_ms: 0,
+        bytes_out,
+        bytes_in,
+        open: kind == "connection",
+        now_ms,
     };
-    // The rollup joins verdicts from the cache, so it needs both at once.
-    // Taking the cache out and putting it back is the cheapest way to hand
-    // the borrow checker two disjoint pieces of one struct.
     let dests = std::mem::take(&mut g.destinations);
     g.rollup.on_event(&conn, &dests);
+    if kind == "end"
+        && symbiotd::identity::read(std::path::Path::new("/proc"), pid)["start_ms"].as_u64()
+            != Some(start_ms)
+    {
+        g.rollup.on_exit(&conn.pid, now_ms);
+    }
+    g.rollup.fold_expired(now_ms, &dests);
     g.destinations = dests;
 }
 
@@ -735,8 +994,8 @@ fn install_signals(stopping: Arc<AtomicBool>, reload: Option<Arc<AtomicBool>>) {
     }
     unsafe {
         signal(15, handler); // SIGTERM
-        signal(2, handler);  // SIGINT
-        signal(1, hup);      // SIGHUP
+        signal(2, handler); // SIGINT
+        signal(1, hup); // SIGHUP
     }
     if let Some(flag) = reload {
         std::thread::spawn(move || loop {
@@ -754,8 +1013,10 @@ fn install_signals(stopping: Arc<AtomicBool>, reload: Option<Arc<AtomicBool>>) {
             // must not report code 5.
             stopping.store(true, Ordering::Relaxed);
             std::thread::sleep(runtime::SHUTDOWN_DEADLINE);
-            eprintln!("symbiotd: shutdown did not finish within {:?}; forcing exit",
-                      runtime::SHUTDOWN_DEADLINE);
+            eprintln!(
+                "symbiotd: shutdown did not finish within {:?}; forcing exit",
+                runtime::SHUTDOWN_DEADLINE
+            );
             std::process::exit(runtime::EXIT_SHUTDOWN_HUNG);
         }
         std::thread::sleep(Duration::from_millis(50));

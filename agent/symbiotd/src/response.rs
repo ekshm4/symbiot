@@ -89,16 +89,33 @@ impl Outcome {
     }
 }
 
-fn host_of(addr: &str) -> &str {
-    addr.split('/').next().unwrap_or(addr)
-}
-
-fn is_loopback(addr: &str) -> bool {
-    match host_of(addr).parse::<IpAddr>() {
-        Ok(IpAddr::V4(v)) => v.is_loopback(),
-        Ok(IpAddr::V6(v)) => v.is_loopback(),
-        Err(_) => false,
-    }
+/// A parsed network, never an nft expression. Host bits are canonicalized.
+#[derive(Clone,Copy,Debug)]
+struct Network { address:IpAddr,prefix:u8,explicit_prefix:bool }
+impl Network {
+ fn parse(text:&str)->Result<Self,Refusal>{
+  let invalid=||Refusal::InvalidArgs(format!("\"{text}\" is not an address or a CIDR range"));
+  let (host,prefix)=match text.split_once('/') {Some((h,p))=>(h,Some(p)),None=>(text,None)};
+  let mut address:IpAddr=host.parse().map_err(|_|invalid())?;
+  let bits=if address.is_ipv4(){32}else{128};
+  let mut prefix=match prefix {Some(p)if !p.is_empty()&&p.bytes().all(|b|b.is_ascii_digit())=>p.parse::<u8>().map_err(|_|invalid())?,Some(_)=>return Err(invalid()),None=>bits};
+  if prefix>bits{return Err(invalid())}
+  if let IpAddr::V6(v)=address {if let Some(v4)=v.to_ipv4_mapped(){if prefix<96{return Err(invalid())}address=IpAddr::V4(v4);prefix-=96;}}
+  address=match address {
+   IpAddr::V4(v)=>IpAddr::V4((u32::from(v)&if prefix==0{0}else{u32::MAX<<(32-prefix)}).into()),
+   IpAddr::V6(v)=>IpAddr::V6((u128::from(v)&if prefix==0{0}else{u128::MAX<<(128-prefix)}).into()),
+  };
+  Ok(Self{address,prefix,explicit_prefix:text.contains('/')})
+ }
+ fn overlaps(self,other:Self)->bool{
+  let p=self.prefix.min(other.prefix);match(self.address,other.address){
+   (IpAddr::V4(a),IpAddr::V4(b))=>(u32::from(a)^u32::from(b))&if p==0{0}else{u32::MAX<<(32-p)}==0,
+   (IpAddr::V6(a),IpAddr::V6(b))=>(u128::from(a)^u128::from(b))&if p==0{0}else{u128::MAX<<(128-p)}==0,
+   _=>false,
+  }
+ }
+ fn canonical(self)->String{if self.explicit_prefix{format!("{}/{}",self.address,self.prefix)}else{self.address.to_string()}}
+ fn includes_any(self,addresses:&[String])->bool{addresses.iter().filter_map(|a|Self::parse(a).ok()).any(|a|self.overlaps(a))}
 }
 
 /// Behaviour 2: the addresses that must never be blocked.
@@ -107,21 +124,14 @@ fn is_loopback(addr: &str) -> bool {
 /// reason says which — a refusal that only says CONFLICT leaves them
 /// retrying.
 pub fn block_guard(target: &str, env: &Environment) -> Result<(), Refusal> {
-    let host = host_of(target);
-    if host.parse::<IpAddr>().is_err() && !target.contains('/') {
-        return Err(Refusal::InvalidArgs(format!(
-            "\"{target}\" is not an address or a CIDR range"
-        )));
-    }
-    if is_loopback(target) {
+    let network=Network::parse(target)?;
+    if ["127.0.0.0/8","::1/128"].iter().any(|s|network.overlaps(Network::parse(s).expect("fixed network"))){
         return Err(Refusal::Conflict {
             what: format!("block {target}"),
-            why: "that is this machine talking to itself, and blocking it breaks \
-                  almost everything running on it"
-                .into(),
+            why: "that includes this machine talking to itself, and blocking it breaks almost everything running on it".into(),
         });
     }
-    if env.resolvers.iter().any(|r| r == host) {
+    if network.includes_any(&env.resolvers) {
         return Err(Refusal::Conflict {
             what: format!("block {target}"),
             why: "that is this machine's DNS resolver, and blocking it would take \
@@ -129,7 +139,7 @@ pub fn block_guard(target: &str, env: &Environment) -> Result<(), Refusal> {
                 .into(),
         });
     }
-    if env.gateways.iter().any(|g| g == host) {
+    if network.includes_any(&env.gateways) {
         return Err(Refusal::Conflict {
             what: format!("block {target}"),
             why: "that is the default gateway, and blocking it would cut off all \
@@ -137,7 +147,7 @@ pub fn block_guard(target: &str, env: &Environment) -> Result<(), Refusal> {
                 .into(),
         });
     }
-    if env.paired_apps.iter().any(|a| a == host) {
+    if network.includes_any(&env.paired_apps) {
         return Err(Refusal::Conflict {
             what: format!("block {target}"),
             why: "a paired Symbiot App is at that address, and blocking it would \
@@ -162,6 +172,8 @@ pub fn block_ip(
         )));
     }
     block_guard(target, env)?;
+    let target=Network::parse(target)?.canonical();
+    if duration_secs.is_some_and(|s|s==0||s.checked_mul(1000).is_none()){return Err(Refusal::InvalidArgs("duration_secs must be a positive number of seconds that fits in milliseconds".into()))}
 
     let timeout = duration_secs
         .map(|s| format!(" timeout {s}s"))
@@ -189,6 +201,8 @@ pub fn block_ip(
 }
 
 pub fn unblock_ip(target: &str, direction: &str, dry_run: bool) -> Result<Outcome, Refusal> {
+    let target=Network::parse(target)?.canonical();
+    if !matches!(direction,"in"|"out"|"both"){return Err(Refusal::InvalidArgs("direction must be in, out or both".into()))}
     Ok(Outcome {
         would: format!("unblock {target} ({direction})"),
         changes: vec![json!({
@@ -396,7 +410,7 @@ pub fn remove_file(
     }
     // Quarantining Symbiot's own storage or the quarantine store itself is a
     // way to lose the record.
-    for protected in ["/var/lib/symbiot", quarantine_dir] {
+    for protected in ["/var/lib/symbiot", "/var/lib/symbiot-gpt", quarantine_dir] {
         if path == protected || path.starts_with(&format!("{protected}/")) {
             return Err(Refusal::Conflict {
                 what: format!("quarantine {path}"),
@@ -433,7 +447,7 @@ pub fn restart_service(unit: &str, dry_run: bool) -> Result<Outcome, Refusal> {
     // With or without the suffix, and the bare name too — a guard that can be
     // stepped round by spelling is not a guard.
     let base = u.strip_suffix(".service").unwrap_or(u);
-    if base == "symbiotd" {
+    if matches!(base,"symbiotd"|"symbiot-gpt-agent") {
         return Err(Refusal::Conflict {
             what: format!("restart {unit}"),
             why: "that is Symbiot itself; restarting it from inside a plan would \

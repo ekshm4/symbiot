@@ -77,30 +77,56 @@ pub fn parse_stat(line: &str) -> Option<Proc> {
 /// A pid that disappears between the directory listing and the read is
 /// skipped, not an error: a process exiting while it is being enumerated is
 /// the normal case, not a fault.
-pub fn scan(proc_root: &Path, ticks_per_sec: u64) -> (Vec<Proc>, u64) {
+#[derive(Debug)]
+pub struct ScanReport {
+    pub processes: Vec<Proc>,
+    pub uptime_ticks: u64,
+    pub complete: bool,
+    pub skipped_unreadable: u64,
+}
+
+/// A single completed procfs enumeration. Processes that exit during the scan
+/// are normal churn; permission, parse, directory and uptime failures mark the
+/// snapshot incomplete so callers never turn a partial tree into a clean one.
+pub fn scan_report(proc_root: &Path, ticks_per_sec: u64) -> ScanReport {
     let mut procs = Vec::new();
-    let Ok(entries) = std::fs::read_dir(proc_root) else {
-        return (procs, 0);
+    let mut complete = true;
+    let mut skipped_unreadable = 0;
+    let entries = match std::fs::read_dir(proc_root) {
+        Ok(entries) => entries,
+        Err(_) => return ScanReport { processes: procs, uptime_ticks: 0, complete: false, skipped_unreadable: 1 },
     };
-    for e in entries.flatten() {
+    for entry in entries {
+        let e = match entry {
+            Ok(e) => e,
+            Err(_) => { complete = false; skipped_unreadable += 1; continue; }
+        };
         let name = e.file_name();
         let Some(s) = name.to_str() else { continue };
-        if !s.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        if let Ok(line) = std::fs::read_to_string(e.path().join("stat")) {
-            if let Some(p) = parse_stat(&line) {
-                procs.push(p);
-            }
+        if !s.bytes().all(|b| b.is_ascii_digit()) { continue; }
+        match std::fs::read_to_string(e.path().join("stat")) {
+            Ok(line) => match parse_stat(&line) {
+                Some(p) => procs.push(p),
+                None => { complete = false; skipped_unreadable += 1; }
+            },
+            // Exiting between readdir and stat is expected and does not make
+            // the completed inventory incomplete.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => { complete = false; skipped_unreadable += 1; }
         }
     }
-    let uptime_ticks = std::fs::read_to_string(proc_root.join("uptime"))
-        .ok()
-        .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
-        .map(|secs| (secs * ticks_per_sec as f64) as u64)
-        .unwrap_or(0);
+    let uptime_ticks = match std::fs::read_to_string(proc_root.join("uptime"))
+        .ok().and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok()) {
+        Some(secs) => (secs * ticks_per_sec as f64) as u64,
+        None => { complete = false; skipped_unreadable += 1; 0 }
+    };
     procs.sort_by_key(|p| p.pid);
-    (procs, uptime_ticks)
+    ScanReport { processes: procs, uptime_ticks, complete, skipped_unreadable }
+}
+
+pub fn scan(proc_root: &Path, ticks_per_sec: u64) -> (Vec<Proc>, u64) {
+    let r = scan_report(proc_root, ticks_per_sec);
+    (r.processes, r.uptime_ticks)
 }
 
 /// `ps`'s `%CPU`: the share of its own lifetime the process spent on a CPU.
@@ -204,12 +230,23 @@ pub const TICKS_PER_SEC: u64 = 100;
 
 /// The whole answer, ready for `ok(id, ...)`.
 pub fn tree(proc_root: &Path) -> Value {
-    let (procs, uptime) = scan(proc_root, TICKS_PER_SEC);
+    let ticks=ticks_per_second();
+    let scan=scan_report(proc_root, ticks);
+    let (procs, uptime) = (&scan.processes, scan.uptime_ticks);
+    let mut items=forest(procs,uptime,ticks);
+    fn decorate(nodes:&mut [Value],root:&Path){for node in nodes {let pid=node["pid"].as_u64().unwrap_or(0) as u32;let identity=crate::identity::read(root,pid);if let Some(fields)=identity.as_object(){for(k,v)in fields {node[k]=v.clone();}}if let Some(kids)=node["children"].as_array_mut(){decorate(kids,root);}}}
+    decorate(&mut items,proc_root);
     json!({
-        "items": forest(&procs, uptime, TICKS_PER_SEC),
+        "items": items,
         "process_count": procs.len(),
+        "complete": scan.complete,
+        "skipped_unreadable": scan.skipped_unreadable,
+        "observed_at": crate::normalize::now_rfc3339(),
         // Named so no caller mistakes the figure for a live sample. The App
         // shows it as a footnote; without it, "0.4%" reads as "right now".
         "cpu_basis": "lifetime_average",
     })
 }
+
+/// Read the host's clock frequency instead of assuming 100 ticks per second.
+pub fn ticks_per_second()->u64 {extern "C"{fn sysconf(name:i32)->i64;}let n=unsafe{sysconf(2)};if n>0{n as u64}else{TICKS_PER_SEC}}

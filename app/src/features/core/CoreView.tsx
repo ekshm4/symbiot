@@ -39,6 +39,12 @@ export function edgePath(a: CoreNode, b: CoreNode): string {
 export function CoreView(inputs: CoreInputs) {
   const { nodes, edges } = useMemo(() => coreModel(inputs), [inputs]);
   const stats = useMemo(() => coreStats(inputs), [inputs]);
+  const pipeline = inputs.status?.pipeline;
+  const counts = pipeline?.counts;
+  const lostByCategory = pipeline?.queue_dropped_by_category;
+  const lossDetails = lostByCategory && Object.entries(lostByCategory)
+    .filter(([, count]) => count > 0).map(([category, count]) => `${category}: ${count.toLocaleString()}`);
+  const known = (value: number | undefined) => value === undefined ? "unknown" : value.toLocaleString();
   const [selected, setSelected] = useState<string | null>(null);
   const byId = useMemo(
     () => Object.fromEntries(nodes.map((n) => [n.id, n])) as Record<string, CoreNode>,
@@ -53,6 +59,20 @@ export function CoreView(inputs: CoreInputs) {
         description="Everything this machine records, and every stage it passes through."
         aside={<StatRow stats={stats} />}
       />
+
+      <section className="card" aria-label="Event queue evidence" data-testid="core-queue-evidence"
+        style={{ marginBottom: "var(--sp-3)", padding: "var(--sp-3)" }}>
+        <strong className="t-body">What happened to incoming events</strong>
+        <p className="t-meta" style={{ margin: "var(--sp-1) 0 0", color: "var(--mut)" }}>
+          Since this Agent started: {known(counts?.queue_admitted)} entered the queue · {known(counts?.queue_dropped)} lost in the queue · {known(pipeline?.queue_depth)} waiting now.
+        </p>
+        <p className="t-meta" style={{ margin: "var(--sp-1) 0 0", color: "var(--mut)" }}>
+          {known(counts?.rejected)} rejected during normalization · {known(counts?.persisted)} saved locally · {known(counts?.subscriber_offers)} offered to connected views. Offers are not confirmed deliveries.
+        </p>
+        <p className="t-meta" style={{ margin: "var(--sp-1) 0 0", color: "var(--mut)" }}>
+          Queue loss by event category: {lossDetails ? (lossDetails.length ? lossDetails.join(" · ") : "none recorded") : "unavailable on this Agent"}. Source rate-limit drops shown in the diagram are counted separately.
+        </p>
+      </section>
 
       <div
         className="card"

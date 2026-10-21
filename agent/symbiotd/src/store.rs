@@ -190,6 +190,14 @@ pub struct EventStore {
     writes_stopped: std::cell::Cell<bool>,
 }
 
+#[cfg(test)]
+impl EventStore {
+    pub(crate) fn set_query_only_for_test(&self, enabled: bool) -> Result<(), StoreError> {
+        self.conn.pragma_update(None, "query_only", enabled)?;
+        Ok(())
+    }
+}
+
 /// Behaviour 5: a handle confined to ONE module's namespace. The namespace is
 /// fixed at construction and never read from the caller's arguments, so there
 /// is no key a module can pass that reaches another module's data.
@@ -353,7 +361,7 @@ impl EventStore {
     pub fn check_space(&self, free_pct: f64) -> Option<Value> {
         let was = self.writes_stopped.get();
         let now = if was {
-            free_pct < DISK_RESUME_PCT
+            free_pct <= DISK_RESUME_PCT
         } else {
             free_pct < DISK_STOP_PCT
         };
@@ -493,6 +501,34 @@ impl EventStore {
             .filter_map(Result::ok)
             .filter_map(|s| serde_json::from_str(&s).ok())
             .collect())
+    }
+
+    /// Read newest retained events without allowing a large record set to
+    /// become an unbounded replay allocation. Newest-first ordering matches
+    /// query(); the caller may reverse the bounded result for replay.
+    pub fn query_bounded(&self, limit: u64, after_sequence: u64, max_bytes: usize) -> Result<(Vec<Value>, bool), StoreError> {
+        let capped = limit.clamp(1, 1000) as i64;
+        let mut st = self.conn.prepare_cached(
+            "SELECT doc FROM events WHERE seq > ?1 ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![after_sequence as i64, capped], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        let mut used = 0usize;
+        let mut truncated = false;
+        for row in rows {
+            let doc = row?;
+            if used.saturating_add(doc.len()) > max_bytes { truncated = true; break; }
+            used += doc.len();
+            if let Ok(value) = serde_json::from_str(&doc) { out.push(value); }
+        }
+        Ok((out, truncated))
+    }
+
+    pub fn event_by_id(&self, id: &str) -> Result<Option<Value>, StoreError> {
+        // Parameterized lookup; labels cannot be attached to fabricated events.
+        let mut stmt = self.conn.prepare("SELECT doc FROM events WHERE id = ?1")?;
+        let mut rows = stmt.query(params![id])?;
+        match rows.next()? { Some(r) => Ok(serde_json::from_str(&r.get::<_, String>(0)?).ok()), None => Ok(None) }
     }
 
     pub fn count(&self) -> Result<u64, StoreError> {

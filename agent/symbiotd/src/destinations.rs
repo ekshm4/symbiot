@@ -240,6 +240,12 @@ impl Table {
         }
     }
 
+    /// Add measured close totals without inventing a second connection sighting.
+    pub fn add_bytes(&mut self,ip:&str,bytes_out:u64,bytes_in:u64)->bool{
+        let Some(record)=self.recs.get_mut(&Self::key_for(ip))else{return false};
+        record.bytes_out=record.bytes_out.saturating_add(bytes_out);record.bytes_in=record.bytes_in.saturating_add(bytes_in);true
+    }
+
     /// Behaviour 1: one connection, one upsert.
     pub fn observe(&mut self, o: Observation<'_>) -> Upserted {
         let key = Self::key_for(o.ip);
@@ -465,7 +471,7 @@ impl Table {
 
 /// Behaviour 7's wire shape for one record.
 pub fn to_json(r: &Record, computed: Option<Verdict>) -> Value {
-    json!({
+    let mut out=json!({
         "ip": r.ip,
         "aggregate": r.aggregate,
         "first_seen": r.first_seen,
@@ -482,7 +488,8 @@ pub fn to_json(r: &Record, computed: Option<Verdict>) -> Value {
         "verdict_source": if r.human_verdict.is_some() { "human" } else { "computed" },
         "reopened": r.reopened,
         "history": r.history,
-    })
+    });
+    crate::geo::enrich(&mut out);out
 }
 
 fn from_json(v: &Value) -> Option<(Record, Verdict)> {

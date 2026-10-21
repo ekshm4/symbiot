@@ -27,6 +27,7 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::time::Instant;
 
 use crate::rules::{get_path, Rule};
 
@@ -208,6 +209,7 @@ pub struct Alerts {
     /// someone said it was handled, and that is news.
     open_groups: HashMap<String, String>,
     next: u64,
+    correlations: crate::rules::Correlator,
 }
 
 impl Alerts {
@@ -481,6 +483,20 @@ pub fn detect(
     agent_id: &str,
     now: &str,
 ) -> Vec<Value> {
+    detect_at(alerts, rules, lists, batch, agent_id, now, Some(Instant::now()))
+}
+
+/// The live path uses processing time. Replay supplies an event-relative clock;
+/// an invalid replay timestamp passes None and cannot satisfy a timed rule.
+pub fn detect_at(
+    alerts: &mut Alerts,
+    rules: &crate::rules::RuleSet,
+    lists: &HashMap<String, Vec<String>>,
+    batch: &[Value],
+    agent_id: &str,
+    now: &str,
+    observed_at: Option<Instant>,
+) -> Vec<Value> {
     let mut out = Vec::new();
     for event in batch {
         let category = get_path(event, "event.category")
@@ -501,6 +517,23 @@ pub fn detect(
                 .any(|c| crate::rules::matches(c, event, lists))
             {
                 continue;
+            }
+            if let Some(correlation) = &rule.correlate {
+                let Some(when) = observed_at else { continue };
+                // JSON tuple encoding keeps rule IDs and missing group fields
+                // distinct without relying on separator characters in input.
+                let group: Vec<Value> = correlation.group_by.iter()
+                    .map(|path| get_path(event, path).cloned().unwrap_or(Value::Null))
+                    .collect();
+                let tuple = json!([rule.id, correlation.group_by, correlation.window,
+                    correlation.count_gte, correlation.distinct, group]).to_string();
+                let distinct = correlation.distinct.as_ref()
+                    .and_then(|path| get_path(event, path))
+                    .filter(|value| !value.is_null())
+                    .map(Value::to_string);
+                if !alerts.correlations.observe(tuple, correlation, distinct, when) {
+                    continue;
+                }
             }
             let (alert, is_new) = alerts.observe(rule, event, agent_id, now);
             // Only a NEW alert is published. A dedupe bumps a count, and

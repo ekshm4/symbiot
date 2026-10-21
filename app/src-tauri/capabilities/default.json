@@ -2,11 +2,15 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What the App's own title bar needs, and nothing else. A frameless window has no system controls, so the webview must be allowed to drive the window it is in — but only the window: no filesystem, no shell, no network permissions are granted here.",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",
+    "core:window:allow-close",
     "core:window:allow-maximize",
+    "core:window:allow-toggle-maximize",
     "core:window:allow-unmaximize",
     "core:window:allow-is-maximized",
     "core:window:allow-start-dragging",
@@ -16,6 +20,9 @@
     "core:window:allow-hide",
     "core:window:allow-show",
     "core:window:allow-unminimize",
-    "core:window:allow-set-focus"
+    "core:window:allow-set-focus",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify"
   ]
 }

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    getent group symbiot-gpt >/dev/null || addgroup --system symbiot-gpt
+    install -d -m 0700 /var/lib/symbiot-gpt /var/lib/symbiot-gpt/workspace
+    install -d -m 0750 -o root -g symbiot-gpt /etc/symbiot-gpt
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl enable --now symbiot-gpt-agent.service
+    fi
+    echo 'Grant a trusted desktop/SSH account access: sudo usermod -aG symbiot-gpt USER'
+    echo 'Log out and in after changing groups. No public Agent port was opened.'
+fi

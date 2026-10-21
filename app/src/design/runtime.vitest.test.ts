@@ -14,11 +14,68 @@ function connection() {
 afterEach(() => vi.useRealTimers());
 describe('replacement runtime', () => {
     it('loads observations and never replaces missing values with demo records', async () => { const c = connection(), r = new AppRuntime(async () => c.client, true); r.start(); await vi.waitFor(() => expect(r.snapshot.events.state).toBe('ready')); expect(r.snapshot.hostname).toBe('real-host'); expect(r.snapshot.events.value[0].process?.name).toBe('observed-program'); expect(dataModel(r.snapshot).EP).toEqual([]); expect(dataModel(r.snapshot).HOME).toBeNull(); r.stop(); });
+    it('retains the last complete inventory when a partial generation arrives', async () => {
+        const c = connection();
+        let treeCalls = 0;
+        c.rpc.mockImplementation(async (method: string, params?: any) => {
+            if (method === 'system.status') return status;
+            if (method === 'tools.call' && params?.tool === 'system_map.get_process_tree') {
+                treeCalls++;
+                if (treeCalls > 2) throw { data: { code: 'TRANSPORT' }, message: 'Agent disconnected' };
+                if (treeCalls === 2) return { items: [{ pid: 2, name: 'partial-only', children: [] }], inventory: { generation: 'agent-a:runtime:2', observed_at: '2026-10-20T08:00:03Z', completeness: 'incomplete', skipped_unreadable: 3, item_count: 1 } };
+                return { items: [{ pid: 1, name: 'init', children: [] }],
+                    inventory: { generation: 'agent-a:runtime:1', observed_at: '2026-10-20T08:00:00Z',
+                        completeness: 'complete', skipped_unreadable: 0, item_count: 1 } };
+            }
+            if (method === 'tools.call') return { items: [] };
+            if (method === 'events.query') return { items: [] };
+            if (method === 'tools.list') return { tools: [] };
+            return { items: [] };
+        });
+        const r = new AppRuntime(async () => c.client, true);
+        r.start();
+        await vi.waitFor(() => expect(r.snapshot.treeMeta.value?.generation).toBe('agent-a:runtime:1'));
+        expect(r.snapshot.treeMeta.value?.stale).toBe(false);
+        await r.refresh();
+        expect(r.snapshot.treeMeta.value?.generation).toBe('agent-a:runtime:1');
+        expect(r.snapshot.treeMeta.value?.stale).toBe(true);
+        expect(r.snapshot.tree.value[0]?.name).toBe('init');
+        await r.refresh();
+        expect(r.snapshot.tree.value[0]?.name).toBe('init');
+        r.stop();
+    });
+    it('retains the last complete inventory and marks it stale after transport failure', async () => {
+        const c = connection();
+        let treeCalls = 0;
+        c.rpc.mockImplementation(async (method: string, params?: any) => {
+            if (method === 'system.status') return status;
+            if (method === 'tools.call' && params?.tool === 'system_map.get_process_tree') {
+                treeCalls++;
+                if (treeCalls > 1) throw { data: { code: 'TRANSPORT' }, message: 'Agent disconnected' };
+                return { items: [{ pid: 1, name: 'init', children: [] }],
+                    inventory: { generation: 'agent-a:runtime:1', observed_at: '2026-10-20T08:00:00Z',
+                        completeness: 'complete', skipped_unreadable: 0, item_count: 1 } };
+            }
+            if (method === 'tools.call') return { items: [] };
+            if (method === 'events.query') return { items: [] };
+            if (method === 'tools.list') return { tools: [] };
+            return { items: [] };
+        });
+        const r = new AppRuntime(async () => c.client, true);
+        r.start();
+        await vi.waitFor(() => expect(r.snapshot.audit.state).toBe('ready'));
+        expect(r.snapshot.treeMeta.value?.generation).toBe('agent-a:runtime:1');
+        expect(r.snapshot.treeMeta.value?.stale).toBe(false);
+        await r.refresh();
+        expect(r.snapshot.treeMeta.value?.stale).toBe(true);
+        expect(r.snapshot.tree.value[0]?.name).toBe('init');
+        r.stop();
+    });
     it('deduplicates event pushes and retains chronological order', () => { const rows = mergeEvents([event('a', 1)], [event('a', 1), event('b', 2)]); expect(rows.map(e => e.event.id)).toEqual(['b', 'a']); });
     it('marks missing tools unavailable and preserves successful resources', async () => { const c = connection(); c.rpc.mockImplementation(async (method: string, params?: any) => { if (method === 'system.status')
         return status; if (method === 'tools.call' && params?.tool === 'destinations.list')
         throw { data: { code: 'NOT_FOUND' }, message: 'No destinations tool' }; return method === 'tools.call' ? { ok: true, output: { items: [] } } : { items: [] }; }); const r = new AppRuntime(async () => c.client, true); r.start(); await vi.waitFor(() => expect(r.snapshot.destinations.state).toBe('unavailable')); expect(r.snapshot.tree.state).toBe('ready'); expect(r.snapshot.destinations.error).toContain('NOT_FOUND'); r.stop(); });
-    it('proposing an action never confirms it', async () => { const c = connection(), r = new AppRuntime(async () => c.client, true); r.start(); await vi.waitFor(() => expect(r.snapshot.connection).toBe('connected')); await r.propose('Block observed address', [{ tool: 'response.block_ip', args: { ip: '192.0.2.5' } }]); expect(c.rpc.mock.calls.some(([method]) => method === 'actions.confirm')).toBe(false); r.stop(); });
+    it('proposing an action never confirms it', async () => { const c = connection(), r = new AppRuntime(async () => c.client, true); r.start(); await vi.waitFor(() => expect(r.snapshot.connection).toBe('connected')); const result=await r.propose('Block observed address', [{ tool: 'response.block_ip', args: { ip: '192.0.2.5' } }]); expect(result.plan._agentId).toBe('test'); expect(c.rpc.mock.calls.some(([method]) => method === 'actions.confirm')).toBe(false); r.stop(); });
     it('reconnects after a disconnect and deduplicates replayed events', async () => { vi.useFakeTimers(); const first = connection(), second = connection(), connect = vi.fn().mockResolvedValueOnce(first.client).mockResolvedValue(second.client), r = new AppRuntime(connect, true); r.start(); await vi.advanceTimersByTimeAsync(0); first.offline(); expect(r.snapshot.connection).toBe('offline'); await vi.advanceTimersByTimeAsync(1000); expect(connect).toHaveBeenCalledTimes(2); second.push([event('a', 1), event('b', 2)]); expect(r.snapshot.events.value.map(e => e.event.id)).toEqual(['b', 'a']); r.stop(); expect(first.client.dispose).toHaveBeenCalled(); expect(second.client.dispose).toHaveBeenCalled(); });
     it('ignores responses from a connection stopped during a load', async () => { const c = connection(); let release: (v: any) => void = () => { }; c.rpc.mockImplementation(async (method: string) => method === 'system.status' ? new Promise(resolve => release = resolve) : { items: [] }); const r = new AppRuntime(async () => c.client, true); r.start(); await Promise.resolve(); r.stop(); release(status); await Promise.resolve(); await Promise.resolve(); expect(r.snapshot.events.value).toEqual([]); });
     it('does not invent coordinates, CPU or signatures', () => { const snap = initialSnapshot(); snap.destinations.value = [{ ip: '192.0.2.4', times_seen: 3, geo: { city: 'Known city', country: 'XX' } }]; snap.tree.value = [{ pid: 5, name: 'process', children: [] }]; const d = dataModel(snap); expect(d.EP[0].lat).toBeNull(); expect(d.EP[0].lon).toBeNull(); expect(d.TREE[0].cpu).toBe('—'); expect(d.TREE[0].signed).toBeNull(); });
@@ -34,4 +91,15 @@ it('offers a backend undo only for a step that was applied', () => {
  const propose=vi.fn();const host={state:{snapshot,screen:'plans',mode:'Simple',pos:{},gTab:'Endpoints',gQuery:'',sortDir:{events:'desc',audit:'desc'},evQ:'',evTab:'all',ruleQ:'',audQ:'',audTab:'all',lane:'net'},setState:vi.fn(),go:vi.fn(),ask:vi.fn(),propose} as unknown as Host;
  const model=makeModels(host);expect(model.planSteps[0].canUndo).toBe(true);model.planSteps[0].undo();expect(propose).toHaveBeenCalledWith(expect.stringContaining('Undo'),[{tool:'destinations.set_verdict',args:{ip:'192.0.2.45',verdict:'watch'}}]);
  snapshot.plans.value[0].steps[0].result.applied=false;expect(makeModels(host).planSteps[0].canUndo).toBe(false);
+});
+
+it('clears observations and ignores old pushes when selecting another machine',async()=>{
+ const local=connection(),remote=connection();Object.defineProperty(remote.client,'id',{value:'remote-agent'});remote.client.info.hostname='office-pc';
+ const remoteTarget={kind:'ssh' as const,host:'office',user:'owner',port:22};
+ const connect=vi.fn(async(target:any)=>target.kind==='ssh'?remote.client:local.client),r=new AppRuntime(connect,true);
+ r.start();await vi.waitFor(()=>expect(r.snapshot.events.state).toBe('ready'));
+ const switching=r.selectTarget(remoteTarget);expect(r.snapshot.events.value).toEqual([]);expect(r.snapshot.alerts.value).toEqual([]);
+ await switching;local.push([event('wrong-machine',9)]);expect(r.snapshot.events.value.some(e=>e.event.id==='wrong-machine')).toBe(false);
+ expect(r.snapshot.hostname).toBe('office-pc');expect(connect).toHaveBeenLastCalledWith(remoteTarget);
+ r.stop();
 });

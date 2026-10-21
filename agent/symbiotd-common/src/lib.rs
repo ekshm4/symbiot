@@ -132,3 +132,5 @@ pub struct ProcEvent {
 // it must stay `no_std` and must not depend on aya — putting std-and-aya code
 // behind a feature flag in a no_std crate means every build has to remember
 // which half it is compiling.
+
+pub mod network;

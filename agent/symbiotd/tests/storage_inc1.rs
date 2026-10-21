@@ -194,10 +194,12 @@ fn disk_full_pause_resume() {
     s.insert_batch(&[ev(4, "2026-10-08T00:00:00Z")]).expect("writes work again");
     assert_eq!(s.count().expect("count"), 2);
 
-    // Exactly at the boundaries: 2.0 is not "below 2", 5.0 is not "below 5".
+    // Exactly at the boundaries: stop below 2%, resume strictly above 5%.
     assert!(s.check_space(2.0).is_none(), "2.0% free is not below 2%");
     assert!(!s.writes_stopped());
     s.check_space(1.0).expect("closed");
-    assert!(s.check_space(5.0).is_some(), "5.0% free is not below 5%, so it reopens");
+    assert!(s.check_space(5.0).is_none(), "exactly 5% must not reopen the gate");
+    assert!(s.writes_stopped());
+    assert!(s.check_space(5.01).is_some(), "above 5% reopens the gate");
     assert!(!s.writes_stopped());
 }

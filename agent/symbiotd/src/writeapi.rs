@@ -44,9 +44,9 @@ use std::time::Duration;
 
 use crate::audit::AuditLog;
 use crate::destinations::Table;
-use crate::plan::{self, Effect, Plan, PlanError, StepRequest, ToolFacts, ToolOutcome};
 use crate::health::Health;
 use crate::pairing::Pairing;
+use crate::plan::{self, Effect, Plan, PlanError, StepRequest, ToolFacts, ToolOutcome};
 use crate::profiles::{Gate, ProfileSet};
 use crate::response::{self, Environment};
 
@@ -92,6 +92,27 @@ pub fn write_facts(name: &str) -> Option<ToolFacts> {
         // back.
         "capture.pause" => ("capture_change", Effect::Write, true, true),
         "capture.resume" => ("capture_change", Effect::Write, true, true),
+        "privacy.set_enabled" | "rules.set_enabled" => ("policy_change", Effect::Write, true, true),
+        "traffic.start" | "traffic.stop" => ("config_change", Effect::Write, false, true),
+        "ml.set_label" => ("model_change", Effect::Write, false, true),
+        "docker.reconcile" | "docker.stop_watching" => {
+            ("config_change", Effect::Write, false, false)
+        }
+        "file.baseline.reconcile" | "file.baseline.stop_watching" => {
+            ("config_change", Effect::Write, false, false)
+        }
+        "assessment.jobs.start" => ("config_change", Effect::Write, false, false),
+        "content.import" => ("config_change", Effect::Write, false, false),
+        "ml.train" | "ml.cancel_training" | "ml.activate_model" => {
+            ("model_change", Effect::Write, false, true)
+        }
+        "geo.configure" | "geo.set_home" | "geo.clear_home" => {
+            ("config_change", Effect::Write, false, true)
+        }
+        "profiles.set_active" => ("config_change", Effect::Destructive, false, true),
+        "terminal.run" => ("shell_exec", Effect::Destructive, false, true),
+        "checkpoints.create" | "canvas.save" => ("config_change", Effect::Write, false, true),
+        "checkpoints.restore" => ("file_write", Effect::Destructive, false, true),
         _ => return None,
     };
     Some(ToolFacts {
@@ -122,6 +143,14 @@ pub fn write_facts(name: &str) -> Option<ToolFacts> {
 fn describe(tool: &str, args: &Value) -> String {
     let ip = args["ip"].as_str().unwrap_or("that address");
     match tool {
+        "profiles.set_active" => format!(
+            "switch the execution profile to {} for this Agent session",
+            args["name"].as_str().unwrap_or("unknown")
+        ),
+        "terminal.run" => format!(
+            "run this command as the Agent user in its workspace: {}",
+            crate::workspace::clean(&args["command"])
+        ),
         "destinations.set_verdict" => {
             let what = match args["verdict"].as_str() {
                 Some("ok") => "fine",
@@ -131,8 +160,10 @@ fn describe(tool: &str, args: &Value) -> String {
                 // gets here, quote it rather than inventing a word for it.
                 other => return format!("mark {ip} as {}", other.unwrap_or("?")),
             };
-            format!("mark {ip} as {what} — this changes what Symbiot shows, \
-                     not what the machine does")
+            format!(
+                "mark {ip} as {what} — this changes what Symbiot shows, \
+                     not what the machine does"
+            )
         }
         "response.block_ip" => {
             let dir = match args["direction"].as_str().unwrap_or("both") {
@@ -222,6 +253,10 @@ pub struct WriteState {
     /// it over the socket. Two copies would be two answers to "which rules
     /// are running".
     pub rules: crate::rules::RuleSet,
+    pub workspace: crate::workspace::Shared,
+    pub base_rules: Option<Vec<crate::rules::Rule>>,
+    pub effective_config: Value,
+    pub content_trust_keys: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for WriteState {
@@ -238,6 +273,12 @@ impl Default for WriteState {
             alerts: crate::alert::Alerts::default(),
             alert_store: None,
             rules: crate::rules::RuleSet::new(Vec::new(), Vec::new()),
+            base_rules: None,
+            effective_config: json!({}),
+            content_trust_keys: std::collections::BTreeMap::new(),
+            workspace: std::sync::Arc::new(std::sync::Mutex::new(
+                crate::workspace::Workspace::default(),
+            )),
         }
     }
 }
@@ -248,7 +289,11 @@ const MAX_PLANS: usize = 64;
 
 impl WriteState {
     fn new_id(&mut self) -> String {
-        let id = format!("plan-{:04}", self.next_id);
+        let epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let id = format!("plan-{}-{epoch}-{:04}", std::process::id(), self.next_id);
         self.next_id += 1;
         id
     }
@@ -290,7 +335,11 @@ pub struct WriteError {
 }
 
 fn invalid(message: impl Into<String>) -> WriteError {
-    WriteError { message: message.into(), code: "INVALID_ARGS", step: None }
+    WriteError {
+        message: message.into(),
+        code: "INVALID_ARGS",
+        step: None,
+    }
 }
 
 impl From<PlanError> for WriteError {
@@ -303,7 +352,59 @@ impl From<PlanError> for WriteError {
     }
 }
 
-/// `actions.plan`: validate, gate, and run as far as the gates already allow.
+/// Explicit local-human input runs on the Run gesture. AI uses plan/confirm.
+pub fn run_manual_command(
+    st: &mut WriteState,
+    actor: &str,
+    args: &Value,
+    now: &str,
+) -> Result<Value, WriteError> {
+    if crate::toolapi::actor_kind(actor) != "human" {
+        return Err(WriteError{message:"Only the local desktop user can run a command directly. AI commands require a plan and approval.".into(),code:"DENIED_BY_ACTOR",step:None});
+    }
+    if st.profiles.active().gate_for("shell_exec") == Gate::Denied {
+        return Err(WriteError {
+            message: "The active execution profile does not permit shell commands.".into(),
+            code: "DENIED_BY_PROFILE",
+            step: None,
+        });
+    }
+    st.audit.append(
+        "terminal.requested",
+        "",
+        actor,
+        now,
+        crate::workspace::clean(&json!({"command":args["command"],"source":"human_input"})),
+    );
+    match crate::workspace::execute(&st.workspace, "terminal.run", args, actor, false) {
+        Ok(result) => {
+            st.audit.append(
+                "terminal.started",
+                result["command_id"].as_str().unwrap_or(""),
+                actor,
+                now,
+                result.clone(),
+            );
+            Ok(result)
+        }
+        Err(message) => {
+            st.audit.append(
+                "terminal.failed",
+                "",
+                actor,
+                now,
+                crate::workspace::clean(&json!({"reason":message})),
+            );
+            Err(WriteError {
+                message,
+                code: "INTERNAL",
+                step: None,
+            })
+        }
+    }
+}
+
+/// Create, validate and gate an action plan.
 ///
 /// A step gated `auto` runs here — "auto" means the profile, the effect and
 /// the actor all permit it without asking, so stopping to ask anyway would
@@ -320,6 +421,21 @@ pub fn create(
     now: &str,
     dests: &mut Table,
 ) -> Result<Value, WriteError> {
+    create_with_before_run(st, actor, params, now, dests, |_| Ok(()))
+}
+
+/// Persist an intent before the automatic part of a newly created plan runs.
+pub fn create_with_before_run<F>(
+    st: &mut WriteState,
+    actor: &str,
+    params: &Value,
+    now: &str,
+    dests: &mut Table,
+    before_run: F,
+) -> Result<Value, WriteError>
+where
+    F: FnOnce(&str) -> Result<(), WriteError>,
+{
     let steps = params["steps"]
         .as_array()
         .ok_or_else(|| invalid("steps must be an array"))?;
@@ -334,7 +450,10 @@ pub fn create(
         requests.push(StepRequest {
             // A caller may name its steps; otherwise they are numbered, so
             // every step has an id to confirm by.
-            id: s["id"].as_str().unwrap_or(&format!("s{}", i + 1)).to_string(),
+            id: s["id"]
+                .as_str()
+                .unwrap_or(&format!("s{}", i + 1))
+                .to_string(),
             tool: tool.to_string(),
             args: s.get("args").cloned().unwrap_or(json!({})),
             declared_effect: s["effect"].as_str().and_then(Effect::parse),
@@ -343,8 +462,14 @@ pub fn create(
 
     let id = st.new_id();
     let dry_run = params["dry_run"].as_bool().unwrap_or(false);
-    let mut plan =
-        Plan::build(&id, actor, &requests, &write_facts, st.profiles.active(), dry_run)?;
+    let mut plan = Plan::build(
+        &id,
+        actor,
+        &requests,
+        &write_facts,
+        st.profiles.active(),
+        dry_run,
+    )?;
 
     // §1's header fields. `goal` is the caller's own words — the request the
     // plan came from — and it is NOT invented when absent: an empty goal
@@ -361,16 +486,26 @@ pub fn create(
         // The enum is §1's. An unknown source is refused rather than stored,
         // because `source` is what the App uses to decide whether a plan was
         // a person's own idea.
-        const SOURCES: [&str; 7] = ["user_request", "alert", "rule", "copilot_draft",
-                                    "operator", "canvas", "remote"];
+        const SOURCES: [&str; 7] = [
+            "user_request",
+            "alert",
+            "rule",
+            "copilot_draft",
+            "operator",
+            "canvas",
+            "remote",
+        ];
         if !SOURCES.contains(&src) {
-            return Err(invalid(format!("source \"{src}\" is not one of {SOURCES:?}")));
+            return Err(invalid(format!(
+                "source \"{src}\" is not one of {SOURCES:?}"
+            )));
         }
         plan.source = src.to_string();
     }
     if let Some(a) = params["alert_id"].as_str() {
         plan.alert_id = Some(a.to_string());
     }
+    let auto_execution = !dry_run && plan.steps.first().is_some_and(|step| step.gate == Gate::Auto);
     st.audit.append(
         "plan.created",
         &id,
@@ -379,8 +514,17 @@ pub fn create(
         json!({"steps": plan.steps.len(), "dry_run": dry_run,
                "profile": st.profiles.active_name()}),
     );
-    st.plans.insert(id.clone(), Held { plan, results: HashMap::new() });
+    st.plans.insert(
+        id.clone(),
+        Held {
+            plan,
+            results: HashMap::new(),
+        },
+    );
     st.evict();
+    // Preview-only and confirmation-only plans have no effect to reconcile.
+    // An auto-gated step requires a durable intent before `run` reaches it.
+    if auto_execution { before_run(&id)?; }
     // Then run what needs no permission. `advance` is what stops at the first
     // gate, so this cannot run a step that was waiting for a human.
     run(st, actor, &id, now, dests)
@@ -388,9 +532,11 @@ pub fn create(
 
 fn held<'a>(st: &'a mut WriteState, params: &Value) -> Result<&'a mut Held, WriteError> {
     let id = params["plan"].as_str().unwrap_or("");
-    st.plans
-        .get_mut(id)
-        .ok_or(WriteError { message: format!("no plan {id}"), code: "NOT_FOUND", step: None })
+    st.plans.get_mut(id).ok_or(WriteError {
+        message: format!("no plan {id}"),
+        code: "NOT_FOUND",
+        step: None,
+    })
 }
 
 /// `actions.confirm`: a human agrees to a step, and the step then runs.
@@ -407,10 +553,30 @@ pub fn confirm(
 ) -> Result<Value, WriteError> {
     // Read before the mutable borrow of the plan, because the audit append
     // below needs the state too.
-    let profile = st.profiles.active_name().to_string();
+    let active = st.profiles.active().clone();
+    let profile = active.name.clone();
     let h = held(st, params)?;
+    h.plan.reevaluate(&active);
     let all = params["all_non_destructive"].as_bool().unwrap_or(false);
     let step = params["step"].as_str();
+    let denied = h
+        .plan
+        .steps
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.state,
+                crate::plan::StepState::Pending | crate::plan::StepState::AwaitingConfirm
+            )
+        })
+        .find(|s| s.gate == Gate::Denied && (all || step.map_or(true, |id| s.id == id)));
+    if let Some(s) = denied {
+        return Err(WriteError {
+            message: format!("The active profile denies {}", s.tool),
+            code: "DENIED_BY_PROFILE",
+            step: Some(s.id.clone()),
+        });
+    }
     let confirmed = h.plan.confirm(actor, step, all)?;
     let plan_id = h.plan.id.clone();
     st.audit.append(
@@ -447,6 +613,8 @@ fn run(
     // the capture thread, so taking it would leave the daemon's own state
     // somewhere else for the duration of the run.
     let capture = st.capture.clone();
+    let workspace = st.workspace.clone();
+    let mut profiles = st.profiles.clone();
     let h = held(st, &json!({"plan": plan_id}))?;
     let dry_run = h.plan.dry_run;
 
@@ -469,6 +637,8 @@ fn run(
             capture: capture.as_deref(),
             env: &env,
             privileged,
+            workspace: &workspace,
+            profiles: &mut profiles,
         });
         let took = started.elapsed();
         match r {
@@ -498,7 +668,12 @@ fn run(
         }
     };
 
-    let changes = plan::advance(&mut h.plan, &mut plan::Run { invoke: &mut invoke });
+    let changes = plan::advance(
+        &mut h.plan,
+        &mut plan::Run {
+            invoke: &mut invoke,
+        },
+    );
     // The invoker goes first: it borrows `results`, `done` and `pairing`, and
     // every one of them is read below.
     drop(invoke);
@@ -508,6 +683,8 @@ fn run(
         h.results.insert(sid, v);
     }
     st.pairing = pairing;
+    apply_rule_overrides(st);
+    st.profiles = profiles;
     let step_states: Vec<Value> = changes
         .into_iter()
         .map(|(id, s)| json!({"step": id, "state": s.as_str()}))
@@ -515,7 +692,11 @@ fn run(
 
     for d in &done {
         st.audit.append(
-            if d["ok"].as_bool() == Some(true) { "step.ran" } else { "step.failed" },
+            if d["ok"].as_bool() == Some(true) {
+                "step.ran"
+            } else {
+                "step.failed"
+            },
             &plan_id,
             actor,
             now,
@@ -536,7 +717,8 @@ pub fn cancel(
     h.plan.cancel();
     let out = h.plan.to_json();
     let plan_id = h.plan.id.clone();
-    st.audit.append("plan.cancelled", &plan_id, actor, now, json!({}));
+    st.audit
+        .append("plan.cancelled", &plan_id, actor, now, json!({}));
     Ok(out)
 }
 
@@ -553,6 +735,22 @@ pub fn step_control(
     now: &str,
     dests: &mut Table,
 ) -> Result<Value, WriteError> {
+    step_control_with_before_run(st, actor, method, params, now, dests, |_, _| Ok(()))
+}
+
+/// Persist an intent before an explicit retry can execute a step again.
+pub fn step_control_with_before_run<F>(
+    st: &mut WriteState,
+    actor: &str,
+    method: &str,
+    params: &Value,
+    now: &str,
+    dests: &mut Table,
+    before_run: F,
+) -> Result<Value, WriteError>
+where
+    F: FnOnce(&str, &str) -> Result<(), WriteError>,
+{
     let step = params["step"]
         .as_str()
         .ok_or_else(|| invalid("step is required"))?
@@ -562,13 +760,16 @@ pub fn step_control(
     match method {
         "actions.retry_step" => {
             h.plan.retry_step(&step)?;
-            st.audit.append("step.retried", &plan_id, actor, now, json!({"step": step}));
+            if !h.plan.dry_run { before_run(&plan_id, &step)?; }
+            st.audit
+                .append("step.retried", &plan_id, actor, now, json!({"step": step}));
             run(st, actor, &plan_id, now, dests)
         }
         _ => {
             h.plan.skip_step(&step)?;
             let out = h.plan.to_json();
-            st.audit.append("step.skipped", &plan_id, actor, now, json!({"step": step}));
+            st.audit
+                .append("step.skipped", &plan_id, actor, now, json!({"step": step}));
             Ok(json!({"plan": out, "changes": [], "ran": []}))
         }
     }
@@ -638,6 +839,8 @@ struct PerformArgs<'a> {
     capture: Option<&'a Health>,
     env: &'a Environment,
     privileged: bool,
+    workspace: &'a crate::workspace::Shared,
+    profiles: &'a mut ProfileSet,
 }
 
 /// Actually do the thing.
@@ -647,11 +850,40 @@ struct PerformArgs<'a> {
 /// the plan has already decided it may run.
 fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
     let PerformArgs {
-        tool, args, actor, now, dry_run, dests, pairing, capture, env, privileged,
+        tool,
+        args,
+        actor,
+        now,
+        dry_run,
+        dests,
+        pairing,
+        capture,
+        env,
+        privileged,
+        workspace,
+        profiles,
     } = p;
     match tool {
+        "profiles.set_active" => {
+            let name = args["name"]
+                .as_str()
+                .ok_or_else(|| invalid("Profile name required"))?;
+            if dry_run {
+                return Ok(
+                    json!({"applied":false,"dry_run":true,"would":format!("Use profile {name}")}),
+                );
+            }
+            profiles.set_active(name, actor).map_err(|e| WriteError {
+                message: e.to_string(),
+                code: e.code(),
+                step: None,
+            })?;
+            Ok(json!({"applied":true,"active_profile":profiles.active_name()}))
+        }
         "destinations.set_verdict" => {
-            let ip = args["ip"].as_str().ok_or_else(|| invalid("ip is required"))?;
+            let ip = args["ip"]
+                .as_str()
+                .ok_or_else(|| invalid("ip is required"))?;
             let v = args["verdict"]
                 .as_str()
                 .and_then(crate::destinations::Verdict::parse)
@@ -681,11 +913,17 @@ fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
             }))
         }
         "response.block_ip" => {
-            let ip = args["ip"].as_str().ok_or_else(|| invalid("ip is required"))?;
+            let ip = args["ip"]
+                .as_str()
+                .ok_or_else(|| invalid("ip is required"))?;
             let direction = args["direction"].as_str().unwrap_or("both");
             let secs = args["duration_secs"].as_u64();
-            let outcome = response::block_ip(ip, direction, secs, env, dry_run)
-                .map_err(|r| WriteError { message: r.to_string(), code: r.code(), step: None })?;
+            let outcome =
+                response::block_ip(ip, direction, secs, env, dry_run).map_err(|r| WriteError {
+                    message: r.to_string(),
+                    code: r.code(),
+                    step: None,
+                })?;
             let mut v = outcome.to_json();
             // The honest part. `block_ip` computes an `nft` change set; it
             // does not run it, and running it needs root. Reporting a block
@@ -704,14 +942,21 @@ fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
             Ok(v)
         }
         "response.unblock_ip" => {
-            let ip = args["ip"].as_str().ok_or_else(|| invalid("ip is required"))?;
+            let ip = args["ip"]
+                .as_str()
+                .ok_or_else(|| invalid("ip is required"))?;
             let direction = args["direction"].as_str().unwrap_or("both");
-            let outcome = response::unblock_ip(ip, direction, dry_run)
-                .map_err(|r| WriteError { message: r.to_string(), code: r.code(), step: None })?;
+            let outcome = response::unblock_ip(ip, direction, dry_run).map_err(|r| WriteError {
+                message: r.to_string(),
+                code: r.code(),
+                step: None,
+            })?;
             let mut v = outcome.to_json();
             v["applied"] = json!(false);
-            v["not_applied_because"] = json!("the firewall is changed by the \
-                privileged helper, which this build does not ship");
+            v["not_applied_because"] = json!(
+                "the firewall is changed by the \
+                privileged helper, which this build does not ship"
+            );
             Ok(v)
         }
         // Revoking needs no privilege: the client list is the Agent's own.
@@ -770,6 +1015,23 @@ fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
                          "args": {}},
             }))
         }
+        tool if tool.starts_with("geo.")
+            || tool.starts_with("privacy.")
+            || tool.starts_with("traffic.")
+            || tool.starts_with("ml.")
+            || tool.starts_with("terminal.")
+            || tool.starts_with("checkpoints.")
+            || tool.starts_with("canvas.")
+            || tool == "rules.set_enabled" =>
+        {
+            crate::workspace::execute(workspace, tool, args, actor, dry_run).map_err(|message| {
+                WriteError {
+                    message,
+                    code: "SERVICE_ERROR",
+                    step: None,
+                }
+            })
+        }
         other => Err(WriteError {
             message: format!("{other} is not a write tool this Agent performs"),
             code: "NOT_FOUND",
@@ -783,7 +1045,12 @@ fn perform(p: PerformArgs<'_>) -> Result<Value, WriteError> {
 /// own.
 pub fn gate_of(st: &WriteState, tool: &str, actor: &str) -> Option<Gate> {
     let f = write_facts(tool)?;
-    Some(plan::gate_for(st.profiles.active(), &f.category, f.effect, actor))
+    Some(plan::gate_for(
+        st.profiles.active(),
+        &f.category,
+        f.effect,
+        actor,
+    ))
 }
 
 /// `alerts.set_status`: a human triages a finding.
@@ -805,9 +1072,7 @@ pub fn alert_status(
     let action = params["action"]
         .as_str()
         .and_then(crate::alertcmd::Action::parse)
-        .ok_or_else(|| {
-            invalid("action must be ack, resolve or false-positive")
-        })?;
+        .ok_or_else(|| invalid("action must be ack, resolve or false-positive"))?;
     let next = st
         .alerts
         .set_status(&id, action, actor, now)
@@ -855,4 +1120,23 @@ pub fn alerts_query(st: &WriteState, params: &Value) -> Value {
         ),
         "total_held": st.alerts.len(),
     })
+}
+
+/// Rebuild the category index after changing an enabled rule. Detection uses this same instance.
+pub fn apply_rule_overrides(st: &mut WriteState) {
+    let overrides = st.workspace.lock().expect("workspace").data["rule_overrides"].clone();
+    let mut rules = st
+        .base_rules
+        .get_or_insert_with(|| st.rules.rules.clone())
+        .clone();
+    st.workspace.lock().expect("workspace").rule_baseline =
+        rules.iter().map(|r| (r.id.clone(), r.enabled)).collect();
+    for r in &mut rules {
+        if let Some(v) = overrides[&r.id].as_bool() {
+            r.enabled = v;
+        }
+    }
+    let suppressed = std::mem::take(&mut st.rules.suppressed);
+    st.rules = crate::rules::RuleSet::new(rules, st.rules.disabled.clone());
+    st.rules.suppressed = suppressed;
 }

@@ -1,0 +1,7 @@
+# Standalone GPT paths are enforced by --gpt.
+[storage]
+path = "/var/lib/symbiot-gpt/events.db"
+[api]
+socket = "/run/symbiot-gpt/symbiotd.sock"
+[capture.network]
+include_loopback = false

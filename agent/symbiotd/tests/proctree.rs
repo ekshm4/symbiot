@@ -8,7 +8,7 @@
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use symbiotd::proctree::{cpu_percent, forest, parse_stat, scan, tree, TICKS_PER_SEC};
+use symbiotd::proctree::{cpu_percent, forest, parse_stat, scan, scan_report, tree, TICKS_PER_SEC};
 
 /// One `/proc/<pid>/stat` line with the six fields this parser reads in their
 /// real `proc(5)` positions and zeros everywhere else.
@@ -59,6 +59,33 @@ fn fake_proc(rows: &[(u32, u32, &str, char, u32, u64, u64, u64)], uptime_secs: f
 
 fn names(items: &[Value]) -> Vec<&str> {
     items.iter().map(|i| i["name"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn inventory_scan_marks_unreadable_entries_incomplete_and_keeps_whole_snapshot() {
+    let dir = fake_proc(&[(1, 0, "systemd", 'S', 1, 1, 1, 0)], 10.0);
+    fs::create_dir_all(dir.join("99999")).unwrap();
+    fs::write(dir.join("99999/stat"), "not a proc stat record").unwrap();
+    let report = scan_report(&dir, TICKS_PER_SEC);
+    assert_eq!(report.processes.len(), 1);
+    assert!(!report.complete);
+    assert_eq!(report.skipped_unreadable, 1);
+
+    let clean = fake_proc(&[(1, 0, "systemd", 'S', 1, 1, 1, 0)], 10.0);
+    let report = scan_report(&clean, TICKS_PER_SEC);
+    assert!(report.complete);
+    assert_eq!(report.skipped_unreadable, 0);
+    assert_eq!(report.processes.len(), 1);
+}
+
+#[test]
+fn missing_procfs_is_incomplete_not_an_empty_clean_inventory() {
+    let missing = std::env::temp_dir().join(format!("symbiotd-no-proc-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&missing);
+    let report = scan_report(&missing, TICKS_PER_SEC);
+    assert!(!report.complete);
+    assert_eq!(report.processes.len(), 0);
+    assert!(report.skipped_unreadable > 0);
 }
 
 #[test]
@@ -198,11 +225,12 @@ fn reads_this_machine_s_real_proc() {
     let me = std::process::id() as u64;
     assert!(pids.contains(&me), "the test's own pid {me} must be in the tree");
 
-    // A real CPU share is a percentage, not a negative number and not 900%.
+    // Lifetime-average ps-style CPU can exceed 100% when a multithreaded
+    // process uses more than one core. It must stay finite and non-negative.
     fn check(items: &[Value]) {
         for i in items {
             let c = i["cpu_percent"].as_f64().expect("cpu_percent");
-            assert!((0.0..=100.0).contains(&c), "cpu_percent {c} out of range for {}", i["name"]);
+            assert!(c.is_finite() && c >= 0.0, "cpu_percent {c} is invalid for {}", i["name"]);
             assert!(!i["name"].as_str().unwrap().is_empty(), "every process has a name");
             check(i["children"].as_array().unwrap());
         }

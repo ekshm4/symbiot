@@ -29,6 +29,7 @@ use aya_ebpf::{
     EbpfContext,
 };
 use symbiotd_common::*;
+mod network;
 
 /// 4 MiB, as S2 sized it for desktop rates with headroom for a flood.
 #[map]

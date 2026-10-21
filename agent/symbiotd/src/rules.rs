@@ -10,7 +10,7 @@
 //! worse errors. Swap for `saphyr` if the crate ever breaks.
 
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -20,7 +20,7 @@ pub const MAX_CORRELATION_TUPLES: usize = 100_000;
 /// Behaviour 4: evidence appended up to 100.
 pub const MAX_EVIDENCE: usize = 100;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Rule {
     pub id: String,
     #[serde(default = "yes")]
@@ -47,7 +47,7 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     #[default]
@@ -56,7 +56,7 @@ pub enum Mode {
     LabelCandidate,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Condition {
     All { all: Vec<Condition> },
@@ -65,7 +65,7 @@ pub enum Condition {
     Leaf(Leaf),
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Leaf {
     pub field: String,
     pub op: String,
@@ -75,7 +75,7 @@ pub struct Leaf {
     pub case_insensitive: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Correlate {
     pub group_by: Vec<String>,
     pub window: String,
@@ -85,7 +85,7 @@ pub struct Correlate {
     pub distinct: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Output {
     pub severity: u8,
     pub category: String,

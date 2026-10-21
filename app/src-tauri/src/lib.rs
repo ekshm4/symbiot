@@ -15,6 +15,8 @@
 //! things (behaviour 5), and hiding needs somewhere to come back from.
 
 pub mod agent;
+pub mod ssh;
+pub mod terminal;
 pub mod ai;
 use tauri::{
     image::Image,
@@ -91,17 +93,21 @@ fn reveal<R: Runtime>(app: &AppHandle<R>) {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             install_tray(app.handle())?;
             Ok(())
         })
         .manage(agent::AgentState::default())
+        .manage(terminal::TerminalState::default())
         .invoke_handler(tauri::generate_handler![
             window_close,
             endpoint_request,
             agent::agent_connect,
             agent::agent_rpc,
             agent::agent_socket,
+            terminal::term_open, terminal::term_run, terminal::term_input,
+            terminal::term_resize, terminal::term_poll, terminal::term_close,
         ])
         .run(tauri::generate_context!())
         .expect("the Symbiot window could not start");

@@ -1,6 +1,8 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
+export const hasNativeTerminal=()=>isTauri();
+
 export async function windowControl(action: string): Promise<boolean> {
   if (!isTauri()) return false;
   const window = getCurrentWindow();

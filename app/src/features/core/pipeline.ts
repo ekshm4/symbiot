@@ -100,22 +100,24 @@ export function coreModel({ status, rules, alerts }: CoreInputs): {
 
   const eps = status?.events_per_sec;
   const dropped = status?.dropped ?? null;
+  const stages = status?.pipeline?.counts;
+  const rejected = stages?.rejected;
+  const persisted = stages?.persisted;
+  const queueDepth = status?.pipeline?.queue_depth ?? status?.queue_depth;
 
   nodes.push(
     {
       id: "REDACTION", label: "REDACTION", kind: "stage", x: 490, y: 295,
       health: live ? "ok" : "off",
-      // P6: this is the gate, and the Agent does not count what it masked.
-      // Saying "not measured" is the only honest figure available.
-      count: null,
-      what: "The first stop for every event. Passwords, keys and tokens are masked here, before anything touches disk.",
+      count: stages ? `${stages.normalized ?? "unknown"} normalized · ${rejected ?? "unknown"} rejected` : null,
+      what: "The first stop for every event. The counts are lifetime totals since Agent start; unknown stages stay unknown. Passwords, keys and tokens are masked before anything touches disk.",
       technical: "redact.rs · ~/.config/symbiot/redact.toml",
     },
     {
       id: "SQLITE", label: "SQLITE", kind: "stage", x: 660, y: 130,
       health: live ? (dropped && dropped > 0 ? "warn" : "ok") : "off",
-      count: eps === undefined ? null : rate(eps),
-      what: "One database file holds everything. It stays on this disk — you can open, export or delete it at any time.",
+      count: persisted === undefined ? (eps === undefined ? null : rate(eps)) : `${persisted} persisted · ${queueDepth ?? "unknown"} queued`,
+      what: "One database file holds everything. Persisted and queue counts come from the Agent; they are not inferred from the live event rate.",
       technical: "~/.local/share/symbiot/events.db · WAL",
     },
     {

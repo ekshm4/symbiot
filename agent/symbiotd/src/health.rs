@@ -89,6 +89,10 @@ struct Inner {
     modules: Vec<Value>,
     /// performance-budget behaviour 6.
     source_metrics: Value,
+    /// Cumulative pump-stage counts; delivery counts are subscriber offers, not confirmed reads.
+    pipeline_counts: std::collections::BTreeMap<&'static str, u64>,
+    last_queue_dropped: u64,
+    queue_dropped_by_category: std::collections::BTreeMap<String, u64>,
 }
 
 pub struct Health {
@@ -128,6 +132,9 @@ impl Health {
                 over_budget_since: None,
                 modules: Vec::new(),
                 source_metrics: crate::budget::Budgets::new(Instant::now()).metrics(),
+                pipeline_counts: std::collections::BTreeMap::new(),
+                last_queue_dropped: 0,
+                queue_dropped_by_category: std::collections::BTreeMap::new(),
             }),
         }
     }
@@ -195,6 +202,47 @@ impl Health {
 
     pub fn set_queue_depth(&self, depth: u64) {
         self.queue_depth.store(depth, Ordering::Relaxed);
+    }
+
+    /// Observe monotonic queue totals. Only the new loss delta enters the
+    /// five-minute drop window; repeated status updates must not count the
+    /// same shedding interval again.
+    pub fn observe_queue_totals(
+        &self, admitted: u64, dropped: u64,
+        by_category: std::collections::BTreeMap<String, u64>,
+    ) {
+        let mut g = self.inner.lock().expect("health");
+        g.pipeline_counts.insert("queue_admitted", admitted);
+        g.pipeline_counts.insert("queue_dropped", dropped);
+        g.queue_dropped_by_category = by_category;
+        let delta = dropped.saturating_sub(g.last_queue_dropped);
+        g.last_queue_dropped = dropped;
+        if delta > 0 {
+            let now = Instant::now();
+            g.drops.push((now, delta));
+            g.drops.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(300));
+        }
+    }
+
+    /// Add one completed pump turn. These counters are lifetime totals since Agent start.
+    pub fn record_pipeline_turn(&self, stats: &crate::pipeline::PumpStats) {
+        let mut g = self.inner.lock().expect("health");
+        for (name, n) in [("queue_drained", stats.drained), ("normalized", stats.normalized),
+            ("rejected", stats.rejected), ("persisted", stats.stored),
+            ("subscriber_offers", stats.published)] {
+            *g.pipeline_counts.entry(name).or_default() += n as u64;
+        }
+        if stats.store_error.is_some() {
+            *g.pipeline_counts.entry("store_failed_batches").or_default() += 1;
+        }
+    }
+
+    /// Update one source without replacing the health of other modules.
+    pub fn update_module(&self, module: Value) {
+        let mut g = self.inner.lock().expect("health");
+        if let Some(existing) = g.modules.iter_mut().find(|m|m["id"]==module["id"]) {
+            *existing=module;
+        } else {g.modules.push(module);}
     }
 
     pub fn set_modules(&self, modules: Vec<Value>) {
@@ -324,13 +372,17 @@ impl Health {
             "dropped": drops_5m,
             // performance-budget behaviour 6: per-source drop counts.
             "capture_sources": g.source_metrics,
+            "pipeline": {"unit": "events except subscriber_offers (deliveries) and store_failed_batches (batches)",
+                         "since": "agent_start", "counts": g.pipeline_counts,
+                         "queue_dropped_by_category": g.queue_dropped_by_category,
+                         "queue_depth": self.queue_depth.load(Ordering::Relaxed)},
             "drops_last_5m": drops_5m,
             "queue_depth": self.queue_depth.load(Ordering::Relaxed),
             "cpu_pct": g.cpu_pct,
             "rss_mb": g.rss_mb,
             "modules": g.modules,
             "kill_switch": if self.kill_switch.load(Ordering::Relaxed) { "engaged" } else { "off" },
-            "active_profile": "balanced",
+            "active_profile": "routine-maintenance",
             "version": self.version,
             "remote_operator_enabled": false,
             "cloud_sources_enabled": false,

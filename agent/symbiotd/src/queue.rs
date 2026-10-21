@@ -58,11 +58,21 @@ pub struct DropCounts {
     pub total: u64,
 }
 
+/// One consistent view of the queue while its lock is held.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueTotals {
+    pub depth: usize,
+    pub admitted: u64,
+    pub dropped: u64,
+    pub dropped_by_category: std::collections::BTreeMap<String, u64>,
+}
+
 struct Inner {
     q: VecDeque<(Priority, Value)>,
     /// Counts of each priority currently queued, so shedding needs no scan.
     counts: [usize; 3],
     drops: DropCounts,
+    dropped_by_category_lifetime: std::collections::BTreeMap<String, u64>,
     /// Token bucket for behaviour 3.
     tokens: f64,
     last_refill: Instant,
@@ -77,6 +87,8 @@ pub struct EventQueue {
     /// state it ACTS on cannot disagree.
     paused: Mutex<Arc<AtomicBool>>,
     emitted: AtomicU64,
+    admitted: AtomicU64,
+    dropped_lifetime: AtomicU64,
     /// Live-settable, so SIGHUP can apply `capture.rate_limit_eps` without a
     /// restart. Capacity and burst stay in `cfg`: changing capacity means
     /// rebuilding the ring, which would drop whatever is in it.
@@ -92,6 +104,7 @@ impl EventQueue {
                 q: VecDeque::with_capacity(cfg.capacity.min(4096)),
                 counts: [0; 3],
                 drops: DropCounts::default(),
+                dropped_by_category_lifetime: std::collections::BTreeMap::new(),
                 tokens: cfg.burst as f64,
                 last_refill: now,
                 last_report: now,
@@ -99,6 +112,8 @@ impl EventQueue {
             cfg,
             paused: Mutex::new(Arc::new(AtomicBool::new(false))),
             emitted: AtomicU64::new(0),
+            admitted: AtomicU64::new(0),
+            dropped_lifetime: AtomicU64::new(0),
             rate_limit_eps: AtomicU64::new(rate),
         })
     }
@@ -145,6 +160,29 @@ impl EventQueue {
         self.emitted.load(Ordering::Relaxed)
     }
 
+    pub fn admitted(&self) -> u64 {
+        self.admitted.load(Ordering::Relaxed)
+    }
+
+    /// Includes dropped events from earlier shedding-report intervals.
+    pub fn dropped_lifetime(&self) -> u64 {
+        self.dropped_lifetime.load(Ordering::Relaxed)
+    }
+
+    pub fn dropped_by_category_lifetime(&self) -> std::collections::BTreeMap<String, u64> {
+        self.inner.lock().expect("queue").dropped_by_category_lifetime.clone()
+    }
+
+    pub fn totals(&self) -> QueueTotals {
+        let g = self.inner.lock().expect("queue");
+        QueueTotals {
+            depth: g.q.len(),
+            admitted: self.admitted.load(Ordering::Relaxed),
+            dropped: self.dropped_lifetime.load(Ordering::Relaxed),
+            dropped_by_category: g.dropped_by_category_lifetime.clone(),
+        }
+    }
+
     /// Behaviour 1: returns promptly and never awaits.
     ///
     /// Returns true if the event was admitted.
@@ -175,7 +213,7 @@ impl EventQueue {
             // Behaviour 4: shed P2 first, then P1; P0 only when 100% full.
             match prio {
                 Priority::P2 | Priority::P1 => {
-                    Self::count_drop(&mut g, category);
+                    self.count_drop(&mut g, category);
                     return false;
                 }
                 Priority::P0 => {
@@ -190,9 +228,9 @@ impl EventQueue {
                                 .as_str()
                                 .unwrap_or("unknown")
                                 .to_string();
-                            Self::count_drop_owned(&mut g, cat);
+                            self.count_drop_owned(&mut g, cat);
                         } else {
-                            Self::count_drop(&mut g, category);
+                            self.count_drop(&mut g, category);
                             return false;
                         }
                     }
@@ -208,16 +246,19 @@ impl EventQueue {
         }
         g.counts[prio as usize] += 1;
         g.q.push_back((prio, event));
+        self.admitted.fetch_add(1, Ordering::Relaxed);
         true
     }
 
-    fn count_drop(g: &mut Inner, category: &str) {
-        Self::count_drop_owned(g, category.to_string())
+    fn count_drop(&self, g: &mut Inner, category: &str) {
+        self.count_drop_owned(g, category.to_string())
     }
 
-    fn count_drop_owned(g: &mut Inner, category: String) {
-        *g.drops.by_category.entry(category).or_insert(0) += 1;
+    fn count_drop_owned(&self, g: &mut Inner, category: String) {
+        *g.drops.by_category.entry(category.clone()).or_insert(0) += 1;
+        *g.dropped_by_category_lifetime.entry(category).or_insert(0) += 1;
         g.drops.total += 1;
+        self.dropped_lifetime.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Index of the lowest-priority queued item, or None if all are P0.

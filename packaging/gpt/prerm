@@ -1,8 +1,17 @@
 #!/bin/sh
 set -eu
-case "$1" in remove|upgrade|deconfigure)
-    if [ -d /run/systemd/system ]; then systemctl stop symbiot-gpt-agent.service; fi
+service=symbiot-gpt-agent.service
+state=/var/lib/symbiot-gpt
+marker="$state/.upgrade-service-state"
+case "$1" in
+  remove|upgrade|deconfigure)
+    if [ -d /run/systemd/system ]; then
+      if [ "$1" = upgrade ] && [ -d "$state" ] && [ ! -f "$marker" ]; then
+        if systemctl is-active --quiet "$service"; then active=active; else active=inactive; fi
+        (umask 077; printf '%s\n' "$active" > "$marker")
+      fi
+      if systemctl is-active --quiet "$service"; then systemctl stop "$service"; fi
+      if [ "$1" = remove ]; then systemctl disable "$service"; fi
+    fi
+    ;;
 esac
-if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-    systemctl disable symbiot-gpt-agent.service
-fi

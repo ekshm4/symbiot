@@ -1,4 +1,16 @@
 #!/bin/sh
 set -eu
-if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
+service=symbiot-gpt-agent.service
+marker=/var/lib/symbiot-gpt/.upgrade-service-state
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    case "$1" in
+      abort-upgrade|failed-upgrade)
+        if [ -f "$marker" ] && [ "$(cat "$marker")" = active ]; then
+            systemctl start "$service"
+        fi
+        rm -f "$marker"
+        ;;
+    esac
+fi
 # Keep encrypted data, keys and backups on removal/purge. Deletion is separate.

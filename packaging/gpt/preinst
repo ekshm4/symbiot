@@ -1,9 +1,24 @@
 #!/bin/sh
 set -eu
-# Back up only a stopped GPT instance, including its encryption key.
-if [ "$1" = upgrade ] && [ -d /var/lib/symbiot-gpt ]; then
-    systemctl stop symbiot-gpt-agent.service
+service=symbiot-gpt-agent.service
+state=/var/lib/symbiot-gpt
+marker="$state/.upgrade-service-state"
+if [ "$1" = upgrade ] && [ -d "$state" ]; then
+    if [ -d /run/systemd/system ]; then
+        # Older packages stopped the service in prerm without saving its state.
+        # For that first upgrade, enabled is the best available recovery hint.
+        if [ ! -f "$marker" ]; then
+            if systemctl is-active --quiet "$service" || systemctl is-enabled --quiet "$service"; then active=active; else active=inactive; fi
+            (umask 077; printf '%s\n' "$active" > "$marker")
+        fi
+        if systemctl is-active --quiet "$service"; then systemctl stop "$service"; fi
+    fi
     install -d -m 0700 /var/backups/symbiot-gpt
     backup="/var/backups/symbiot-gpt/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ)-$$.tar"
-    (umask 077; tar -C /var/lib -cf "$backup" symbiot-gpt)
+    partial="$backup.partial"
+    if ! (umask 077; tar -C /var/lib -cf "$partial" symbiot-gpt); then
+        rm -f "$partial"
+        exit 1
+    fi
+    mv "$partial" "$backup"
 fi

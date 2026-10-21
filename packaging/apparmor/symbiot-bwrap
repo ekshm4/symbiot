@@ -1,0 +1,36 @@
+# bubblewrap, permitted to make the sandbox the coding agent runs commands in.
+#
+# Ubuntu 24.04 turned on `kernel.apparmor_restrict_unprivileged_userns`, which
+# denies any unconfined program the capabilities needed to create a user
+# namespace. bwrap is exactly such a program, and without a profile it fails
+# with "setting up uid map: Permission denied" — which is the kernel working
+# as intended, not a bug.
+#
+# This grants the narrow thing bwrap needs and nothing else: permission to
+# create a user namespace. It does NOT grant bwrap access to any file; what
+# the sandbox can see is decided by the arguments Symbiot passes, in
+# `app/src-tauri/src/sandbox/mod.rs`, and those are asserted by its tests.
+#
+# Install:
+#   sudo install -m644 packaging/apparmor/symbiot-bwrap /etc/apparmor.d/
+#   sudo apparmor_parser -r /etc/apparmor.d/symbiot-bwrap
+#
+# Remove:
+#   sudo apparmor_parser -R /etc/apparmor.d/symbiot-bwrap
+#   sudo rm /etc/apparmor.d/symbiot-bwrap
+#
+# The alternative people reach for first is
+# `sysctl kernel.apparmor_restrict_unprivileged_userns=0`, which turns the
+# restriction off for every program on the machine. This profile is the
+# smaller change, and it is why Symbiot asks for it instead.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile symbiot-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  # The profile's name must not be re-used by anything else that happens to
+  # live at this path.
+  include if exists <local/symbiot-bwrap>
+}

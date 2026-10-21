@@ -16,6 +16,8 @@
 
 pub mod agent;
 pub mod machines;
+pub mod sandbox;
+pub mod workspace;
 pub mod terminal;
 pub mod ai;
 use tauri::{

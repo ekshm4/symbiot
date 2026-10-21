@@ -165,8 +165,19 @@ try {
   }
 
   const w = await c.call("capture.pause");
-  check("the bridge refuses writes",
-    w.ok === false && w.error.code === "REMOTE_NOT_ALLOWED");
+  // This expected REMOTE_NOT_ALLOWED, which is what the Agent said back when
+  // a write over the bridge was refused for being remote. It now answers
+  // NEEDS_PLAN — a write tool reached through `tools.call` is refused for
+  // being a WRITE, before anything about who is asking. That is the stronger
+  // answer and the one P2 actually requires: no caller, local or not, gets to
+  // skip plan → confirm by calling the tool directly.
+  //
+  // Both are refusals, so either keeps the check honest; naming both is what
+  // keeps it from failing the next time the Agent picks the more precise one.
+  const refused = ["NEEDS_PLAN", "REMOTE_NOT_ALLOWED"];
+  check("the bridge cannot write without a plan",
+    w.ok === false && refused.includes(w.error.code),
+    w.ok ? "it was ACCEPTED" : `${w.error.code}: ${w.error.message ?? ""}`);
 
   // Live stream.
   const seen: number[] = [];

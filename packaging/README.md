@@ -5,7 +5,7 @@
 ```sh
 cargo build --release --manifest-path agent/symbiotd/Cargo.toml
 ./packaging/build-deb.sh            # needs NO root; only installing does
-python3 packaging/test-packaging.py # 30 checks
+python3 packaging/test-packaging.py # 44 checks
 ```
 
 | File | |
@@ -15,7 +15,31 @@ python3 packaging/test-packaging.py # 30 checks
 | `debian/preinst` | behaviour 2 **inlined**, because the package is not unpacked yet |
 | `debian/postinst` | behaviour 1: group, the installing user, directories, enable + start |
 | `debian/postrm` | purge removes the store and the config |
+| `apparmor/symbiot-bwrap` | lets `bwrap` create a user namespace — see below |
 | `build-deb.sh` | builds the `.deb` and refuses to ship fixtures (D-057) |
+
+## The AppArmor profile is not optional on Ubuntu 24.04
+
+Ubuntu 24.04 and later ship `kernel.apparmor_restrict_unprivileged_userns=1`
+as the **default**, and `bwrap` carries no AppArmor profile. So on a current
+Ubuntu, with nothing else wrong, the coding agent's sandbox cannot be created
+and every command it would run is refused.
+
+The `.deb` ships `apparmor/symbiot-bwrap` to `/etc/apparmor.d/` and `postinst`
+loads it with `apparmor_parser -r`. A failure to load does not fail the
+install — a machine without AppArmor does not need it, and the Agent works
+fine without the coding agent — and the App then shows the reason and the fix
+in its own words, with "run on host" available per command.
+
+The profile grants `userns,` and **no file rule**. A test asserts that: the
+moment it grants file access, the sandbox's own rules stop being what decides
+what a command can see. Installing from a tarball or a `cargo` build does not
+install it, so that path needs:
+
+```sh
+sudo install -m644 packaging/apparmor/symbiot-bwrap /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/symbiot-bwrap
+```
 
 ## Three traps worth knowing
 

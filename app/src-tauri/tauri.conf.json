@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Symbiot",
+  "productName": "Symbiot App",
   "version": "0.1.0",
   "identifier": "dev.symbiot.gpt",
   "build": {
@@ -40,6 +40,25 @@
       "icons/128x128.png",
       "icons/256x256.png",
       "icons/icon.png"
-    ]
-  }
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "symbiot",
+          "bubblewrap"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "symbiot",
+          "bubblewrap"
+        ]
+      }
+    },
+    "shortDescription": "Local-first Linux security cockpit",
+    "longDescription": "The desktop cockpit for Symbiot: what this machine is doing on the network, which processes are talking to whom, and what to do about it. Everything stays on this machine unless you turn something on. It talks to the symbiotd Agent over a local socket; actions it proposes are confirmed by you before they run.",
+    "publisher": "Symbiot",
+    "category": "Utility"
+  },
+  "mainBinaryName": "symbiot-app"
 }

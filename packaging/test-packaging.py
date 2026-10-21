@@ -221,5 +221,28 @@ check("purge still deletes the store after the profile block was added",
       rm_text.index("remove|purge)") < rm_text.index("rm -rf /var/lib/symbiot")
       and "\n    purge)" in rm_text)
 
+# The App's own .deb, when one has been built. Tauri derives its package name
+# from productName, and "Symbiot" lowercases to `symbiot` — which is THIS
+# package's name, so installing one would replace the other. The App is a
+# separate package that depends on this one.
+APP_DEB = ROOT / "app/src-tauri/target/release/bundle/deb"
+app_debs = sorted(APP_DEB.glob("*.deb")) if APP_DEB.is_dir() else []
+if app_debs:
+    import subprocess
+    fields = subprocess.run(["dpkg-deb", "-f", str(app_debs[-1]), "Package", "Depends",
+                             "Description"], capture_output=True, text=True).stdout
+    app_pkg = ""
+    for line in fields.splitlines():
+        if line.startswith("Package:"):
+            app_pkg = line.split(":", 1)[1].strip()
+    check("the App's package name does not collide with the Agent's",
+          app_pkg and app_pkg != "symbiot", f"App is `{app_pkg}`, Agent is `symbiot`")
+    check("the App depends on the Agent package",
+          "symbiot" in fields.split("Depends:")[-1] if "Depends:" in fields else False,
+          fields.split("Depends:")[-1].splitlines()[0].strip() if "Depends:" in fields else "no Depends")
+    check("the App's package has a real description",
+          "(none)" not in fields,
+          "description is `(none)`" if "(none)" in fields else "")
+
 print(f"\n{len(ok)} passed, {len(bad)} failed")
 sys.exit(1 if bad else 0)

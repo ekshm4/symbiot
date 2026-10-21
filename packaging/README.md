@@ -5,7 +5,7 @@
 ```sh
 cargo build --release --manifest-path agent/symbiotd/Cargo.toml
 ./packaging/build-deb.sh            # needs NO root; only installing does
-python3 packaging/test-packaging.py # 44 checks
+python3 packaging/test-packaging.py # 47 checks
 ```
 
 | File | |
@@ -17,6 +17,38 @@ python3 packaging/test-packaging.py # 44 checks
 | `debian/postrm` | purge removes the store and the config |
 | `apparmor/symbiot-bwrap` | lets `bwrap` create a user namespace — see below |
 | `build-deb.sh` | builds the `.deb` and refuses to ship fixtures (D-057) |
+
+## Two packages, and the App is the second one
+
+`build-deb.sh` builds the **Agent** — `symbiotd`, the `symbiot` CLI, the unit,
+the preflight script and the tool registry. It does not build the cockpit.
+The cockpit is a Tauri app and is bundled by Tauri:
+
+```sh
+cd app
+CARGO_NET_OFFLINE=true npx tauri build --bundles deb
+# -> app/src-tauri/target/release/bundle/deb/Symbiot App_0.1.0_amd64.deb
+```
+
+| | Package | Ships |
+|---|---|---|
+| Agent | `symbiot` | `/usr/bin/symbiotd`, `/usr/bin/symbiot`, the unit, the AppArmor profile |
+| App | `symbiot-app` | `/usr/bin/symbiot-app`, the desktop entry, the icons |
+
+Install the Agent first; the App declares `Depends: symbiot, bubblewrap`, so
+`apt` will do that for you from a local file install too.
+
+**The package name is derived from `productName`, not from `mainBinaryName`.**
+That is worth knowing because `productName: "Symbiot"` produced
+`Package: symbiot` — the Agent's own package name — so installing the App
+would have replaced the Agent, and once `Depends` was added it declared a
+dependency on itself. `productName` is now `"Symbiot App"` and
+`mainBinaryName` keeps the executable `symbiot-app` rather than a path with a
+space in it. `test-packaging.py` asserts the two names differ whenever an App
+bundle is present.
+
+`rpm` and `appimage` are in `bundle.targets` and have not been built or
+tested; only the `deb` path has.
 
 ## The AppArmor profile is not optional on Ubuntu 24.04
 

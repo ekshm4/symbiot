@@ -17,6 +17,7 @@
 pub mod agent;
 pub mod machines;
 pub mod sandbox;
+pub mod coding;
 pub mod workspace;
 pub mod terminal;
 pub mod ai;

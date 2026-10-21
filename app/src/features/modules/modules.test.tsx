@@ -195,7 +195,7 @@ describe("ModulesView", () => {
     const call = vi.fn(async (tool: string) => tool === "config_check.preview"
       ? { ok: true, output: { policy_id: "symbiot-linux-preview", coverage: "partial_baseline",
           passed: 1, failed: 1, unknown: 1, minimum_full_baseline_checks: 30,
-          reason: "This checks only a subset of Linux configuration. It does not establish a full Config Check score or a passing assessment.",
+          reason: "This preview covers kernel, network, and account-file settings. It does not establish a full Config Check score or passing assessment.",
           counts_as_pass: false, checks: [
             { id: "aslr", title: "Kernel address randomization", status: "passed", why: "Randomization helps." },
             { id: "dmesg", title: "Kernel messages limited", status: "failed", why: "Messages expose details.", fix: "Restrict access." },
@@ -209,7 +209,8 @@ describe("ModulesView", () => {
     fireEvent.click(screen.getByTestId("preview-configuration"));
     await waitFor(() => expect(call).toHaveBeenCalledWith("config_check.preview", {}, { actor: "human" }));
     const result = screen.getByTestId("configuration-preview-result");
-    expect(result).toHaveTextContent("1 checks met · 1 need review · 1 could not be checked");
+    expect(result).toHaveTextContent("Met: 1 · Needs review: 1 · Could not check: 1");
+    expect(result).toHaveTextContent("3 settings reviewed. The full baseline and saved results are still being built.");
     expect(result).toHaveTextContent("Suggested fix: Restrict access.");
     expect(result).toHaveTextContent("Reason: Check source is missing");
     expect(result).toHaveTextContent("does not establish a full Config Check score");

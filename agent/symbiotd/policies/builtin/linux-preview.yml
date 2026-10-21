@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A limited local preview of kernel and account-file settings. It is not the complete Symbiot Linux Baseline.
+description: A bounded preview of kernel, network, and account-file settings. SSH, firewall, update, sudo, path, and mount checks are still missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -29,7 +29,7 @@ checks:
     fix: Restrict which processes may be traced.
     fix_technical: Set kernel.yama.ptrace_scope to 1 where supported.
     severity: 4
-    condition: { type: sysctl, key: kernel.yama.ptrace_scope, value: "1" }
+    condition: { type: sysctl_minimum, key: kernel.yama.ptrace_scope, minimum: 1 }
   - id: core-dumps
     title: Privileged core dumps disabled
     why: Core dumps from privileged programs can hold sensitive data.
@@ -107,3 +107,115 @@ checks:
     fix_technical: Remove all world permissions from /etc/shadow.
     severity: 5
     condition: { type: file_mode, path: /etc/shadow, mode: 0, mask: 7 }
+  - id: ipv4-all-send-redirects
+    title: IPv4 route redirects not sent on existing interfaces
+    why: Sending route redirects can alter another machine's traffic path.
+    fix: Disable sending IPv4 redirects.
+    fix_technical: Set net.ipv4.conf.all.send_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.all.send_redirects, value: "0" }
+  - id: ipv4-default-send-redirects
+    title: IPv4 route redirects not sent on new interfaces
+    why: New interfaces should not send route redirects.
+    fix: Disable sending IPv4 redirects on new interfaces.
+    fix_technical: Set net.ipv4.conf.default.send_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.default.send_redirects, value: "0" }
+  - id: ipv4-all-secure-redirects
+    title: Trusted-gateway redirects not accepted on existing interfaces
+    why: Even redirects from listed gateways can change traffic routing.
+    fix: Disable secure IPv4 redirects.
+    fix_technical: Set net.ipv4.conf.all.secure_redirects to 0.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.all.secure_redirects, value: "0" }
+  - id: ipv4-default-secure-redirects
+    title: Trusted-gateway redirects not accepted on new interfaces
+    why: New interfaces should not trust gateway redirects.
+    fix: Disable secure IPv4 redirects for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.secure_redirects to 0.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.default.secure_redirects, value: "0" }
+  - id: ipv4-all-rp-filter
+    title: IPv4 source validation on existing interfaces
+    why: Source validation can reject packets with forged source routes.
+    fix: Enable IPv4 reverse-path filtering.
+    fix_technical: Set net.ipv4.conf.all.rp_filter to 1 (strict) or 2 (loose, for asymmetric routing).
+    severity: 3
+    condition: { type: sysctl_minimum, key: net.ipv4.conf.all.rp_filter, minimum: 1 }
+  - id: ipv4-default-rp-filter
+    title: IPv4 source validation on new interfaces
+    why: New interfaces should validate the source of incoming packets.
+    fix: Enable reverse-path filtering for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.rp_filter to 1 or 2.
+    severity: 3
+    condition: { type: sysctl_minimum, key: net.ipv4.conf.default.rp_filter, minimum: 1 }
+  - id: ipv4-ignore-broadcast-pings
+    title: Broadcast ICMP requests ignored
+    why: Broadcast ping replies can amplify network floods.
+    fix: Ignore broadcast ICMP echo requests.
+    fix_technical: Set net.ipv4.icmp_echo_ignore_broadcasts to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.icmp_echo_ignore_broadcasts, value: "1" }
+  - id: ipv4-ignore-bogus-errors
+    title: Bogus ICMP errors ignored
+    why: Malformed ICMP errors can cause noisy logs and confuse diagnosis.
+    fix: Ignore bogus ICMP errors.
+    fix_technical: Set net.ipv4.icmp_ignore_bogus_error_responses to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.icmp_ignore_bogus_error_responses, value: "1" }
+  - id: ipv4-all-log-martians
+    title: Impossible IPv4 sources logged on existing interfaces
+    why: Logs help reveal packets carrying impossible source addresses.
+    fix: Enable logging of impossible IPv4 sources.
+    fix_technical: Set net.ipv4.conf.all.log_martians to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.all.log_martians, value: "1" }
+  - id: ipv4-default-log-martians
+    title: Impossible IPv4 sources logged on new interfaces
+    why: New interfaces should log impossible source addresses.
+    fix: Enable martian-source logging for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.log_martians to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.default.log_martians, value: "1" }
+  - id: ipv6-all-redirects
+    title: IPv6 redirects disabled on existing interfaces
+    why: IPv6 redirects can change the route used by this machine.
+    fix: Disable IPv6 redirects.
+    fix_technical: Set net.ipv6.conf.all.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.all.accept_redirects, value: "0" }
+  - id: ipv6-default-redirects
+    title: IPv6 redirects disabled on new interfaces
+    why: New interfaces should not accept IPv6 route redirects.
+    fix: Disable IPv6 redirects for new interfaces.
+    fix_technical: Set net.ipv6.conf.default.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.default.accept_redirects, value: "0" }
+  - id: ipv6-all-source-route
+    title: IPv6 source routing disabled on existing interfaces
+    why: IPv6 routing headers can bypass expected paths.
+    fix: Disable IPv6 source routing.
+    fix_technical: Set net.ipv6.conf.all.accept_source_route to -1.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.all.accept_source_route, value: "-1" }
+  - id: ipv6-default-source-route
+    title: IPv6 source routing disabled on new interfaces
+    why: New interfaces should not accept source-routing headers.
+    fix: Disable IPv6 source routing for new interfaces.
+    fix_technical: Set net.ipv6.conf.default.accept_source_route to -1.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.default.accept_source_route, value: "-1" }
+  - id: protected-fifos
+    title: Sticky-directory FIFOs protected
+    why: A shared folder can contain attacker-owned pipes that receive unexpected writes.
+    fix: Enable FIFO protection.
+    fix_technical: Set fs.protected_fifos to 1 or 2.
+    severity: 3
+    condition: { type: sysctl_minimum, key: fs.protected_fifos, minimum: 1 }
+  - id: protected-regular
+    title: Sticky-directory regular files protected
+    why: A shared folder can contain attacker-owned files that receive unexpected writes.
+    fix: Enable regular-file protection.
+    fix_technical: Set fs.protected_regular to 1 or 2.
+    severity: 3
+    condition: { type: sysctl_minimum, key: fs.protected_regular, minimum: 1 }

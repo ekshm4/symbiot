@@ -74,6 +74,10 @@ pub enum Leaf {
         key: String,
         value: String,
     },
+    SysctlMinimum {
+        key: String,
+        minimum: i64,
+    },
     ServiceState {
         name: String,
         state: String,
@@ -152,6 +156,11 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             Leaf::Sysctl { key, value } => {
                 if !valid_name(key) || key.contains("..") || value.is_empty() || value.len() > 64 {
                     return Err("Invalid sysctl key or expected value".into());
+                }
+            }
+            Leaf::SysctlMinimum { key, minimum } => {
+                if !valid_name(key) || key.contains("..") || !(-1..=1_000_000).contains(minimum) {
+                    return Err("Invalid sysctl key or minimum value".into());
                 }
             }
             Leaf::ServiceState { name, state } => {
@@ -500,6 +509,29 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
                 Err(reason) => (Outcome::Unknown, Some(reason)),
             }
         }
+        Leaf::SysctlMinimum { key, minimum } => {
+            let path = format!("/proc/sys/{}", key.replace('.', "/"));
+            match open_checked(root, &path, true)
+                .and_then(|file| file.ok_or("Sysctl source is missing".into()))
+                .and_then(read_bounded)
+            {
+                Ok(data) => match data.trim().parse::<i64>() {
+                    Ok(value) => (
+                        if value >= *minimum {
+                            Outcome::Passed
+                        } else {
+                            Outcome::Failed
+                        },
+                        None,
+                    ),
+                    Err(_) => (
+                        Outcome::Unknown,
+                        Some("Sysctl value is not an integer".into()),
+                    ),
+                },
+                Err(reason) => (Outcome::Unknown, Some(reason)),
+            }
+        }
         Leaf::ServiceState { name, state } => probe_result(probe.service(name, state)),
         Leaf::PackageInstalled { name } => probe_result(probe.package(name)),
         Leaf::CommandOutput { command, pattern } => match probe.command(command) {
@@ -672,15 +704,15 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in subset. It cannot establish the full
-/// Config Check score until the remaining baseline and evaluators are wired.
+/// A deliberately incomplete built-in preview. Its 31 checks cover kernel,
+/// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
     let mut result = preview(&policy, Path::new("/"));
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This checks only a subset of Linux configuration. It does not establish a full Config Check score or a passing assessment.");
+    result["reason"] = json!("This preview covers kernel, network, and account-file settings. SSH, firewall, update, sudo, path-permission, and mount checks are still missing, so it cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -767,6 +799,79 @@ checks:
         }
     }
     #[test]
+    fn added_network_and_sticky_directory_checks_are_evidence_bound() {
+        let root =
+            std::env::temp_dir().join(format!("symbiot-config-network-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("proc/sys/net/ipv4/conf/all")).unwrap();
+        fs::create_dir_all(root.join("proc/sys/fs")).unwrap();
+        fs::write(
+            root.join("proc/sys/net/ipv4/conf/all/send_redirects"),
+            "0\n",
+        )
+        .unwrap();
+        fs::write(root.join("proc/sys/fs/protected_fifos"), "2\n").unwrap();
+        let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
+        let result = preview(&policy, &root);
+        let rows = result["checks"].as_array().unwrap();
+        let status = |id: &str| rows.iter().find(|row| row["id"] == id).unwrap()["status"].clone();
+        assert_eq!(status("ipv4-all-send-redirects"), "passed");
+        assert_eq!(status("protected-fifos"), "passed");
+        assert_eq!(status("ipv6-all-source-route"), "unknown");
+        fs::write(
+            root.join("proc/sys/net/ipv4/conf/all/send_redirects"),
+            "1\n",
+        )
+        .unwrap();
+        fs::write(root.join("proc/sys/fs/protected_fifos"), "0\n").unwrap();
+        let changed = preview(&policy, &root);
+        let rows = changed["checks"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .find(|row| row["id"] == "ipv4-all-send-redirects")
+                .unwrap()["status"],
+            "failed"
+        );
+        assert_eq!(
+            rows.iter()
+                .find(|row| row["id"] == "protected-fifos")
+                .unwrap()["status"],
+            "failed"
+        );
+        assert_eq!(changed["counts_as_pass"], false);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ptrace_minimum_accepts_stronger_restrictions_and_unknown_values() {
+        let root =
+            std::env::temp_dir().join(format!("symbiot-ptrace-minimum-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("proc/sys/kernel/yama")).unwrap();
+        let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
+        let path = root.join("proc/sys/kernel/yama/ptrace_scope");
+        for (value, expected) in [
+            ("0", "failed"),
+            ("1", "passed"),
+            ("2", "passed"),
+            ("3", "passed"),
+            ("bad", "unknown"),
+        ] {
+            fs::write(&path, value).unwrap();
+            let result = preview(&policy, &root);
+            let check = result["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == "ptrace-scope")
+                .unwrap();
+            assert_eq!(check["status"], expected, "value={value}");
+            assert_eq!(result["counts_as_pass"], false);
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn account_file_checks_accept_stricter_modes_and_flag_write_access() {
         let root =
             std::env::temp_dir().join(format!("symbiot-config-modes-{}", std::process::id()));
@@ -788,9 +893,9 @@ checks:
     #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 15);
+        assert_eq!(policy.checks.len(), 31);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 15);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 31);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

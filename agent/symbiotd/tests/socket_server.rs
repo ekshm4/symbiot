@@ -2275,7 +2275,7 @@ fn built_in_config_preview_is_bounded_read_only_and_non_passing_over_socket() {
     assert_eq!(result["policy_id"], "symbiot-linux-preview");
     assert_eq!(result["coverage"], "partial_baseline");
     assert_eq!(result["counts_as_pass"], false);
-    assert_eq!(result["checks"].as_array().unwrap().len(), 15);
+    assert_eq!(result["checks"].as_array().unwrap().len(), 31);
     assert_eq!(result["minimum_full_baseline_checks"], 30);
     assert_eq!(result["checks"], second["result"]["checks"]);
     assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);

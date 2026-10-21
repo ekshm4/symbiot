@@ -2020,6 +2020,82 @@ fn correlated_replay_over_socket_is_deterministic_and_read_only() {
 }
 
 #[test]
+fn normalized_event_categories_replay_the_same_rules_as_live_detection() {
+    let r = start("normalized-replay-matrix");
+    let yaml = r#"
+- id: process.curl
+  category: process
+  match: { field: process.name, op: eq, value: curl }
+  output: { severity: 3, category: intrusion }
+- id: network.destination
+  category: network
+  match: { field: destination.ip, op: eq, value: "203.0.113.8" }
+  output: { severity: 3, category: intrusion }
+- id: dns.question
+  category: dns
+  match: { field: dns.question.name, op: eq, value: "bad.test" }
+  output: { severity: 3, category: intrusion }
+- id: file.change
+  category: file
+  match: { field: file.path, op: eq, value: "/tmp/replay-config" }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "matrix.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let normalizer = symbiotd::normalize::Normalizer::new("matrix-agent", "test", "matrix-host", 0);
+    let raw = [
+        ("process", "start", json!({"process":{"name":"curl"}})),
+        ("network", "connection", json!({"destination":{"ip":"203.0.113.8"}})),
+        ("dns", "protocol", json!({"dns":{"question":{"name":"bad.test"}}})),
+        ("file", "change", json!({"file":{"path":"/tmp/replay-config"}})),
+        ("network", "connection", json!({"destination":{"ip":"192.0.2.50"}})),
+    ];
+    let mut events = Vec::new();
+    for (n, (category, kind, fields)) in raw.into_iter().enumerate() {
+        let mut event = json!({
+            "@timestamp":format!("2026-10-20T10:00:{n:02}Z"),
+            "event":{"kind":"event","category":category,"type":kind,"action":"observed","module":"test"}
+        });
+        for (key, value) in fields.as_object().unwrap() {
+            event[key] = value.clone();
+        }
+        events.push(normalizer.normalize(event, "2026-10-20T10:00:00Z").unwrap());
+    }
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let mut live_rules = Vec::new();
+    for event in &events {
+        for alert in symbiotd::alert::detect_at(
+            &mut live, &rules, &lists, std::slice::from_ref(event), "matrix-agent",
+            event["@timestamp"].as_str().unwrap(), None,
+        ) {
+            live_rules.push(alert["detector"]["id"].as_str().unwrap().to_owned());
+        }
+    }
+    live_rules.sort();
+    assert_eq!(live_rules, ["dns.question", "file.change", "network.destination", "process.curl"]);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+    let first = call(&mut c, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut c, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], 5);
+    assert_eq!(first["result"]["correlation_evaluation"], "applied");
+    assert_eq!(first["result"]["generated_alert_count"], 4);
+    let mut replay_rules: Vec<String> = first["result"]["alerts"].as_array().unwrap()
+        .iter().map(|row| row["rule_id"].as_str().unwrap().to_owned()).collect();
+    replay_rules.sort();
+    assert_eq!(replay_rules, live_rules);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
 fn rules_replay_includes_active_unverified_ioc_preview_without_alert_side_effects() {
     let r = start("ioc-preview");
     r.store.lock().unwrap().insert_batch(&[

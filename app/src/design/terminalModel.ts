@@ -1,8 +1,13 @@
 import type {Host} from './models';
 import type {Row} from './runtime';
 import {TONE} from './static';
+import {hint, route} from './routing';
 export function terminalModel(h:Host) {
-    const s=h.state,snap=s.snapshot,resource=snap.terminal,isAi=s.termMode==='ai';
+    const s=h.state,snap=s.snapshot,resource=snap.terminal;
+    // One input. Where this line WOULD go, decided locally as it is typed,
+    // so the chip can say so before Enter (behaviour 2).
+    const decided=route(s.termQ??'',h.routingWorld?.()??{commands:new Set(),aliases:new Set()});
+    const isAi=decided.route==='ai'&&!!(s.termQ??'').trim();
     const commands:Row[]=[...(resource.value.items??[])].reverse();
     const native=h.terminal,nativeState=s.termNative,active=nativeState?.session?.active;
     const nativeStarting=!!nativeState?.session?.alive&&!nativeState.session.ready&&!active;
@@ -18,9 +23,18 @@ export function terminalModel(h:Host) {
         duration:b.finished?Date.parse(b.finished)-Date.parse(b.started):null,copy:()=>void navigator.clipboard.writeText(b.output).catch(()=>{})}));
     const blocks=[...commandBlocks,...aiBlocks].sort((a,b)=>(Date.parse(a.started)||0)-(Date.parse(b.started)||0));
     return {native,nativeStarting,nativeConnected:snap.connection==='connected',nativeActive:!!active,nativeFullScreen:!!active&&!!nativeState?.alternate&&!isAi,nativeCommand:active?.command,nativeTheme:s.theme,nativeError:nativeState?.error??'',cwd:nativeState?.session?.cwd??resource.value.cwd??'Workspace',shell:resource.value.shell??'bash',blocks,isAi,mode:isAi?'ai':'command',q:s.termQ,
-        setMode:(mode:'command'|'ai')=>h.setState({termMode:mode,termError:''}),
+        // The routing chip: "→ shell" or "→ AI", and nothing at all on an
+        // empty line, where there is no decision to report yet.
+        routeHint:(s.termQ??'').trim()?hint(decided):'',
+        routeForced:decided.forced,
+        // From the full-screen menu, where there is no composer to type in:
+        // put the AI override in the box so the next line goes to the model.
+        askInstead:()=>h.setState({termQ:'#',termError:''}),
+        placeholder:'run a command — or just say what you want',
         error:s.termError||'',notice:isAi?'':blocked||(nativeStarting?'Loading your shell configuration…':''),empty:!blocks.length,emptyText:'Your commands and AI answers, one block at a time.',
-        help:isAi?'Ask a question. AI suggestions never run by themselves.':running?'Command is running · output appears when it finishes':'Enter runs your command · Shift + Enter adds a line',
+        help:running?'Command is running · output appears when it finishes'
+            :isAi?'Enter asks the AI · ! runs it as a command instead'
+            :'Enter runs it · # asks the AI instead · Shift + Enter adds a line',
         detail:isAi?(s.settings?.assistant?.model||'Choose an AI model in Settings'):native?'bash · live local session':'bash · local user · 20-second command limit',
         disabled:busy||(!isAi&&!!blocked),runDisabled:busy||(!isAi&&!!blocked)||!s.termQ?.trim(),busy,running,
         setQ:(e:any)=>h.setState({termQ:e.target.value,termError:''}),

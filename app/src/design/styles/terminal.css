@@ -9,3 +9,12 @@
 .terminal-startup-close{margin-left:12px;border:0;background:transparent;color:var(--text-secondary);font:inherit;text-decoration:underline;cursor:pointer}
 
 .native-pty .xterm-viewport{background-color:transparent}
+
+/* The routing chip. It says where the line goes BEFORE Enter, which is the
+   whole promise of one input: you never have to put the terminal in a mode. */
+.terminal-route{font:var(--text-12)/1 var(--font-mono);letter-spacing:.02em;
+  padding:3px 8px;border-radius:999px;color:var(--text-secondary);
+  background:var(--gray-3);border:1px solid var(--black-a8);min-height:18px}
+.terminal-route[data-route="ai"]{color:var(--info-text);background:var(--info-bg);
+  border-color:var(--info-border)}
+.terminal-route[data-forced]{font-weight:600}

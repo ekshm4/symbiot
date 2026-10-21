@@ -88,6 +88,36 @@ fn open_with(agent:AgentState,cwd:Option<String>,environment:&[(String,String)])
  Ok(session)
 }
 fn get(state:&TerminalState,id:&str)->Result<Arc<Session>,String>{state.0.0.lock().map_err(|e|e.to_string())?.get(id).cloned().ok_or_else(||"Terminal session no longer exists".into())}
+/// What the routing classifier needs: the programs this machine can run.
+///
+/// Read from `$PATH` directly rather than asked of the shell, because asking
+/// means running a command, and the thing that decides whether input IS a
+/// command should not have to run one to find out. Bounded: a `$PATH` entry
+/// with fifty thousand files is a mistake, not a reason to stall the input.
+#[tauri::command]
+pub fn term_commands() -> Vec<String> {
+    use std::os::unix::fs::PermissionsExt;
+    const MAX: usize = 8192;
+    let mut out = std::collections::BTreeSet::new();
+    let path = std::env::var("PATH").unwrap_or_default();
+    for dir in path.split(':').filter(|d| !d.is_empty()) {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for e in entries.flatten().take(MAX) {
+            let Ok(meta) = e.metadata() else { continue };
+            // A directory on $PATH is not a program, and a file nobody may
+            // execute is not one either.
+            if meta.is_dir() || meta.permissions().mode() & 0o111 == 0 {
+                continue;
+            }
+            out.insert(e.file_name().to_string_lossy().to_lowercase());
+            if out.len() >= MAX {
+                return out.into_iter().collect();
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
 #[tauri::command] pub async fn term_open(state:State<'_,TerminalState>,agent:State<'_,AgentState>,cwd:Option<String>,owner:Option<String>)->Result<Value,String>{
  if owner.as_deref().unwrap_or("human")!="human"{return Err("AI must propose a command and obtain human approval".into())}
  let state=state.inner().clone();let agent=agent.inner().clone();tauri::async_runtime::spawn_blocking(move||{let mut all=state.0.0.lock().map_err(|e|e.to_string())?;if let Some(s)=all.values().find(|s|!s.stop.load(Ordering::Relaxed)){return Ok(s.info())}all.clear();let s=open(agent,cwd)?;let info=s.info();all.insert(s.id.clone(),s);Ok(info)}).await.map_err(|e|e.to_string())?
@@ -109,6 +139,22 @@ fn run_session(s:Arc<Session>,input:String,approval:Option<String>)->Result<Valu
 #[tauri::command] pub fn term_resize(state:State<'_,TerminalState>,session_id:String,cols:u16,rows:u16)->Result<(),String>{let s=get(&state,&session_id)?;let f=s.master.lock().map_err(|e|e.to_string())?;resize_fd(f.as_raw_fd(),cols,rows)}
 #[tauri::command] pub fn term_poll(state:State<'_,TerminalState>,session_id:String,after:u64)->Result<Value,String>{let s=get(&state,&session_id)?;let info=s.info();let d=s.data.lock().unwrap();let mut size=0;let items:Vec<_>=d.events.iter().filter(|e|e["seq"].as_u64().unwrap()>after).take_while(|e|{size+=e.to_string().len();size<128*1024}).cloned().collect();Ok(json!({"session":info,"items":items,"gap":after>0&&d.events.front().is_some_and(|e|e["seq"].as_u64().unwrap()>after+1)}))}
 #[tauri::command] pub fn term_close(state:State<'_,TerminalState>,session_id:String)->Result<(),String>{let s=get(&state,&session_id)?;s.stop();Ok(())}
+#[cfg(test)]
+mod command_list_tests {
+    use super::*;
+
+    #[test]
+    fn finds_real_programs_and_no_directories() {
+        // The classifier asks "is this first word a program". A directory on
+        // $PATH answering yes would route `src ...` to the shell.
+        let found = term_commands();
+        assert!(!found.is_empty(), "$PATH has no executables?");
+        assert!(found.iter().any(|c| c == "sh"), "sh is on every $PATH");
+        assert!(found.iter().all(|c| c == &c.to_lowercase()), "names are compared lowercased");
+        assert!(found.windows(2).all(|w| w[0] <= w[1]), "sorted, so a lookup is cheap");
+    }
+}
+
 #[cfg(test)] mod tests{
  #[test] #[ignore="requires the private GPT Agent; run explicitly with SYMBIOT_SOCKET"]
  fn real_pty_editing_monitoring_input_resize_and_shell_state(){

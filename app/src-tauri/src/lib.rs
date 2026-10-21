@@ -113,6 +113,7 @@ pub fn run() {
             ai::service::ai_roles,
             terminal::term_open, terminal::term_run, terminal::term_input,
             terminal::term_resize, terminal::term_poll, terminal::term_close,
+            terminal::term_commands,
         ])
         .run(tauri::generate_context!())
         .expect("the Symbiot window could not start");

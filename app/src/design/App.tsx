@@ -20,6 +20,7 @@ import { loadSettings, saveSettings, type Settings } from './settings/config';
 import { redact } from './settings/redact';
 import { assistantLabel, type ChatMessage } from './settings/connection';
 import * as ai from '../services/ai';
+import { NO_MODEL, route, type RoutingWorld } from './routing';
 const d3: any = D3;
 const topojson: any = TopoJSON;
 
@@ -98,9 +99,13 @@ export default class App extends React.Component<AppProps, AppState> {
             sortDir: { events: 'desc', audit: 'desc' }, ctx: ['screen', 'machine'], ctxMenu: false, mention: null,
         };
     }
+    private pathCommands: ReadonlySet<string> = new Set();
     componentDidMount() {
         this.mounted = true;
-        if(hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh());this.setState({termNative:{error:'',alternate:false}});}
+        if(hasNativeTerminal()){
+            void import('@tauri-apps/api/core').then(({invoke})=>invoke<string[]>('term_commands'))
+                .then(list=>{if(this.mounted)this.pathCommands=new Set(list);}).catch(()=>{});
+            this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh());this.setState({termNative:{error:'',alternate:false}});}
         this.bindRuntime();
         this.startClockAndKeys();
     }
@@ -263,11 +268,42 @@ export default class App extends React.Component<AppProps, AppState> {
         } catch(e){this.toastType('error','Dataset export failed',{description:errorText(e)});}
     }
     saveCanvas() { const nodes=this.state.cvNodes.map((n:Row)=>({id:n.id,name:n.name,...(this.state.pos['canvas:'+n.id]??{x:n.x,y:n.y})}));void this.propose('Save Canvas event routing',[{tool:'canvas.save',args:{graph:{nodes,edges:this.state.cvEdges}}}]); }
-    async runCommand(command=this.state.termQ,intent:'command'|'ai'=this.state.termMode??'command') {
+    /**
+     * What the classifier knows about this machine.
+     *
+     * Loaded once per session from `$PATH` (`term_commands`) rather than
+     * asked of the shell: the thing that decides whether input IS a command
+     * should not have to run one to find out. Empty until it answers, which
+     * routes everything to the AI lane — the safe way round, since the AI
+     * lane runs nothing on its own.
+     */
+    routingWorld(): RoutingWorld {
+        return { commands: this.pathCommands, aliases: new Set<string>() };
+    }
+
+    /**
+     * One input, two destinations.
+     *
+     * The person does not say which: `git status` is a command and "why did
+     * the build fail" is not, and the classifier can tell locally. `!` forces
+     * the shell and `#` forces the AI when it gets it wrong, and the prefix
+     * is stripped from what actually runs.
+     */
+    async runCommand(command=this.state.termQ,intent?:'command'|'ai') {
         if(!command.trim())return;
-        if(intent==='ai'){void this.terminalAsk(command);return;}
+        const decided = intent
+            ? { route: intent === 'ai' ? 'ai' as const : 'shell' as const, text: command, forced: true }
+            : route(command, this.routingWorld());
+        command = decided.text;
+        if(!command.trim())return;
+        if(decided.route==='ai'){
+            // Behaviour 4: English with no model runs NOTHING, and says why.
+            if(!ai.available(this.state.settings)){this.setState({termError:NO_MODEL});return;}
+            void this.terminalAsk(command);
+            return;
+        }
         if(this.terminalSubmitting||this.state.confirm||this.state.snapshot.terminal.value.items?.some((c:Row)=>c.state==='running'))return;
-        this.terminalSubmitting=true;this.setState({termBusy:true,termError:'',termMode:'command'});
+        this.terminalSubmitting=true;this.setState({termBusy:true,termError:''});
         try {
             if(this.terminal)await this.terminal.run(command);
             else await this.props.runtime.rpc('terminal.run',{command});

@@ -121,17 +121,24 @@ so it is newer and less exercised than the rest.
   small model not holding the one-JSON-object-per-turn protocol; the loop
   survives that by design (an unparseable reply is a turn that did nothing and
   asked again) but how often it happens is unmeasured.
-- **The sandbox needs the shipped AppArmor profile, and the package now
-  installs it.** On Ubuntu 24.04 and later, `kernel.apparmor_restrict_
-  unprivileged_userns=1` is the default and `bwrap` ships no profile, so
-  without `/etc/apparmor.d/symbiot-bwrap` no sandbox can be created and every
-  command the agent would run is refused with the reason and the fix. The
-  `.deb` installs and loads the profile; a `cargo`-built or tarball install
-  does not, so that path still needs the two commands by hand.
+- **The sandbox needs the shipped AppArmor profile, the package installs it,
+  and this is now verified end to end.** On Ubuntu 24.04 the acceptance run
+  shows the profile installed, loaded into the kernel, granting a namespace
+  and no file rule, and an unprivileged user creating a sandbox through it
+  (21 checks, 0 failures, kernel 6.8.0). A `cargo`-built or tarball install
+  does not install the profile, so that path still needs the two commands by
+  hand.
 - **The sandbox's runtime tests skip rather than pass when it is blocked.**
   Nine of them assert what a sandboxed process actually cannot reach — the
   control socket, `~/.ssh`, a `.env`. On a machine where no sandbox can be
   built they print SKIPPED with the reason. They have not run on this box.
+  **This hid a real bug for as long as it existed:** `usable()`'s probe left
+  /lib64 out of its binds, so it failed with a missing ELF interpreter and
+  reported BLOCKED on machines where the sandbox worked — indistinguishable
+  from this box's genuine AppArmor restriction, and nothing went red because
+  the tests skip either way. Fixed by building the probe from the same
+  SYSTEM_RO list as the policy. The lesson stands for the nine: a skipped
+  test is not a passing one, and here it was concealing the failure.
 - **`run_command` takes no shell.** A line with `|`, `&&`, `;`, `>` or `$()`
   is refused rather than run, so a task that genuinely needs a pipeline has to
   be done by the person in the terminal. This is a deliberate trade: the
@@ -184,10 +191,21 @@ so it is newer and less exercised than the rest.
   skipped with that reason rather than quietly passing at a weaker level.
 - **No CI benchmark gate.** The per-source performance budget is enforced in
   unit tests; the CI job that fails a build on regression does not exist.
-- **The packaging acceptance suite needs a root install.** It has run on
-  Debian 12 and Ubuntu 22.04 in a VM, not on this build machine.
+- **The packaging acceptance suite has now completed an install.** On Ubuntu
+  24.04 (the spec's image) it passes 21 checks with 0 failures: apt install,
+  group and directory modes, the unit enabled and active with READY=1
+  arriving, the socket 0660 root:symbiot, group-member and non-member status
+  paths, `doctor`, 93 live process events in 25 s over real eBPF, the
+  AppArmor profile, and a purge that leaves nothing. On Debian 12 it
+  correctly REFUSES — glibc 2.36 against `Depends: libc6 (>= 2.39)` — and
+  skips the rest rather than testing binaries that cannot run. **Ubuntu 22.04
+  (glibc 2.35) is refused for the same reason**, so 24.04 is currently the
+  only distribution the package can install on.
 - **The flood fixture has not run.** 50k events/s against a real kernel needs
   the VM.
+- **`rpm` and `appimage` have never been built.** Both are in
+  `bundle.targets`; only the `deb` path has been built or tested, and S10
+  noted rpm has no purge, so uninstall needs an answer of its own there.
 
 ## Scope
 

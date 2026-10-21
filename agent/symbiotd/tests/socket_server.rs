@@ -1670,6 +1670,35 @@ fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
 }
 
 #[test]
+fn fully_framed_scan_write_survives_lost_reply_as_durable_evidence() {
+    let r = start("scan-lost-reply");
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:local");
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let guard = r.store.lock().unwrap();
+    send_line(&mut client, &json!({"jsonrpc":"2.0","id":1,"method":"tools.call",
+        "params":{"tool":"assessment.jobs.start","args":{}}}));
+    // The complete frame has entered the socket, but the store lock delays
+    // admission until after the client disappears. Losing a reply is not a
+    // cancellation or permission to retry this write blindly.
+    drop(client);
+    drop(guard);
+    let mut jobs = Vec::new();
+    for _ in 0..100 {
+        jobs = symbiotd::assessment_jobs::list(
+            &r.store.lock().unwrap().module("assessment.jobs")).unwrap();
+        if jobs.len() == 1 && r.store.lock().unwrap().audit_count().unwrap() == before_audit + 1 { break; }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(jobs.len(), 1, "the admitted write must remain discoverable");
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit + 1);
+    let mut recovered = connect(&r);
+    hello_as(&mut recovered, "human:local");
+    let listed = call(&mut recovered, 2, "assessment.jobs.list", json!({}));
+    assert_eq!(listed["result"]["jobs"].as_array().map(Vec::len), Some(1));
+}
+
+#[test]
 fn disconnected_unterminated_reliability_writes_are_never_admitted() {
     let r = start("new-tools-disconnect-matrix");
     let before_audit = r.store.lock().unwrap().audit_count().unwrap();

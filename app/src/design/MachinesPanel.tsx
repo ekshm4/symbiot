@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {LOCAL,targetKey,validateMachine,type MachineTarget,type SavedMachine} from './machines';
-import type {Snapshot} from './runtime';
+import {isHostKeyVerificationFailure,type Snapshot} from './runtime';
 export default function MachinesPanel({machines,target,snapshot,onSave,onConnect}:{machines:SavedMachine[];target:MachineTarget;snapshot:Snapshot;onSave:(rows:SavedMachine[])=>void;onConnect:(target:MachineTarget)=>Promise<void>}){
  const[draft,setDraft]=useState({name:'',host:'',user:'',port:'22'}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const connect=async(next:MachineTarget)=>{setError('');setBusy(true);try{await onConnect(next)}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}};
@@ -8,6 +8,7 @@ export default function MachinesPanel({machines,target,snapshot,onSave,onConnect
  return <div className="settings-help" aria-label="Monitored machines"><h3>Monitored machines</h3><p>Install the standalone symbiot-gpt-agent package on each Linux computer. This desktop connects through SSH; the Agent needs no public API port.</p>
  <p role="status">Selected: <strong>{target.kind==='local'?'This PC':target.user+'@'+target.host+':'+target.port}</strong> · {snapshot.connection}</p>
  {error&&<p role="alert" className="settings-notice error">{error}</p>}
+ {target.kind==='ssh'&&isHostKeyVerificationFailure(snapshot.error)&&<div role="alert" className="settings-notice error"><strong>Verify this computer's SSH identity</strong><p>The saved SSH host key is new or changed, so Symbiot stopped reconnecting. Confirm the computer's current host fingerprint through a trusted route to that computer or its administrator. Update this PC's OpenSSH trusted host key only after it matches, then choose Connect again. Symbiot will never accept a changed key for you.</p></div>}
  <div className="settings-actions"><button className="ek-btn" data-variant="secondary" disabled={busy||target.kind==='local'&&snapshot.connection==='connected'} onClick={()=>void connect(LOCAL)}>Connect to this PC</button></div>
  {machines.map(m=><article className="settings-endpoint" key={m.id}><strong>{m.name}</strong><p><code>{m.target.user}@{m.target.host}:{m.target.port}</code>{targetKey(m.target)===targetKey(target)?' · Selected':''}</p><div className="settings-actions"><button className="ek-btn" data-variant="secondary" disabled={busy} onClick={()=>void connect(m.target)}>Connect to {m.name}</button><button className="ek-btn" data-variant="ghost" disabled={targetKey(m.target)===targetKey(target)} onClick={()=>onSave(machines.filter(x=>x.id!==m.id))}>Forget {m.name}</button></div></article>)}
  <details><summary>Add a computer</summary><form className="settings-editor" aria-label="Add monitored computer" onSubmit={save}>

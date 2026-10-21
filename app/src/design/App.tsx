@@ -11,7 +11,7 @@ import { makeModels, pagesModels, dataModel, fmt } from './models';
 import {treePresentation,treeFacts,TREE_FILTERS} from './processTree';
 import { visibleDestinations } from './globeFilters';
 import { directionsByDestination } from './globeConnections';
-import { errorText, type Snapshot, type Row } from './runtime';
+import { errorText, isHostKeyVerificationFailure, type Snapshot, type Row } from './runtime';
 import './styles/pseudo.css';
 import './styles/tree.css';
 import SettingsPanel from './settings/SettingsPanel';
@@ -562,7 +562,8 @@ export default class App extends React.Component<AppProps, AppState> {
         // status
         const cap = { label: snap.connection === 'connected' ? snap.status?.capture === 'paused' ? 'Paused' : 'Capturing' : snap.connection === 'connecting' ? 'Connecting' : 'Disconnected', c: TONE[snap.connection === 'connected' ? 'success' : 'warning'], ping: 'none', metrics: snap.connection === 'connected' ? 'net ' + fmt(snap.status?.latency?.net_ms) + 'ms · proc ' + fmt(snap.status?.latency?.proc_ms) + 'ms' : snap.error || 'connecting…' };
         const bm = snap.connection !== 'connected' || snap.status?.capture === 'paused';
-        const banner = { c: TONE.warning, mask: IC('info'), text: snap.connection !== 'connected' ? (snap.error || 'Connecting to the Agent…') + (snap.lastSeen ? ' Last snapshot at ' + this.fmt(snap.lastSeen) + '.' : '') : 'Capture is paused. Nothing new is being recorded.', cta: snap.connection !== 'connected' ? 'Retry' : 'Resume', act: snap.connection !== 'connected' ? this.props.runtime.retry : () => this.propose('Resume capture', [{tool:'capture.resume',args:{}}]) };
+        const hostKeyProblem = (snap.target??LOCAL).kind === 'ssh' && isHostKeyVerificationFailure(snap.error);
+        const banner = { c: TONE.warning, mask: IC('info'), text: hostKeyProblem ? 'SSH identity needs verification. Review the trusted host key before reconnecting.' : snap.connection !== 'connected' ? (snap.error || 'Connecting to the Agent…') + (snap.lastSeen ? ' Last snapshot at ' + this.fmt(snap.lastSeen) + '.' : '') : 'Capture is paused. Nothing new is being recorded.', cta: hostKeyProblem ? 'Review SSH identity' : snap.connection !== 'connected' ? 'Retry' : 'Resume', act: hostKeyProblem ? () => this.go('settings') : snap.connection !== 'connected' ? this.props.runtime.retry : () => this.propose('Resume capture', [{tool:'capture.resume',args:{}}]) };
         const demos: any[] = [];
         const activeTarget=snap.target??LOCAL;
         const choose=(target:MachineTarget)=>void this.selectMachine(target).catch(e=>this.toastType('error','Machine connection failed',{description:errorText(e)}));

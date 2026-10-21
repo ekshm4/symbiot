@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppRuntime, initialSnapshot, mergeEvents, type Connection } from './runtime';
+import { AppRuntime, initialSnapshot, isHostKeyVerificationFailure, mergeEvents, type Connection } from './runtime';
 import { dataModel, makeModels, type Host } from './models';
 import type { SymbiotEvent, AgentStatus } from '../contracts/types';
 const status: AgentStatus = { capture: 'capturing', latency: { net_ms: 2, proc_ms: 1 }, modules: [], dropped: 0, kill_switch: 'off', active_profile: 'routine-maintenance', version: '0.1.0', remote_operator_enabled: false, cloud_sources_enabled: false, deep_inspection: { enabled: false, apps: 0 }, route_probes_enabled: false };
@@ -77,6 +77,29 @@ describe('replacement runtime', () => {
         throw { data: { code: 'NOT_FOUND' }, message: 'No destinations tool' }; return method === 'tools.call' ? { ok: true, output: { items: [] } } : { items: [] }; }); const r = new AppRuntime(async () => c.client, true); r.start(); await vi.waitFor(() => expect(r.snapshot.destinations.state).toBe('unavailable')); expect(r.snapshot.tree.state).toBe('ready'); expect(r.snapshot.destinations.error).toContain('NOT_FOUND'); r.stop(); });
     it('proposing an action never confirms it', async () => { const c = connection(), r = new AppRuntime(async () => c.client, true); r.start(); await vi.waitFor(() => expect(r.snapshot.connection).toBe('connected')); const result=await r.propose('Block observed address', [{ tool: 'response.block_ip', args: { ip: '192.0.2.5' } }]); expect(result.plan._agentId).toBe('test'); expect(c.rpc.mock.calls.some(([method]) => method === 'actions.confirm')).toBe(false); r.stop(); });
     it('reconnects after a disconnect and deduplicates replayed events', async () => { vi.useFakeTimers(); const first = connection(), second = connection(), connect = vi.fn().mockResolvedValueOnce(first.client).mockResolvedValue(second.client), r = new AppRuntime(connect, true); r.start(); await vi.advanceTimersByTimeAsync(0); first.offline(); expect(r.snapshot.connection).toBe('offline'); await vi.advanceTimersByTimeAsync(1000); expect(connect).toHaveBeenCalledTimes(2); second.push([event('a', 1), event('b', 2)]); expect(r.snapshot.events.value.map(e => e.event.id)).toEqual(['b', 'a']); r.stop(); expect(first.client.dispose).toHaveBeenCalled(); expect(second.client.dispose).toHaveBeenCalled(); });
+    it('stops automatic SSH retries after a host-key failure until the owner retries', async () => {
+        vi.useFakeTimers();
+        const local = connection();
+        const remote = {kind:'ssh' as const,host:'office',user:'owner',port:22};
+        const failure = {code:'SSH',message:'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! Host key verification failed.'};
+        const connect = vi.fn(async (target:any) => target.kind==='local' ? local.client : Promise.reject(failure));
+        const runtime = new AppRuntime(connect,true);
+        runtime.start();
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(runtime.selectTarget(remote)).rejects.toThrow(/Host key verification failed/);
+        expect(runtime.snapshot.connection).toBe('offline');
+        expect(connect).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(connect).toHaveBeenCalledTimes(2);
+        runtime.retry();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(connect).toHaveBeenCalledTimes(3);
+        runtime.stop();
+    });
+    it('distinguishes host-key verification from ordinary SSH login failures', () => {
+        expect(isHostKeyVerificationFailure({code:'SSH',message:'No ED25519 host key is known for office'})).toBe(true);
+        expect(isHostKeyVerificationFailure({code:'SSH',message:'Permission denied (publickey). Verify the host fingerprint and key login.'})).toBe(false);
+    });
     it('ignores responses from a connection stopped during a load', async () => { const c = connection(); let release: (v: any) => void = () => { }; c.rpc.mockImplementation(async (method: string) => method === 'system.status' ? new Promise(resolve => release = resolve) : { items: [] }); const r = new AppRuntime(async () => c.client, true); r.start(); await Promise.resolve(); r.stop(); release(status); await Promise.resolve(); await Promise.resolve(); expect(r.snapshot.events.value).toEqual([]); });
     it('does not invent coordinates, CPU or signatures', () => { const snap = initialSnapshot(); snap.destinations.value = [{ ip: '192.0.2.4', times_seen: 3, geo: { city: 'Known city', country: 'XX' } }]; snap.tree.value = [{ pid: 5, name: 'process', children: [] }]; const d = dataModel(snap); expect(d.EP[0].lat).toBeNull(); expect(d.EP[0].lon).toBeNull(); expect(d.TREE[0].cpu).toBe('—'); expect(d.TREE[0].signed).toBeNull(); });
     it('handles every supported screen with empty backend resources', () => { for (const screen of ['home', 'globe', 'tree', 'core', 'river', 'events', 'rules', 'audit', 'plans']) {

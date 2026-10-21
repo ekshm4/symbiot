@@ -68,6 +68,10 @@ export function errorText(error: unknown): string {
     };
     return [e?.data?.code ?? e?.code, e?.message ?? (typeof error === 'string' ? error : 'The request failed.')].filter(Boolean).join(': ');
 }
+export function isHostKeyVerificationFailure(error: unknown): boolean {
+    const message = typeof error === 'string' ? error : normalizeError(error).message;
+    return /remote host identification has changed|host key verification failed|possible dns spoofing detected|no [^\n]*host key is known|offending [^\n]*host key/i.test(message);
+}
 export function normalizeError(error: unknown): {
     code: string;
     message: string;
@@ -180,6 +184,7 @@ export class AppRuntime {
         this.cleanup();
         this.patch({ connection: 'offline', error: errorText(error) });
         clearTimeout(this.retryTimer);
+        if (this.target.kind === 'ssh' && isHostKeyVerificationFailure(error)) return;
         this.retryTimer = setTimeout(() => void this.open(), this.retryDelay);
         this.retryDelay = Math.min(30000, this.retryDelay * 2);
     }

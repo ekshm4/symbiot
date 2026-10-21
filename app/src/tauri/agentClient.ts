@@ -129,16 +129,24 @@ export class TauriAgentClient implements AgentClient {
    * One JSON-RPC call. Rejects with the Agent's OWN error object
    * (`{code, message, step?}`), which is what the confirm flow branches on.
    */
-  private stale() { return {code:"STALE_CONNECTION",message:"This machine connection was closed."}; }
+  private connectionError(code:"STALE_CONNECTION"|"TRANSPORT", outcome:"not_admitted"|"unknown") {
+    return {code,message:code==="TRANSPORT"?"The Agent closed the connection.":"This machine connection was closed.",
+      data:{outcome,retryable:false,retry:outcome==="unknown"?"inspect_state":"never"}};
+  }
   private request = (method:string,params:object={}) => invoke("agent_rpc",{method,params,...(this.connectionId?{connectionId:this.connectionId}:{})});
   rpc = async (method: string, params: object = {}): Promise<unknown> => {
-    if(this.disposed)throw this.stale();
-    if(this.connectionClosed)throw {code:"TRANSPORT",message:"The Agent closed the connection."};
+    if(this.disposed)throw this.connectionError("STALE_CONNECTION","not_admitted");
+    if(this.connectionClosed)throw this.connectionError("TRANSPORT","not_admitted");
     const revision=this.revision;
-    const result=await this.request(method,params);
-    if(this.disposed)throw this.stale();
+    let result:unknown;
+    try { result=await this.request(method,params); } catch(error) {
+      if(this.disposed||this.connectionClosed)
+        throw this.connectionError(this.disposed?"STALE_CONNECTION":"TRANSPORT","unknown");
+      throw error;
+    }
+    if(this.disposed)throw this.connectionError("STALE_CONNECTION","unknown");
     if(revision!==this.revision&&this.current.capture==="offline")
-      throw {code:"TRANSPORT",message:"The Agent closed the connection."};
+      throw this.connectionError("TRANSPORT","unknown");
     if(method==="system.status"&&revision!==this.revision)
       return {...(result as AgentStatus),capture:this.current.capture};
     return result;
@@ -260,16 +268,18 @@ export class TauriAgentClient implements AgentClient {
       return r;
     } catch (e) {
       const err = e as { code?: string; data?: { code?: string; outcome?: "not_admitted" | "failed" | "unknown"; retryable?: boolean; retry?: "never" | "after_backoff" | "inspect_state" }; message?: string };
+      const code=err.data?.code ?? err.code ?? "INTERNAL";
+      const lostReply=(code==="TRANSPORT"||code==="STALE_CONNECTION")&&!err.data?.outcome;
       return {
         ok: false,
         error: {
           // The Agent's own code, kept: a caller branches on NOT_FOUND vs
           // DENIED_BY_ACTOR, and flattening both to INTERNAL loses that.
-          code: (err.data?.code ?? err.code ?? "INTERNAL") as ToolErrorCode,
+          code: code as ToolErrorCode,
           message: err.message ?? String(e),
           retryable: err.data?.retryable ?? false,
-          ...(err.data?.outcome ? { outcome: err.data.outcome } : {}),
-          ...(err.data?.retry ? { retry: err.data.retry } : {}),
+          ...((err.data?.outcome||lostReply) ? { outcome: err.data?.outcome ?? "unknown" } : {}),
+          ...((err.data?.retry||lostReply) ? { retry: err.data?.retry ?? "inspect_state" } : {}),
         },
       } as ToolResult<T>;
     }

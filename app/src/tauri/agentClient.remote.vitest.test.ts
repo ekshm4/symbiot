@@ -66,6 +66,39 @@ it('rejects delayed read and action replies after this connection closes',async(
  expect(client!.status().capture).toBe('offline');
  client!.dispose();
 });
+it('classifies lost replies for every reliability tool and refuses later calls before admission',async()=>{
+ const pending:((value:unknown)=>void)[]=[];
+ mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office'},connection:{id:'generation-2'}}:args?.method==='system.status'?{capture:'capturing'}:new Promise(resolve=>{pending.push(resolve)}));
+ const client=await connectTauriAgent();await vi.advanceTimersByTimeAsync(0);
+ const cases:[string,object][]=[
+  ['rules.replay',{limit:1}],['content.status',{}],['docker.status',{}],['file.baseline.status',{}],
+  ['assessment.status',{}],['assessment.jobs.list',{}],['assessment.jobs.get',{id:'missing'}],
+  ['vulnerability.preview',{}],['config_check.preview',{}],['vulnerability.evaluations.list',{}],
+  ['vulnerability.evaluations.get',{id:'missing'}],['config.preview',{section:'capture',generation:'missing',changes:{}}],
+  ['content.import',{trust:'unverified',content:{}}],['assessment.jobs.start',{}],
+  ['vulnerability.evaluations.start',{}],['file.baseline.reconcile',{roots:['/tmp'],gap_detected:false}],
+  ['file.baseline.stop_watching',{}],['docker.reconcile',{gap_detected:false}],['docker.stop_watching',{}],
+ ];
+ const results=cases.map(([tool,args])=>client!.call(tool,args));
+ expect(pending).toHaveLength(cases.length);
+ mocks.events.get('symbiot://closed')!({payload:{connection_id:'generation-2'}});
+ pending.forEach(resolve=>resolve({ok:true,output:{state:'stale'}}));
+ for(const result of results)await expect(result).resolves.toMatchObject({ok:false,error:{code:'TRANSPORT',outcome:'unknown',retry:'inspect_state',retryable:false}});
+ const sent=mocks.invoke.mock.calls.filter(([,args])=>args?.method==='tools.call').map(([,args])=>args.params.tool);
+ expect(sent).toEqual(cases.map(([tool])=>tool));
+ const before=mocks.invoke.mock.calls.length;
+ await expect(client!.call('assessment.jobs.start',{})).resolves.toMatchObject({ok:false,error:{code:'TRANSPORT',outcome:'not_admitted',retry:'never'}});
+ expect(mocks.invoke.mock.calls).toHaveLength(before);
+ client!.dispose();
+ await expect(client!.call('content.import',{trust:'unverified',content:{}})).resolves.toMatchObject({ok:false,error:{code:'STALE_CONNECTION',outcome:'not_admitted',retry:'never'}});
+ expect(mocks.invoke.mock.calls).toHaveLength(before);
+});
+it('treats a native transport rejection without a close event as an unknown tool outcome',async()=>{
+ mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office'},connection:{id:'generation-2'}}:args?.method==='system.status'?{capture:'capturing'}:Promise.reject({code:'TRANSPORT',message:'relay closed'}));
+ const client=await connectTauriAgent();await vi.advanceTimersByTimeAsync(0);
+ await expect(client!.call('content.import',{trust:'unverified',content:{}})).resolves.toMatchObject({ok:false,error:{code:'TRANSPORT',outcome:'unknown',retry:'inspect_state',retryable:false}});
+ client!.dispose();
+});
 it('accepts a delayed read reply when capture pauses but the connection remains open',async()=>{
  let resolveRead!:(value:unknown)=>void;
  mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office'},connection:{id:'generation-2'}}:args?.method==='system.status'?{capture:'capturing'}:new Promise(resolve=>{resolveRead=resolve}));

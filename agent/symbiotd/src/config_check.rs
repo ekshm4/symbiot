@@ -21,7 +21,17 @@ pub struct Policy {
     pub id: String,
     pub name: String,
     pub description: String,
+    #[serde(default)]
+    pub applies_to: Option<AppliesTo>,
     pub checks: Vec<Check>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppliesTo {
+    pub distros: Vec<String>,
+    #[serde(default)]
+    pub version_prefixes: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,6 +93,20 @@ fn valid_name(text: &str) -> bool {
         && text
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+}
+fn valid_release_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+}
+fn valid_version_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-~^+".contains(&b))
 }
 fn valid_path(path: &str) -> bool {
     let p = Path::new(path);
@@ -174,6 +198,19 @@ pub fn parse(yaml: &str) -> Result<Policy, String> {
         || policy.checks.len() > MAX_CHECKS
     {
         return Err("Invalid policy identity, description, or check count".into());
+    }
+    if let Some(applies) = &policy.applies_to {
+        if applies.distros.is_empty()
+            || applies.distros.len() > 16
+            || applies.distros.iter().any(|id| !valid_release_id(id))
+            || applies.version_prefixes.len() > 16
+            || applies
+                .version_prefixes
+                .iter()
+                .any(|v| !valid_version_id(v))
+        {
+            return Err("Invalid distro or version applicability".into());
+        }
     }
     let mut ids = HashSet::new();
     for check in &policy.checks {
@@ -541,12 +578,96 @@ fn preview_with_probe(policy: &Policy, root: &Path, probe: &dyn Probe) -> Value 
         "counts_as_pass":false})
 }
 
+fn release_value(data: &str, key: &str) -> Option<String> {
+    let mut found = None;
+    for line in data.lines() {
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        if name != key {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .unwrap_or(value);
+        found = Some(value.to_string());
+    }
+    found
+}
+
+fn release_identity(root: &Path) -> Result<(String, Option<String>), String> {
+    // os-release permits /etc/os-release to be a symlink. Read a regular
+    // /etc file first, then the vendor copy; never follow links outside root.
+    for path in ["/etc/os-release", "/usr/lib/os-release"] {
+        let Ok(Some(file)) = open_checked(root, path, true) else {
+            continue;
+        };
+        let data = read_bounded(file)?;
+        let id = release_value(&data, "ID").ok_or("OS release ID is unavailable")?;
+        if !valid_release_id(&id) {
+            return Err("OS release ID is invalid".into());
+        }
+        let version = release_value(&data, "VERSION_ID");
+        if version.as_ref().is_some_and(|v| !valid_version_id(v)) {
+            return Err("OS release version is invalid".into());
+        }
+        return Ok((id, version));
+    }
+    Err("OS release identity is unavailable".into())
+}
+
+fn applicability(policy: &Policy, root: &Path) -> (&'static str, Option<String>) {
+    let Some(rule) = &policy.applies_to else {
+        return ("applicable", None);
+    };
+    let (distro, version) = match release_identity(root) {
+        Ok(identity) => identity,
+        Err(reason) => return ("unknown", Some(reason)),
+    };
+    if !rule.distros.iter().any(|id| id == &distro) {
+        return (
+            "not_applicable",
+            Some("Policy does not apply to this Linux distribution".into()),
+        );
+    }
+    if !rule.version_prefixes.is_empty() {
+        let Some(version) = version else {
+            return ("unknown", Some("OS release version is unavailable".into()));
+        };
+        if !rule.version_prefixes.iter().any(|prefix| {
+            version == *prefix
+                || version
+                    .strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with('.'))
+        }) {
+            return (
+                "not_applicable",
+                Some("Policy does not apply to this Linux release".into()),
+            );
+        }
+    }
+    ("applicable", None)
+}
+
 pub fn preview(policy: &Policy, root: &Path) -> Value {
-    if root == Path::new("/") {
+    let (state, reason) = applicability(policy, root);
+    if state != "applicable" {
+        return json!({"policy_id":policy.id,"policy_name":policy.name,"checks":[],
+            "passed":0,"failed":0,"unknown":0,"coverage":state,
+            "applicability":state,"reason":reason,"counts_as_pass":false});
+    }
+    let mut result = if root == Path::new("/") {
         preview_with_probe(policy, root, &HostProbe)
     } else {
         preview_with_probe(policy, root, &NoHostProbe)
-    }
+    };
+    result["applicability"] = json!(state);
+    result
 }
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
@@ -567,6 +688,84 @@ pub fn preview_builtin() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn distro_and_version_applicability_skips_without_scoring() {
+        let root = std::env::temp_dir().join(format!(
+            "symbiot-config-applicability-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        let policy = parse(
+            r#"
+id: distro-check
+name: Distro check
+description: Fixture
+applies_to:
+  distros: [debian, ubuntu]
+  version_prefixes: ["12"]
+checks:
+  - id: present
+    title: Present
+    why: Fixture reason
+    fix: Fixture fix
+    fix_technical: Fixture technical fix
+    severity: 2
+    condition: { type: file_exists, path: /etc/setting }
+"#,
+        )
+        .unwrap();
+        fs::write(root.join("etc/setting"), "present").unwrap();
+        fs::write(
+            root.join("etc/os-release"),
+            "ID=debian\nVERSION_ID=\"12.9\"\n",
+        )
+        .unwrap();
+        let applied = preview(&policy, &root);
+        assert_eq!(applied["applicability"], "applicable");
+        assert_eq!(applied["passed"], 1);
+        fs::write(root.join("etc/os-release"), "ID=fedora\nVERSION_ID=12\n").unwrap();
+        let skipped = preview(&policy, &root);
+        assert_eq!(skipped["applicability"], "not_applicable");
+        assert_eq!(skipped["checks"].as_array().unwrap().len(), 0);
+        assert_eq!(skipped["counts_as_pass"], false);
+        fs::write(root.join("etc/os-release"), "ID=debian\nVERSION_ID=123\n").unwrap();
+        assert_eq!(preview(&policy, &root)["applicability"], "not_applicable");
+        fs::write(root.join("etc/os-release"), "ID=debian\n").unwrap();
+        assert_eq!(preview(&policy, &root)["applicability"], "unknown");
+        fs::remove_file(root.join("etc/os-release")).unwrap();
+        fs::create_dir_all(root.join("usr/lib")).unwrap();
+        std::os::unix::fs::symlink("/outside-root", root.join("etc/os-release")).unwrap();
+        fs::write(
+            root.join("usr/lib/os-release"),
+            "ID=ubuntu\nVERSION_ID=12\n",
+        )
+        .unwrap();
+        assert_eq!(preview(&policy, &root)["applicability"], "applicable");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_unbounded_or_malformed_applicability() {
+        let valid = r#"
+id: distro-check
+name: Distro check
+description: Fixture
+applies_to:
+  distros: [debian]
+checks:
+  - id: present
+    title: Present
+    why: Fixture reason
+    fix: Fixture fix
+    fix_technical: Fixture technical fix
+    severity: 2
+    condition: { type: file_exists, path: /etc/setting }
+"#;
+        for invalid in ["../debian", "Debian", "", "a/b"] {
+            assert!(parse(&valid.replace("[debian]", &format!("[{invalid}]"))).is_err());
+        }
+    }
     #[test]
     fn account_file_checks_accept_stricter_modes_and_flag_write_access() {
         let root =

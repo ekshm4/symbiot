@@ -63,6 +63,13 @@ install — a machine without AppArmor does not need it, and the Agent works
 fine without the coding agent — and the App then shows the reason and the fix
 in its own words, with "run on host" available per command.
 
+It ships in the **Agent's** package even though only the App's coding agent
+uses the sandbox. That is on purpose: the Agent's package is the one with root
+install hooks, so its `postinst` can run `apparmor_parser`. Tauri can attach a
+`postInstallScript` to the App's `.deb`, so the profile could move there and
+arguably belongs there — a headless Agent install needs no sandbox. It has not
+moved because the current arrangement is the one the acceptance suite tests.
+
 The profile grants `userns,` and **no file rule**. A test asserts that: the
 moment it grants file access, the sandbox's own rules stop being what decides
 what a command can see. Installing from a tarball or a `cargo` build does not

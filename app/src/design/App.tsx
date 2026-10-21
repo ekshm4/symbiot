@@ -18,7 +18,8 @@ import SettingsPanel from './settings/SettingsPanel';
 import CaptureSources from './settings/CaptureSources';
 import { loadSettings, saveSettings, type Settings } from './settings/config';
 import { redact } from './settings/redact';
-import { complete, assistantLabel, type ChatMessage } from './settings/connection';
+import { assistantLabel, type ChatMessage } from './settings/connection';
+import * as ai from '../services/ai';
 const d3: any = D3;
 const topojson: any = TopoJSON;
 
@@ -231,9 +232,13 @@ export default class App extends React.Component<AppProps, AppState> {
         history.push({ role: 'user', content: question });
         this.setState((s: AppState) => ({ aiBusy: true, askOpen: true, askTab: 'assistant', askInput: '', mention: null, msgs: [...s.msgs, { role: 'user', text: question }, { id, role: 'ai', text: '', typing: true }] }));
         try {
-            const answer = await complete(settings, history, this.aiContext(), controller.signal);
+            // The assistant is the `explain` role: same engine, same guard,
+            // a different prompt file. Screen state goes as DATA.
+            const answer = await ai.ask(settings, 'explain', question,
+                [{ source: 'symbiot screen state', text: this.aiContext() }],
+                history.slice(0, -1).map((m: ChatMessage) => ({ role: m.role, content: m.content })));
             if (requestId !== this.aiRequest) return;
-            this.setState((s: AppState) => ({ aiBusy: false, msgs: s.msgs.map((m: any) => m.id === id ? { ...m, typing: false, text: redact(answer) } : m) }));
+            this.setState((s: AppState) => ({ aiBusy: false, msgs: s.msgs.map((m: any) => m.id === id ? { ...m, typing: false, text: redact(answer.text) } : m) }));
         } catch (error) {
             if (requestId !== this.aiRequest) return;
             this.setState((s: AppState) => ({ aiBusy: false, msgs: s.msgs.map((m: any) => m.id === id ? { ...m, typing: false, error: true, text: 'Could not get a model response. ' + String(error instanceof Error ? error.message : error) } : m) }));
@@ -284,8 +289,15 @@ export default class App extends React.Component<AppProps, AppState> {
         history.push({role:'user',content:redact(prompt)});
         this.setState((s:AppState)=>({termQ:s.termQ===prompt?'':s.termQ,termError:'',termAiBusy:true,termAi:[...s.termAi.slice(-29),{id,prompt:redact(prompt),started,state:'running',output:'',model:s.settings.assistant.model}]}));
         try {
-            const answer=await complete(this.state.settings,history,this.aiContext(),controller.signal);
-            if(this.mounted)this.setState((s:AppState)=>({termAi:s.termAi.map((b:Row)=>b.id===id?{...b,state:'completed',output:redact(answer),finished:new Date().toISOString()}:b)}));
+            // Through the engine, as the `coding` role: a versioned prompt
+            // file, the screen's state wrapped as DATA rather than pasted
+            // into the question, and the guard deciding what may leave for
+            // this endpoint. The old `complete()` call had an inline system
+            // string and no data wrapper.
+            const answer=await ai.ask(this.state.settings,'coding',prompt,
+                [{source:'symbiot screen state',text:this.aiContext()}],
+                history.slice(0,-1).map((m:ChatMessage)=>({role:m.role,content:m.content})));
+            if(this.mounted)this.setState((s:AppState)=>({termAi:s.termAi.map((b:Row)=>b.id===id?{...b,state:'completed',output:redact(answer.text),finished:new Date().toISOString(),locality:answer.locality,redactions:answer.redactions,flagged:answer.flagged}:b)}));
         }catch(e){if(this.mounted)this.setState((s:AppState)=>({termAi:s.termAi.map((b:Row)=>b.id===id?{...b,state:controller.signal.aborted?'cancelled':'failed',output:controller.signal.aborted?'Response stopped.':errorText(e),finished:new Date().toISOString()}:b)}));}
         finally{if(this.mounted)this.setState({termAiBusy:false});this.terminalAiAbort=undefined;}
     }

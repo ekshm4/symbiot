@@ -12,6 +12,7 @@ pub mod runtime;
 pub mod copilot;
 pub mod explain;
 pub mod adapter;
+pub mod service;
 
 /// The adapter validates tool arguments with the SAME validator the Agent's
 /// registry uses, re-implemented here only because the Agent is a separate

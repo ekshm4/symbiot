@@ -52,13 +52,22 @@ describe("what the model is told it has", () => {
     const names = coding.TOOLS.map((t) => t.name);
     expect(names).toEqual([
       "read_file", "search", "list_dir", "propose_edit", "git_status", "git_diff",
+      "run_command", "run_tests",
     ]);
     for (const t of coding.TOOLS) expect(t.does).not.toBe("");
   });
 
-  it("names the two that are missing, rather than leaving them out", async () => {
-    // Told, not discovered by failing.
-    expect(Object.keys(coding.NOT_YET)).toEqual(["run_command", "run_tests"]);
-    expect(coding.NOT_YET.run_command).toContain("sandbox");
+  it("has nothing left to declare missing", async () => {
+    // It did: `run_command` and `run_tests` were listed here and told to the
+    // model as unavailable. They exist now, so the list is empty — and it
+    // stays, because the next missing tool belongs here rather than in a
+    // model's wasted turn.
+    expect(Object.keys(coding.NOT_YET)).toEqual([]);
+  });
+
+  it("warns the model off the shell in the command tool's own description", async () => {
+    // The refusal is in Rust; saying it here saves the turn that earns it.
+    const cmd = coding.TOOLS.find((t) => t.name === "run_command");
+    expect(cmd?.does).toContain("no shell");
   });
 });

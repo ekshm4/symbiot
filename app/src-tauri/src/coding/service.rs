@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use tauri::State;
 
 use super::apply as applier;
+use super::exec;
 use super::checkpoint;
 use super::tools;
 use super::types::{ChangeSet, FileEdit};
@@ -151,6 +152,56 @@ pub fn coding_git_diff(
     paths: Option<Vec<String>>,
 ) -> Result<String, String> {
     state.with(|o| tools::git_diff(&o.ws, &paths.unwrap_or_default()))
+}
+
+/// Run a command for the agent.
+///
+/// `host` means a person confirmed THIS command on the host, which is
+/// behaviour 3's way out when no sandbox can be built. The confirmation is
+/// the caller's; what this does is believe it and say so in the result, so a
+/// block that ran unsandboxed is labelled as one.
+#[tauri::command]
+pub fn coding_run_command(
+    state: State<'_, CodingState>,
+    command: String,
+    host: Option<bool>,
+    network: Option<bool>,
+) -> Result<exec::CommandResult, String> {
+    state.with(|o| {
+        Ok(exec::run_command(
+            &o.ws,
+            &command,
+            host.unwrap_or(false),
+            network.unwrap_or(true),
+            exec::DEFAULT_TIMEOUT,
+        ))
+    })
+}
+
+/// Run this project's tests, whatever they are.
+#[tauri::command]
+pub fn coding_run_tests(
+    state: State<'_, CodingState>,
+    host: Option<bool>,
+) -> Result<exec::CommandResult, String> {
+    state.with(|o| {
+        let cmd = exec::test_command(&o.ws)?;
+        Ok(exec::run_command(
+            &o.ws,
+            &cmd,
+            host.unwrap_or(false),
+            // Tests get the network: a test suite that fetches is a test
+            // suite, and the sandbox is what makes that acceptable.
+            true,
+            exec::DEFAULT_TIMEOUT,
+        ))
+    })
+}
+
+/// What `run_tests` would run here, so the UI can say it before it runs.
+#[tauri::command]
+pub fn coding_test_command(state: State<'_, CodingState>) -> Result<String, String> {
+    state.with(|o| exec::test_command(&o.ws))
 }
 
 /// Propose a change set. Nothing is written — this is what the person reads.

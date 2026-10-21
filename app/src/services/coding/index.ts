@@ -106,13 +106,37 @@ export const TOOLS = [
   { name: "propose_edit", takes: "edits", does: "propose changes for approval" },
   { name: "git_status", takes: "", does: "what has changed in the working tree" },
   { name: "git_diff", takes: "paths", does: "the unstaged diff" },
+  { name: "run_command", takes: "command", does: "run one program in the sandbox (no shell: no |, &&, ; or $())" },
+  { name: "run_tests", takes: "", does: "run this project's tests in the sandbox" },
 ] as const;
 
 /**
- * The two that are not here yet, and why — so the model can be told rather
- * than discovering it by failing.
+ * Anything not built yet, so the model can be told rather than discovering it
+ * by failing. Empty now that the two command tools exist — kept because the
+ * loop prints it, and the next missing tool belongs here rather than in a
+ * model's wasted turn.
  */
-export const NOT_YET = {
-  run_command: "runs a command in the sandbox",
-  run_tests: "runs the project's tests in the sandbox",
-} as const;
+export const NOT_YET: Record<string, string> = {};
+
+export interface CommandResult {
+  command: string;
+  exitCode: number | null;
+  output: string;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+  /** False when a person confirmed it on the host instead. */
+  sandboxed: boolean;
+  /** Set when it did not run at all, and says why in a sentence. */
+  refused: string | null;
+}
+
+/** Run one program. `host` means a person confirmed this one outside the sandbox. */
+export const runCommand = (command: string, host = false, network = true): Promise<CommandResult> =>
+  invoke<CommandResult>("coding_run_command", { command, host, network });
+
+export const runTests = (host = false): Promise<CommandResult> =>
+  invoke<CommandResult>("coding_run_tests", { host });
+
+/** What `runTests` would run here — shown before it runs, not after. */
+export const testCommand = (): Promise<string> => invoke<string>("coding_test_command");

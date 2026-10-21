@@ -50,7 +50,7 @@ interface ToolCall {
 }
 
 /** The protocol, stated to the model in its own words every turn. */
-export function protocolPrompt(): string {
+export function protocolPrompt(mode: Mode = "ask"): string {
   const tools = coding.TOOLS.map((t) => `  {"tool": "${t.name}", "args": {${t.takes ? `"${t.takes}": "…"` : ""}}}  — ${t.does}`).join("\n");
   const missing = Object.entries(coding.NOT_YET)
     .map(([name, does]) => `  ${name} — ${does} — NOT AVAILABLE in this build`)
@@ -76,6 +76,13 @@ export function protocolPrompt(): string {
     "",
     "A diff must apply exactly: read the file first and copy its lines. If the",
     "context does not match, the change is refused and nothing happens.",
+    ...(mode === "acceptSandboxed"
+      ? []
+      : [
+          "",
+          "run_command and run_tests will be REFUSED in this session's current",
+          "setting. Plan without them: read the code and propose the change.",
+        ]),
   ].join("\n");
 }
 
@@ -93,7 +100,48 @@ function parse(text: string): ToolCall | null {
   }
 }
 
-async function runTool(name: string, args: Record<string, unknown>): Promise<string> {
+/**
+ * Why a command did not run, as the model reads it.
+ *
+ * A loop cannot ask anybody anything, so "ask" here means "not now": the
+ * refusal says which setting would change it, so the model stops retrying a
+ * command the mode will refuse every time, and the person reads the same
+ * sentence and knows which switch it names.
+ */
+function gateText(gate: ReturnType<typeof decide>, command: string): string {
+  const next =
+    gate.verdict === "deny"
+      ? "Do not try it again; ask the person to run it themselves if it is needed."
+      : 'Do not try it again. Commands run in this task only when "Changes" is set to '
+        + '"Apply edits and run sandboxed commands". Carry on without running anything.';
+  return `\`${command}\` was not run: ${gate.reason} ${next}`;
+}
+
+/**
+ * A command outcome as the model reads it.
+ *
+ * The same sentence the person sees in the block header, because two
+ * descriptions of one run is how a model ends up reporting something that did
+ * not happen.
+ */
+function resultText(r: coding.CommandResult): string {
+  if (r.refused) return `The command did not run: ${r.refused}`;
+  const head = r.timedOut
+    ? `\`${r.command}\` was stopped after ${r.durationMs} ms — it did not finish.`
+    : r.exitCode === 0
+      ? `\`${r.command}\` succeeded in ${r.durationMs} ms.`
+      : `\`${r.command}\` exited ${r.exitCode} after ${r.durationMs} ms.`;
+  const where = r.sandboxed ? "" : " (ran on the host, not sandboxed)";
+  const body = r.output.trim() ? `\n${r.output}` : " It printed nothing.";
+  return `${head}${where}${body}${r.truncated ? "\n… output truncated" : ""}`;
+}
+
+async function runTool(
+  name: string,
+  args: Record<string, unknown>,
+  mode: Mode,
+  rules: Rules,
+): Promise<string> {
   const s = (k: string) => String(args[k] ?? "");
   switch (name) {
     case "read_file":
@@ -110,6 +158,23 @@ async function runTool(name: string, args: Record<string, unknown>): Promise<str
       return coding.gitStatus();
     case "git_diff":
       return coding.gitDiff(Array.isArray(args.paths) ? (args.paths as string[]) : []);
+    case "run_command": {
+      // Never with `host: true` from here. The host path exists, and it is a
+      // person's choice per command — the loop has no way to ask, so it does
+      // not get to take it.
+      const gate = decide({ kind: "command", command: s("command"), sandboxed: true }, mode, rules);
+      if (gate.verdict !== "allow") return gateText(gate, s("command"));
+      const r = await coding.runCommand(s("command"));
+      return resultText(r);
+    }
+    case "run_tests": {
+      // Gated on the command it would actually run, not on the word "tests".
+      const cmd = await coding.testCommand();
+      const gate = decide({ kind: "command", command: cmd, sandboxed: true }, mode, rules);
+      if (gate.verdict !== "allow") return gateText(gate, cmd);
+      const r = await coding.runTests();
+      return resultText(r);
+    }
     default:
       throw new Error(
         `There is no tool called ${name}. The tools are: ${coding.TOOLS.map((t) => t.name).join(", ")}.`,
@@ -146,7 +211,7 @@ export async function run(
     const answer = await ai.ask(
       settings,
       "coding",
-      turn === 0 ? `${goal}\n\n${protocolPrompt()}` : protocolPrompt(),
+      turn === 0 ? `${goal}\n\n${protocolPrompt(mode)}` : protocolPrompt(mode),
       [],
       history,
     );
@@ -221,7 +286,7 @@ export async function run(
       let result: string;
       let failed = false;
       try {
-        result = await runTool(call.tool, call.args ?? {});
+        result = await runTool(call.tool, call.args ?? {}, mode, rules);
       } catch (e) {
         result = String(e);
         failed = true;

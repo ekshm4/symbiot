@@ -27,6 +27,20 @@ case "$1" in
         install -d -m 0700 -o root -g root /var/lib/symbiot
         install -d -m 0700 -o root -g root /var/lib/symbiot/keys
 
+        # Load the bwrap AppArmor profile so the coding agent's sandbox can
+        # actually be created. Best-effort on purpose: a machine without
+        # AppArmor does not need it, and a failure here must not block the
+        # install of an Agent that works fine without the coding agent. When
+        # it does fail, the App says so in its own words and offers the host
+        # path per command, so the person is not left guessing.
+        if [ -x /sbin/apparmor_parser ] || [ -x /usr/sbin/apparmor_parser ]; then
+            if ! apparmor_parser -r -W /etc/apparmor.d/symbiot-bwrap 2>/dev/null; then
+                echo "symbiot: could not load the bwrap AppArmor profile." >&2
+                echo "symbiot: the coding agent's sandbox may be unavailable;" >&2
+                echo "symbiot: everything else is unaffected." >&2
+            fi
+        fi
+
         if [ -d /run/systemd/system ]; then
             systemctl daemon-reload || true
             systemctl enable symbiotd.service || true

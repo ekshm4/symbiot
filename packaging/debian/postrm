@@ -5,6 +5,20 @@
 # doing rather than pretending the system is clean.
 set -e
 
+# Unload the bwrap profile on any removal. It grants a user namespace to a
+# binary that is not ours, so leaving it loaded after an uninstall would leave
+# a permission behind that nobody asked to keep. Its own case block because
+# `case` does not fall through: folding it into the branches below would make
+# a purge skip either this or the data it has to delete.
+case "$1" in
+    remove|purge)
+        if [ -f /etc/apparmor.d/symbiot-bwrap ]; then
+            apparmor_parser -R /etc/apparmor.d/symbiot-bwrap 2>/dev/null || true
+            rm -f /etc/apparmor.d/symbiot-bwrap
+        fi
+        ;;
+esac
+
 case "$1" in
     remove)
         if [ -d /run/systemd/system ]; then

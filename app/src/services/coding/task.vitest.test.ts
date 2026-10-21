@@ -11,6 +11,9 @@ import { defaults, type Settings } from "../../design/settings/config";
 const ask = vi.fn();
 const propose = vi.fn();
 const apply = vi.fn();
+const runCommand = vi.fn();
+const runTests = vi.fn();
+const testCommand = vi.fn();
 const readFile = vi.fn();
 const listDir = vi.fn();
 
@@ -24,6 +27,9 @@ vi.mock("./index", async () => {
     ...actual,
     propose: (...a: unknown[]) => propose(...a),
     apply: (...a: unknown[]) => apply(...a),
+    runCommand: (...a: unknown[]) => runCommand(...a),
+    runTests: (...a: unknown[]) => runTests(...a),
+    testCommand: (...a: unknown[]) => testCommand(...a),
     readFile: (...a: unknown[]) => readFile(...a),
     listDir: (...a: unknown[]) => listDir(...a),
   };
@@ -49,19 +55,22 @@ beforeEach(() => {
   ask.mockReset();
   propose.mockReset();
   apply.mockReset();
+  runCommand.mockReset();
+  runTests.mockReset();
+  testCommand.mockReset();
   readFile.mockReset();
   listDir.mockReset();
 });
 
 describe("the protocol it is given", () => {
-  it("names every tool that exists and every one that does not", () => {
+  it("names every tool that exists, and nothing that does not", () => {
     const p = protocolPrompt();
-    for (const t of ["read_file", "search", "list_dir", "git_status", "git_diff"]) {
+    for (const t of ["read_file", "search", "list_dir", "git_status", "git_diff",
+                     "run_command", "run_tests"]) {
       expect(p).toContain(t);
     }
-    // Told, rather than discovered by failing.
-    expect(p).toContain("run_command");
-    expect(p).toContain("NOT AVAILABLE");
+    // Nothing is missing any more, so nothing is announced as missing.
+    expect(p).not.toContain("NOT AVAILABLE");
   });
 
   it("tells it a diff must apply exactly", () => {
@@ -202,5 +211,52 @@ describe("permission modes", () => {
     replies(JSON.stringify({ edits }));
     await run(settings(), "t", "go", () => {}, "ask", { allow: ["anything"], deny: [] });
     expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("commands under a mode", () => {
+  const cmd = JSON.stringify({ tool: "run_command", args: { command: "cargo build" } });
+
+  it("does not run one in ask mode, and says which setting would", async () => {
+    replies(cmd, JSON.stringify({ answer: "stopped" }));
+    const out = await run(settings(), "t", "go");
+    expect(runCommand).not.toHaveBeenCalled();
+    const step = out.steps.find((s) => s.kind === "tool");
+    expect(step && "result" in step && step.result).toContain("Apply edits and run sandboxed commands");
+    expect(step && "result" in step && step.result).toContain("Do not try it again");
+  });
+
+  it("runs one in acceptSandboxed mode", async () => {
+    runCommand.mockResolvedValue({
+      command: "cargo build", exitCode: 0, output: "ok", timedOut: false,
+      truncated: false, durationMs: 7, sandboxed: true, refused: null,
+    });
+    replies(cmd, JSON.stringify({ answer: "built" }));
+    await run(settings(), "t", "go", () => {}, "acceptSandboxed");
+    expect(runCommand).toHaveBeenCalledWith("cargo build");
+  });
+
+  it("refuses a deny-listed command in every mode, including the loosest", async () => {
+    replies(JSON.stringify({ tool: "run_command", args: { command: "git push" } }),
+            JSON.stringify({ answer: "stopped" }));
+    const out = await run(settings(), "t", "go", () => {}, "acceptSandboxed");
+    expect(runCommand).not.toHaveBeenCalled();
+    const step = out.steps.find((s) => s.kind === "tool");
+    expect(step && "result" in step && step.result).toContain("refused list");
+  });
+
+  it("gates run_tests on the command it would actually run", async () => {
+    testCommand.mockResolvedValue("cargo test --offline");
+    replies(JSON.stringify({ tool: "run_tests", args: {} }),
+            JSON.stringify({ answer: "done" }));
+    const out = await run(settings(), "t", "go");
+    expect(runTests).not.toHaveBeenCalled();
+    const step = out.steps.find((s) => s.kind === "tool");
+    expect(step && "result" in step && step.result).toContain("cargo test --offline");
+  });
+
+  it("tells the model up front when commands will be refused", () => {
+    expect(protocolPrompt("ask")).toContain("will be REFUSED");
+    expect(protocolPrompt("acceptSandboxed")).not.toContain("will be REFUSED");
   });
 });

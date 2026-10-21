@@ -200,6 +200,26 @@ for needle, what in [
 if DEB.exists():
     check("package ships preflight.sh so a user can run it before installing",
           "/usr/share/symbiot/preflight.sh" in contents)
+    # Ubuntu 24.04 and later refuse bwrap a user namespace by default, so
+    # without this profile IN THE PACKAGE the coding agent's sandbox cannot be
+    # created on a current Ubuntu at all — and a sandbox people have to read a
+    # README to get is one most of them will not have.
+    check("package ships the bwrap AppArmor profile",
+          "/etc/apparmor.d/symbiot-bwrap" in contents)
+
+post_text = (ROOT / "packaging/debian/postinst").read_text()
+rm_text = (ROOT / "packaging/debian/postrm").read_text()
+check("postinst loads the AppArmor profile",
+      "apparmor_parser -r" in post_text)
+check("a failure to load it does not fail the install",
+      "could not load the bwrap AppArmor profile" in post_text)
+check("postrm unloads and removes the profile",
+      "apparmor_parser -R" in rm_text and "rm -f /etc/apparmor.d/symbiot-bwrap" in rm_text)
+# `case` does not fall through in sh: a shared remove|purge branch for the
+# profile would have made a purge skip the data it must delete.
+check("purge still deletes the store after the profile block was added",
+      rm_text.index("remove|purge)") < rm_text.index("rm -rf /var/lib/symbiot")
+      and "\n    purge)" in rm_text)
 
 print(f"\n{len(ok)} passed, {len(bad)} failed")
 sys.exit(1 if bad else 0)

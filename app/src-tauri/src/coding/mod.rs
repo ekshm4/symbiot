@@ -11,3 +11,4 @@ pub mod checkpoint;
 pub mod patch;
 pub mod service;
 pub mod tools;
+pub mod exec;

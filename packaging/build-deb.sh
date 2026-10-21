@@ -45,12 +45,21 @@ if ! grep -qa 'capture\.ebpf_process' agent/symbiotd/target/release/symbiotd; th
 fi
 
 install -d "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/lib/systemd/system" \
-           "$ROOT/usr/share/symbiot/tools" "$ROOT/usr/share/doc/symbiot"
+           "$ROOT/usr/share/symbiot/tools" "$ROOT/usr/share/doc/symbiot" \
+           "$ROOT/etc/apparmor.d"
 
 install -m 0755 agent/symbiotd/target/release/symbiotd "$ROOT/usr/bin/symbiotd"
 install -m 0755 agent/symbiotd/target/release/symbiot  "$ROOT/usr/bin/symbiot"
 install -m 0644 packaging/systemd/symbiotd.service "$ROOT/lib/systemd/system/"
 install -m 0755 packaging/preflight/preflight.sh "$ROOT/usr/share/symbiot/preflight.sh"
+
+# The AppArmor profile that lets bwrap create a user namespace. Ubuntu 24.04
+# and later set kernel.apparmor_restrict_unprivileged_userns=1 by DEFAULT, and
+# bwrap ships no profile, so without this the coding agent's sandbox cannot be
+# created at all and every command it would run is refused. Shipping it in the
+# package rather than in a README is the difference between a sandbox people
+# have and a sandbox people are told how to get.
+install -m 0644 packaging/apparmor/symbiot-bwrap "$ROOT/etc/apparmor.d/symbiot-bwrap"
 
 # The tool registry. These are contract descriptors the Agent serves, not
 # fixtures: tool-registry behaviour 3 validates them at start.

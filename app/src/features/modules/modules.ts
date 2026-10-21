@@ -102,7 +102,7 @@ export function moduleRows(status: AgentStatus | null): ModuleRow[] {
  * and an honest missing-capability label is clearer than a dead switch.
  */
 export const NOT_IN_THIS_BUILD: ReadonlyArray<[name: string, needs: string]> = [
-  ["Config Check", "a hardening baseline to compare this machine against"],
+  ["Full Config Check", "the remaining hardening checks, saved results and scheduling"],
   ["Secret Scan", "a file scanner; capture watches events, not contents"],
   ["Dependency Scan", "package index data for npm, pip and cargo"],
   ["Threat Scan", "signatures, which would have to be downloaded"],

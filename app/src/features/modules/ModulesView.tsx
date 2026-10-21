@@ -31,6 +31,9 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
   currentAgentRef.current = agent;
   const [jobs, setJobs] = useState<any[]>([]);
   const [assessment,setAssessment]=useState<any>(null);
+  const [configPreview,setConfigPreview]=useState<any>(null);
+  const [configBusy,setConfigBusy]=useState(false);
+  const [configError,setConfigError]=useState("");
   const [vulnerabilityPreview,setVulnerabilityPreview]=useState<any>(null);
   const [previewBusy,setPreviewBusy]=useState(false);
   const [previewError,setPreviewError]=useState("");
@@ -137,6 +140,16 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     } catch (error) { setEvaluationError(error instanceof Error ? error.message : String(error)); }
     finally { setEvaluationBusy(false); }
   };
+  const previewConfiguration = async () => {
+    if (!agent || configBusy) return;
+    setConfigBusy(true); setConfigError("");
+    try {
+      const response = await agent.call<any>("config_check.preview", {}, { actor: "human" });
+      if (!response.ok) throw new Error(response.error?.message ?? "Could not read the configuration preview");
+      if (currentAgentRef.current === agent) setConfigPreview(response.output);
+    } catch (error) { if (currentAgentRef.current === agent) setConfigError(error instanceof Error ? error.message : String(error)); }
+    finally { if (currentAgentRef.current === agent) setConfigBusy(false); }
+  };
   const previewVulnerabilities = async () => {
     if (!agent || previewBusy) return;
     setPreviewBusy(true); setPreviewError("");
@@ -147,7 +160,7 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     } catch (error) { setPreviewError(error instanceof Error ? error.message : String(error)); }
     finally { setPreviewBusy(false); }
   };
-  useEffect(() => { setVulnerabilityPreview(null); setPreviewError(""); setSavedEvaluation(null); }, [agent]);
+  useEffect(() => { setVulnerabilityPreview(null); setPreviewError(""); setSavedEvaluation(null); setConfigPreview(null); setConfigError(""); setConfigBusy(false); }, [agent]);
   const modules = moduleRows(status);
   const switches = switchesOf(status);
 
@@ -320,6 +333,22 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
       </section>
       <section aria-label="Docker recovery" style={{ marginTop: "var(--sp-5)" }}><h2 className="t-label" style={{ color:"var(--dim)" }}>DOCKER INVENTORY RECOVERY</h2><p className="t-body">Reconcile running and stopped containers from the local Docker daemon. This reads container metadata only and never controls containers. After you start an inventory, Symbiot watches local Docker container events and refreshes the bounded snapshot. If event coverage is interrupted, it marks the inventory uncertain and reconciles it.</p><label className="t-body" style={{display:"flex",gap:"var(--sp-2)"}}><input type="checkbox" checked={dockerGap} onChange={e=>setDockerGap(e.target.checked)}/>Docker events were missed; reconcile current inventory.</label><button type="button" data-testid="reconcile-docker" disabled={!agent||dockerBusy} onClick={()=>void reconcileDocker()}>{dockerBusy?"Checking local Docker…":dockerGap?"Reconcile after missed Docker events":"Check Docker inventory"}</button>{dockerError&&<p role="alert">{dockerError}</p>}<p className="t-meta" data-testid="docker-status">{dockerInventory?.available&&dockerInventory?.daemon_available?`Last inventory: ${dockerInventory.count} containers · ${dockerInventory.uncertain?"uncertain":"current"} · ${dockerInventory.continuous_watching?"event watcher active":"event watcher unavailable"}${dockerInventory.watcher_error?" · "+dockerInventory.watcher_error:""} · ${dockerInventory.observed_at}`:dockerInventory?.available?`Saved baseline: ${dockerInventory.count} containers · daemon unavailable; inventory is uncertain and event watching is off.`:dockerInventory?.daemon_available?"Local Docker daemon is available; no inventory exists yet. Start one to enable event watching.":"Docker daemon unavailable or not yet checked. This is not an empty container list."}</p>{dockerInventory?.available&&<button type="button" data-testid="stop-docker-watching" onClick={()=>void stopDockerWatching()}>Stop event watching and delete inventory</button>}</section>
       <section aria-label="File baseline recovery" style={{ marginTop: "var(--sp-5)" }}><h2 className="t-label" style={{ color:"var(--dim)" }}>FILE BASELINE RECOVERY</h2><p className="t-body">Choose folders whose file metadata you want to compare. The Agent reads names, sizes, and modified times only; it does not read file contents. After the first snapshot, the Agent watches selected folders for changes and rescans within fixed limits. If the watcher loses events or cannot access a folder, the baseline is marked uncertain.</p><label className="t-body" style={{display:"grid",gap:"var(--sp-1)"}}>Folders (absolute path, one per line)<textarea aria-label="Folders to reconcile" rows={3} value={fileRoots} onChange={e=>setFileRoots(e.target.value)} placeholder="/home/you/Documents" /></label><label className="t-body" style={{display:"flex",gap:"var(--sp-2)",marginTop:"var(--sp-2)"}}><input type="checkbox" checked={fileGap} onChange={e=>setFileGap(e.target.checked)}/>I missed file events; reconcile the current state and mark this gap.</label><button type="button" data-testid="reconcile-file-baseline" disabled={!agent||fileBusy||!fileRoots.trim()} onClick={()=>void reconcileFiles()}>{fileBusy?"Scanning selected folders…":fileGap?"Reconcile after missed events":"Scan selected folders"}</button>{fileBaseline&&<p className="t-meta" data-testid="file-baseline-status">{fileBaseline.available?`Generation ${fileBaseline.generation} · observed ${fileBaseline.observed_at} · ${fileBaseline.root_count} folders · ${fileBaseline.uncertain?"uncertain":"current"} · +${fileBaseline.counts?.added??0} / ~${fileBaseline.counts?.changed??0} / -${fileBaseline.counts?.removed??0} · ${fileBaseline.continuous_watching?"watcher active":"watcher unavailable"}${fileBaseline.watcher_error?" · "+fileBaseline.watcher_error:""}`:"No file baseline exists yet. Create a snapshot to start file watching."}</p>}{fileBaseline?.available&&<button type="button" data-testid="stop-file-watching" onClick={()=>void stopFileWatching()}>Stop watching and delete baseline</button>}</section>
+      <section aria-label="Configuration preview" style={{ marginTop: "var(--sp-5)" }}>
+        <h2 className="t-label" style={{ color: "var(--dim)" }}>LINUX CONFIGURATION PREVIEW</h2>
+        <p className="t-body" style={{ color: "var(--mut)" }}>Check a limited set of kernel and account-file settings on this Agent. These observations do not replace the full Config Check or give this machine a passing security score.</p>
+        <button type="button" data-testid="preview-configuration" disabled={!agent || configBusy} onClick={() => void previewConfiguration()}>{configBusy ? "Checking settings…" : "Check these settings"}</button>
+        {configError && <p role="alert" className="t-meta" style={{ color: "var(--hot)" }}>{configError}</p>}
+        {configPreview && <div data-testid="configuration-preview-result" className="t-meta">
+          <p>{configPreview.passed} checks met · {configPreview.failed} need review · {configPreview.unknown} could not be checked. This covers {configPreview.checks?.length ?? 0} checks of a baseline that still needs at least {configPreview.minimum_full_baseline_checks}.</p>
+          <p>{configPreview.reason ?? "This is a partial preview, not a passing security check."}</p>
+          {(configPreview.checks ?? []).map((check: any) => <article key={check.id} className="card" style={{ marginTop: "var(--sp-2)", padding: "var(--sp-3)" }}>
+            <strong>{check.title} · {check.status === "passed" ? "meets this check" : check.status === "failed" ? "needs review" : "could not be checked"}</strong>
+            <p style={{ margin: "var(--sp-1) 0" }}>{check.why}</p>
+            {check.status === "failed" && <p style={{ margin: 0 }}>Suggested fix: {check.fix}</p>}
+            {check.status === "unknown" && check.reason && <p style={{ margin: 0 }}>Reason: {check.reason}</p>}
+          </article>)}
+        </div>}
+      </section>
       <section aria-label="Assessment coverage" style={{ marginTop: "var(--sp-5)" }}>
         <h2 className="t-label" style={{ color: "var(--dim)" }}>ASSESSMENTS</h2>
         <p className="t-body" data-testid="assessment-status">

@@ -1521,6 +1521,10 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                 Err(e) => err(id, -32000, &e, "SERVICE_ERROR"),
             }
         },
+        "config_check.preview" => match crate::config_check::preview_builtin() {
+            Ok(result) => ok(id, result),
+            Err(error) => err(id, -32000, &error, "SERVICE_ERROR"),
+        },
         "vulnerability.preview" => {
             // Capture a consistent saved job/feed pair, then release the store lock
             // before invoking bounded dpkg subprocesses. Other Agent requests must
@@ -1699,7 +1703,7 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                         "No vulnerability assessment content is configured."
                     };
                     ok(id, json!({"available":evaluation_current,"status":if evaluation_current {"partial"} else {"unknown"},
-                        "checks":[{"id":"config_check","status":"unknown","reason":"No trusted assessment baseline is configured."},
+                        "checks":[{"id":"config_check","status":"unknown","reason":"Only a partial configuration preview is available; the full baseline has not run."},
                             {"id":"vulnerability_check","status":evaluated_status,"reason":vulnerability_reason,"counts_as_pass":false}],
                         "vulnerability_content":vulnerability_content,
                         "vulnerability_evaluation":{"latest":latest_evaluation,"current":evaluation_current,"counts_as_pass":false},

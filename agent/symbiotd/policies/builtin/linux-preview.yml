@@ -1,0 +1,109 @@
+id: symbiot-linux-preview
+name: Symbiot Linux configuration preview
+description: A limited local preview of kernel and account-file settings. It is not the complete Symbiot Linux Baseline.
+checks:
+  - id: kernel-aslr
+    title: Kernel address randomization
+    why: Randomized memory locations make some attacks harder.
+    fix: Enable full address randomization.
+    fix_technical: Set kernel.randomize_va_space to 2.
+    severity: 4
+    condition: { type: sysctl, key: kernel.randomize_va_space, value: "2" }
+  - id: kernel-dmesg
+    title: Kernel messages limited
+    why: Kernel messages can reveal details useful to an attacker.
+    fix: Restrict unprivileged kernel message access.
+    fix_technical: Set kernel.dmesg_restrict to 1.
+    severity: 3
+    condition: { type: sysctl, key: kernel.dmesg_restrict, value: "1" }
+  - id: kernel-pointers
+    title: Kernel pointers hidden
+    why: Kernel addresses should not be exposed to ordinary users.
+    fix: Restrict kernel pointer disclosure.
+    fix_technical: Set kernel.kptr_restrict to 2.
+    severity: 3
+    condition: { type: sysctl, key: kernel.kptr_restrict, value: "2" }
+  - id: ptrace-scope
+    title: Process tracing restricted
+    why: Unrestricted tracing can expose another process's memory.
+    fix: Restrict which processes may be traced.
+    fix_technical: Set kernel.yama.ptrace_scope to 1 where supported.
+    severity: 4
+    condition: { type: sysctl, key: kernel.yama.ptrace_scope, value: "1" }
+  - id: core-dumps
+    title: Privileged core dumps disabled
+    why: Core dumps from privileged programs can hold sensitive data.
+    fix: Disable privileged core dumps.
+    fix_technical: Set fs.suid_dumpable to 0.
+    severity: 4
+    condition: { type: sysctl, key: fs.suid_dumpable, value: "0" }
+  - id: protected-hardlinks
+    title: Hardlink protections enabled
+    why: Hardlink restrictions reduce attacks against files owned by other users.
+    fix: Enable protected hardlinks.
+    fix_technical: Set fs.protected_hardlinks to 1.
+    severity: 3
+    condition: { type: sysctl, key: fs.protected_hardlinks, value: "1" }
+  - id: protected-symlinks
+    title: Symlink protections enabled
+    why: Symlink restrictions reduce attacks in shared folders.
+    fix: Enable protected symlinks.
+    fix_technical: Set fs.protected_symlinks to 1.
+    severity: 3
+    condition: { type: sysctl, key: fs.protected_symlinks, value: "1" }
+  - id: tcp-syncookies
+    title: TCP SYN cookies enabled
+    why: SYN cookies help the machine handle some connection floods.
+    fix: Enable TCP SYN cookies.
+    fix_technical: Set net.ipv4.tcp_syncookies to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.tcp_syncookies, value: "1" }
+  - id: ipv4-all-redirects
+    title: IPv4 redirects ignored on existing interfaces
+    why: Network redirects can change where this machine sends traffic.
+    fix: Disable acceptance of IPv4 redirects.
+    fix_technical: Set net.ipv4.conf.all.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.all.accept_redirects, value: "0" }
+  - id: ipv4-default-redirects
+    title: IPv4 redirects ignored on new interfaces
+    why: New interfaces should not accept route changes from redirects.
+    fix: Disable IPv4 redirects for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.default.accept_redirects, value: "0" }
+  - id: ipv4-all-source-route
+    title: IPv4 source routing disabled on existing interfaces
+    why: Source-routed packets bypass normal routing decisions.
+    fix: Disable IPv4 source routing.
+    fix_technical: Set net.ipv4.conf.all.accept_source_route to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.all.accept_source_route, value: "0" }
+  - id: ipv4-default-source-route
+    title: IPv4 source routing disabled on new interfaces
+    why: New interfaces should not accept source-routed packets.
+    fix: Disable IPv4 source routing for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.accept_source_route to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.default.accept_source_route, value: "0" }
+  - id: passwd-mode
+    title: Account names file is not writable by everyone
+    why: Changes to the account list could create unauthorized users.
+    fix: Restrict permissions on the account names file.
+    fix_technical: Remove group and world write permission from /etc/passwd.
+    severity: 4
+    condition: { type: file_mode, path: /etc/passwd, mode: 0, mask: 18 }
+  - id: group-mode
+    title: Group names file is not writable by everyone
+    why: Changes to group membership can grant access.
+    fix: Restrict permissions on the group names file.
+    fix_technical: Remove group and world write permission from /etc/group.
+    severity: 4
+    condition: { type: file_mode, path: /etc/group, mode: 0, mask: 18 }
+  - id: shadow-mode
+    title: Password hashes are not world-readable
+    why: Password hashes should be available only to privileged processes.
+    fix: Restrict permissions on the password hash file.
+    fix_technical: Remove all world permissions from /etc/shadow.
+    severity: 5
+    condition: { type: file_mode, path: /etc/shadow, mode: 0, mask: 7 }

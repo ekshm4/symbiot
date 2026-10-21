@@ -1685,6 +1685,7 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
         ("assessment.jobs.list", json!({})),
         ("assessment.jobs.get", json!({"id":"missing"})),
         ("vulnerability.preview", json!({})),
+        ("config_check.preview", json!({})),
         ("vulnerability.evaluations.list", json!({})),
         ("vulnerability.evaluations.get", json!({"id":"missing"})),
         ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
@@ -1968,6 +1969,29 @@ fn pipeline_loss_is_visible_over_socket_without_double_counting() {
     assert_eq!(result["pipeline"]["counts"]["subscriber_offers"], 0);
     assert_eq!(result["pipeline"]["queue_depth"], 0);
     assert_eq!(r.store.lock().unwrap().count().unwrap(), 9);
+}
+
+#[test]
+fn built_in_config_preview_is_bounded_read_only_and_non_passing_over_socket() {
+    let r = start("config-preview");
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+    let first = call(&mut c, 1, "config_check.preview", json!({}));
+    let second = call(&mut c, 2, "config_check.preview", json!({}));
+    let result = &first["result"];
+    assert_eq!(result["policy_id"], "symbiot-linux-preview");
+    assert_eq!(result["coverage"], "partial_baseline");
+    assert_eq!(result["counts_as_pass"], false);
+    assert_eq!(result["checks"].as_array().unwrap().len(), 15);
+    assert_eq!(result["minimum_full_baseline_checks"], 30);
+    assert_eq!(result["checks"], second["result"]["checks"]);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    let status = call(&mut c, 3, "assessment.status", json!({}));
+    assert_eq!(status["result"]["checks"][0]["id"], "config_check");
+    assert_eq!(status["result"]["checks"][0]["status"], "unknown");
 }
 
 #[test]

@@ -4,7 +4,7 @@
 // Agent's own warning about degraded capture go unseen.
 
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ModulesView } from "./ModulesView";
 import { moduleRows, surprising, switchesOf } from "./modules";
 import type { AgentStatus } from "../../contracts/types";
@@ -166,6 +166,52 @@ describe("ModulesView", () => {
     expect(await screen.findByTestId("package-inventory-status")).toHaveTextContent("120 of 120 packages recorded");
     expect(screen.getByTestId("assessment-status")).toHaveTextContent("No check is counted as passing");
     expect(screen.getByTestId("scan-job-scan-packages")).toHaveTextContent("Package inventory");
+  });
+
+  it("shows bounded configuration findings without claiming a full security score", async () => {
+    const call = vi.fn(async (tool: string) => tool === "config_check.preview"
+      ? { ok: true, output: { policy_id: "symbiot-linux-preview", coverage: "partial_baseline",
+          passed: 1, failed: 1, unknown: 1, minimum_full_baseline_checks: 30,
+          reason: "This checks only a subset of Linux configuration. It does not establish a full Config Check score or a passing assessment.",
+          counts_as_pass: false, checks: [
+            { id: "aslr", title: "Kernel address randomization", status: "passed", why: "Randomization helps." },
+            { id: "dmesg", title: "Kernel messages limited", status: "failed", why: "Messages expose details.", fix: "Restrict access." },
+            { id: "ptrace", title: "Process tracing restricted", status: "unknown", why: "Tracing matters.", reason: "Check source is missing" },
+          ] } }
+      : tool === "assessment.status" ? { ok: true, output: { status: "unknown", checks: [
+          { id: "config_check", status: "unknown", reason: "No complete baseline." },
+        ] } }
+      : { ok: true, output: { jobs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    fireEvent.click(screen.getByTestId("preview-configuration"));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("config_check.preview", {}, { actor: "human" }));
+    const result = screen.getByTestId("configuration-preview-result");
+    expect(result).toHaveTextContent("1 checks met · 1 need review · 1 could not be checked");
+    expect(result).toHaveTextContent("Suggested fix: Restrict access.");
+    expect(result).toHaveTextContent("Reason: Check source is missing");
+    expect(result).toHaveTextContent("does not establish a full Config Check score");
+    expect(screen.getByTestId("assessment-status")).toHaveTextContent("No check is counted as passing");
+  });
+
+  it("ignores a late configuration preview from a previously selected Agent", async () => {
+    let finishOld!: (value: any) => void;
+    const oldCall = vi.fn(async (tool: string) => tool === "config_check.preview"
+      ? new Promise(resolve => { finishOld = resolve; })
+      : { ok: true, output: { jobs: [] } });
+    const newCall = vi.fn(async (tool: string) => tool === "config_check.preview"
+      ? { ok: true, output: { passed: 0, failed: 1, unknown: 0,
+          minimum_full_baseline_checks: 30, checks: [{ id: "current", title: "Current Agent check", status: "failed", why: "Review.", fix: "Fix current Agent." }] } }
+      : { ok: true, output: { jobs: [] } });
+    const view = render(<ModulesView status={status()} agent={{ call: oldCall } as any} />);
+    fireEvent.click(screen.getByTestId("preview-configuration"));
+    await waitFor(() => expect(oldCall).toHaveBeenCalledWith("config_check.preview", {}, { actor: "human" }));
+    view.rerender(<ModulesView status={status()} agent={{ call: newCall } as any} />);
+    await waitFor(() => expect((screen.getByTestId("preview-configuration") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("preview-configuration"));
+    await waitFor(() => expect(screen.getByTestId("configuration-preview-result")).toHaveTextContent("Current Agent check"));
+    await act(async () => finishOld({ ok: true, output: { passed: 1, failed: 0, unknown: 0,
+      minimum_full_baseline_checks: 30, checks: [{ id: "old", title: "Old Agent check", status: "passed", why: "Old." }] } }));
+    expect(screen.getByTestId("configuration-preview-result")).not.toHaveTextContent("Old Agent check");
   });
 
   it("shows an apt advisory match as a bounded non-passing preview", async () => {
@@ -343,6 +389,6 @@ describe("ModulesView", () => {
     expect(absent).not.toContain("Vuln Check");
     // Each one says what it would need, so the gap is a fact rather than a
     // promise.
-    expect(absent).toContain("a hardening baseline");
+    expect(absent).toContain("remaining hardening checks, saved results and scheduling");
   });
 });

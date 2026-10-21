@@ -3,7 +3,9 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::fs::{self, File};
+#[cfg(test)]
+use std::fs;
+use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
@@ -46,13 +48,33 @@ pub enum Condition {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Leaf {
-    FileExists { path: String },
-    FileMode { path: String, mode: u32 },
-    FileContains { path: String, pattern: String },
-    Sysctl { key: String, value: String },
-    ServiceState { name: String, state: String },
-    PackageInstalled { name: String },
-    CommandOutput { command: String, pattern: String },
+    FileExists {
+        path: String,
+    },
+    FileMode {
+        path: String,
+        mode: u32,
+        mask: Option<u32>,
+    },
+    FileContains {
+        path: String,
+        pattern: String,
+    },
+    Sysctl {
+        key: String,
+        value: String,
+    },
+    ServiceState {
+        name: String,
+        state: String,
+    },
+    PackageInstalled {
+        name: String,
+    },
+    CommandOutput {
+        command: String,
+        pattern: String,
+    },
 }
 
 fn valid_name(text: &str) -> bool {
@@ -92,8 +114,10 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
                         "Check paths must be bounded absolute paths without traversal".into(),
                     );
                 }
-                if let Leaf::FileMode { mode, .. } = leaf {
-                    if *mode > 0o7777 {
+                if let Leaf::FileMode { mode, mask, .. } = leaf {
+                    if *mode > 0o7777
+                        || mask.is_some_and(|mask| mask > 0o7777 || *mode & !mask != 0)
+                    {
                         return Err("File mode is outside 0000–7777".into());
                     }
                 }
@@ -257,10 +281,10 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path) -> (Outcome, Option<String>) {
             Ok(None) => (Outcome::Failed, None),
             Err(reason) => (Outcome::Unknown, Some(reason)),
         },
-        Leaf::FileMode { path, mode } => match open_checked(root, path, false) {
+        Leaf::FileMode { path, mode, mask } => match open_checked(root, path, false) {
             Ok(Some(file)) => match file.metadata() {
                 Ok(meta) => (
-                    if meta.permissions().mode() & 0o7777 == *mode {
+                    if meta.permissions().mode() & mask.unwrap_or(0o7777) == *mode {
                         Outcome::Passed
                     } else {
                         Outcome::Failed
@@ -370,9 +394,53 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
         "counts_as_pass":false})
 }
 
+pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
+
+/// A deliberately incomplete built-in subset. It cannot establish the full
+/// Config Check score until the remaining baseline and evaluators are wired.
+pub fn preview_builtin() -> Result<Value, String> {
+    let policy = parse(BUILTIN_PREVIEW_YAML)?;
+    let mut result = preview(&policy, Path::new("/"));
+    result["coverage"] = json!("partial_baseline");
+    result["minimum_full_baseline_checks"] = json!(30);
+    result["observed_at"] = json!(crate::normalize::now_rfc3339());
+    result["reason"] = json!("This checks only a subset of Linux configuration. It does not establish a full Config Check score or a passing assessment.");
+    result["counts_as_pass"] = json!(false);
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn account_file_checks_accept_stricter_modes_and_flag_write_access() {
+        let root =
+            std::env::temp_dir().join(format!("symbiot-config-modes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        for (name, mode) in [("passwd", 0o600), ("group", 0o666), ("shadow", 0o000)] {
+            let path = root.join("etc").join(name);
+            fs::write(&path, b"").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let result = preview(&parse(BUILTIN_PREVIEW_YAML).unwrap(), &root);
+        let rows = result["checks"].as_array().unwrap();
+        let status = |id: &str| rows.iter().find(|row| row["id"] == id).unwrap()["status"].clone();
+        assert_eq!(status("passwd-mode"), "passed");
+        assert_eq!(status("group-mode"), "failed");
+        assert_eq!(status("shadow-mode"), "passed");
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn builtin_subset_is_valid_and_never_reports_a_full_score() {
+        let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
+        assert_eq!(policy.checks.len(), 15);
+        let result = preview_builtin().unwrap();
+        assert_eq!(result["checks"].as_array().unwrap().len(), 15);
+        assert_eq!(result["coverage"], "partial_baseline");
+        assert_eq!(result["counts_as_pass"], false);
+        assert_eq!(result["minimum_full_baseline_checks"], 30);
+    }
     #[test]
     fn fixture_root_evaluates_files_modes_sysctl_and_combinations_without_values() {
         let root =

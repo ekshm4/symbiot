@@ -132,6 +132,7 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             }
             Leaf::ServiceState { name, state } => {
                 if !valid_name(name)
+                    || !name.as_bytes()[0].is_ascii_alphanumeric()
                     || !matches!(state.as_str(), "active" | "inactive" | "disabled")
                 {
                     return Err("Invalid service name or state".into());
@@ -274,7 +275,139 @@ fn read_bounded(file: File) -> Result<String, String> {
     }
     String::from_utf8(bytes).map_err(|_| "Check source is not UTF-8".into())
 }
-fn evaluate_leaf(leaf: &Leaf, root: &Path) -> (Outcome, Option<String>) {
+trait Probe {
+    fn service(&self, name: &str, state: &str) -> Result<bool, String>;
+    fn package(&self, name: &str) -> Result<bool, String>;
+    fn command(&self, command: &str) -> Result<String, String>;
+}
+struct NoHostProbe;
+impl Probe for NoHostProbe {
+    fn service(&self, _: &str, _: &str) -> Result<bool, String> {
+        Err("Host service state is unavailable for fixture roots".into())
+    }
+    fn package(&self, _: &str) -> Result<bool, String> {
+        Err("Host package state is unavailable for fixture roots".into())
+    }
+    fn command(&self, _: &str) -> Result<String, String> {
+        Err("Host command output is unavailable for fixture roots".into())
+    }
+}
+struct HostProbe;
+impl HostProbe {
+    fn run(binary: &str, args: &[&str]) -> Result<(bool, String), String> {
+        let mut child = std::process::Command::new(binary)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| "Read-only probe is unavailable".to_string())?;
+        let mut pipe = child.stdout.take().ok_or("Probe output is unavailable")?;
+        let reader = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                let n = pipe
+                    .read(&mut chunk)
+                    .map_err(|_| "Probe output could not be read".to_string())?;
+                if n == 0 {
+                    break;
+                }
+                if buf.len() + n > MAX_READ_BYTES as usize {
+                    return Err("Probe output exceeds the limit".to_string());
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            String::from_utf8(buf).map_err(|_| "Probe output is not UTF-8".to_string())
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = reader.join();
+                    return Err("Read-only probe failed or timed out".into());
+                }
+            }
+        };
+        let output = reader
+            .join()
+            .map_err(|_| "Probe reader failed".to_string())??;
+        Ok((status.success(), output.trim().to_string()))
+    }
+}
+impl Probe for HostProbe {
+    fn service(&self, name: &str, state: &str) -> Result<bool, String> {
+        let (success, output) = if state == "disabled" {
+            Self::run("/usr/bin/systemctl", &["is-enabled", "--", name])?
+        } else {
+            Self::run("/usr/bin/systemctl", &["is-active", "--", name])?
+        };
+        if output.is_empty() {
+            return Err("Service state is unavailable".into());
+        }
+        let observed = output.lines().next().unwrap_or("");
+        if !matches!(
+            observed,
+            "active"
+                | "inactive"
+                | "failed"
+                | "disabled"
+                | "enabled"
+                | "masked"
+                | "static"
+                | "indirect"
+                | "generated"
+                | "transient"
+                | "activating"
+                | "deactivating"
+        ) {
+            return Err("Service state is unavailable".into());
+        }
+        Ok(if state == "disabled" {
+            observed == "disabled" || observed == "masked"
+        } else {
+            observed == state && (state != "active" || success)
+        })
+    }
+    fn package(&self, name: &str) -> Result<bool, String> {
+        let (success, output) = Self::run("/usr/bin/dpkg-query", &["-W", "-f=${Status}", name])?;
+        if success {
+            Ok(output == "install ok installed")
+        } else if output.is_empty() {
+            Ok(false)
+        } else {
+            Err("Package state is unavailable".into())
+        }
+    }
+    fn command(&self, command: &str) -> Result<String, String> {
+        let (success, output) = match command {
+            "uname -r" => Self::run("/usr/bin/uname", &["-r"])?,
+            "systemctl is-system-running" => {
+                Self::run("/usr/bin/systemctl", &["is-system-running"])?
+            }
+            _ => return Err("Command is not in the read-only allowlist".into()),
+        };
+        if output.is_empty() || (!success && command == "uname -r") {
+            Err("Command output is unavailable".into())
+        } else {
+            Ok(output)
+        }
+    }
+}
+fn probe_result(result: Result<bool, String>) -> (Outcome, Option<String>) {
+    match result {
+        Ok(true) => (Outcome::Passed, None),
+        Ok(false) => (Outcome::Failed, None),
+        Err(e) => (Outcome::Unknown, Some(e)),
+    }
+}
+fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Option<String>) {
     match leaf {
         Leaf::FileExists { path } => match open_checked(root, path, false) {
             Ok(Some(_)) => (Outcome::Passed, None),
@@ -330,17 +463,25 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path) -> (Outcome, Option<String>) {
                 Err(reason) => (Outcome::Unknown, Some(reason)),
             }
         }
-        Leaf::ServiceState { .. } | Leaf::PackageInstalled { .. } | Leaf::CommandOutput { .. } => (
-            Outcome::Unknown,
-            Some("This condition type has no evaluator yet".into()),
-        ),
+        Leaf::ServiceState { name, state } => probe_result(probe.service(name, state)),
+        Leaf::PackageInstalled { name } => probe_result(probe.package(name)),
+        Leaf::CommandOutput { command, pattern } => match probe.command(command) {
+            Ok(output) => probe_result(Ok(
+                regex::Regex::new(pattern).is_ok_and(|re| re.is_match(&output))
+            )),
+            Err(e) => (Outcome::Unknown, Some(e)),
+        },
     }
 }
-fn evaluate_condition(condition: &Condition, root: &Path) -> (Outcome, Option<String>) {
+fn evaluate_condition(
+    condition: &Condition,
+    root: &Path,
+    probe: &dyn Probe,
+) -> (Outcome, Option<String>) {
     match condition {
-        Condition::Leaf(leaf) => evaluate_leaf(leaf, root),
+        Condition::Leaf(leaf) => evaluate_leaf(leaf, root, probe),
         Condition::Not { not } => {
-            let (result, reason) = evaluate_condition(not, root);
+            let (result, reason) = evaluate_condition(not, root, probe);
             (
                 match result {
                     Outcome::Passed => Outcome::Failed,
@@ -351,7 +492,10 @@ fn evaluate_condition(condition: &Condition, root: &Path) -> (Outcome, Option<St
             )
         }
         Condition::All { all } => {
-            let outcomes: Vec<_> = all.iter().map(|c| evaluate_condition(c, root)).collect();
+            let outcomes: Vec<_> = all
+                .iter()
+                .map(|c| evaluate_condition(c, root, probe))
+                .collect();
             if outcomes.iter().any(|(v, _)| *v == Outcome::Failed) {
                 (Outcome::Failed, None)
             } else if outcomes.iter().any(|(v, _)| *v == Outcome::Unknown) {
@@ -364,7 +508,10 @@ fn evaluate_condition(condition: &Condition, root: &Path) -> (Outcome, Option<St
             }
         }
         Condition::Any { any } => {
-            let outcomes: Vec<_> = any.iter().map(|c| evaluate_condition(c, root)).collect();
+            let outcomes: Vec<_> = any
+                .iter()
+                .map(|c| evaluate_condition(c, root, probe))
+                .collect();
             if outcomes.iter().any(|(v, _)| *v == Outcome::Passed) {
                 (Outcome::Passed, None)
             } else if outcomes.iter().any(|(v, _)| *v == Outcome::Unknown) {
@@ -378,9 +525,9 @@ fn evaluate_condition(condition: &Condition, root: &Path) -> (Outcome, Option<St
         }
     }
 }
-pub fn preview(policy: &Policy, root: &Path) -> Value {
+fn preview_with_probe(policy: &Policy, root: &Path, probe: &dyn Probe) -> Value {
     let rows: Vec<_> = policy.checks.iter().map(|check| {
-        let (outcome, reason) = evaluate_condition(&check.condition, root);
+        let (outcome, reason) = evaluate_condition(&check.condition, root, probe);
         json!({"id":check.id,"title":check.title,"severity":check.severity,
             "status":match outcome { Outcome::Passed => "passed", Outcome::Failed => "failed", Outcome::Unknown => "unknown" },
             "reason":reason,"why":check.why,"fix":check.fix,"fix_technical":check.fix_technical})
@@ -392,6 +539,14 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
         "passed":passed,"failed":failed,"unknown":unknown,
         "coverage":if unknown == 0 {"evaluated"} else {"partial"},
         "counts_as_pass":false})
+}
+
+pub fn preview(policy: &Policy, root: &Path) -> Value {
+    if root == Path::new("/") {
+        preview_with_probe(policy, root, &HostProbe)
+    } else {
+        preview_with_probe(policy, root, &NoHostProbe)
+    }
 }
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
@@ -490,6 +645,72 @@ checks:
         assert_eq!(result["counts_as_pass"], false);
         assert!(!result.to_string().contains("PermitRootLogin no\n"));
         let _ = fs::remove_dir_all(root);
+    }
+    struct FixtureProbe;
+    impl Probe for FixtureProbe {
+        fn service(&self, name: &str, _: &str) -> Result<bool, String> {
+            match name {
+                "enabled.service" => Ok(true),
+                "stopped.service" => Ok(false),
+                _ => Err("Service state is unavailable".into()),
+            }
+        }
+        fn package(&self, name: &str) -> Result<bool, String> {
+            Ok(name == "installed-package")
+        }
+        fn command(&self, command: &str) -> Result<String, String> {
+            if command == "uname -r" {
+                Ok("6.1.0-test".into())
+            } else {
+                Err("Command output is unavailable".into())
+            }
+        }
+    }
+    #[test]
+    fn fixture_probe_evaluates_service_package_and_allowlisted_command() {
+        let yaml = r#"
+id: probes
+name: Probe policy
+description: Safe read-only probes
+checks:
+  - id: service
+    title: Service
+    why: Service state
+    fix: Start it
+    fix_technical: Enable service
+    severity: 3
+    condition: { type: service_state, name: enabled.service, state: active }
+  - id: package
+    title: Package
+    why: Package state
+    fix: Install it
+    fix_technical: Install package
+    severity: 3
+    condition: { type: package_installed, name: missing-package }
+  - id: command
+    title: Kernel
+    why: Kernel version
+    fix: Update it
+    fix_technical: Update kernel
+    severity: 3
+    condition: { type: command_output, command: uname -r, pattern: '^6\.1\.' }
+  - id: unavailable
+    title: Unavailable
+    why: State unavailable
+    fix: Check service
+    fix_technical: Inspect service
+    severity: 3
+    condition: { type: service_state, name: absent.service, state: active }
+"#;
+        let policy = parse(yaml).unwrap();
+        let result = preview_with_probe(&policy, Path::new("/"), &FixtureProbe);
+        assert_eq!(result["passed"], 2);
+        assert_eq!(result["failed"], 1);
+        assert_eq!(result["unknown"], 1);
+        assert_eq!(result["counts_as_pass"], false);
+        assert!(!result.to_string().contains("6.1.0-test"));
+        let fixture = preview(&policy, Path::new("/tmp/config-fixture"));
+        assert_eq!(fixture["unknown"], 4);
     }
     #[test]
     fn rejects_unsafe_policies_and_reports_unknown_for_symlinked_sources() {

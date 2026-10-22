@@ -18,6 +18,7 @@ pub mod agent;
 pub mod ssh;
 pub mod terminal;
 pub mod ai;
+mod credentials;
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
@@ -102,7 +103,7 @@ pub fn run() {
         .manage(terminal::TerminalState::default())
         .invoke_handler(tauri::generate_handler![
             window_close,
-            endpoint_request,
+            endpoint_request, credential_set, credential_has, credential_delete,
             agent::agent_connect,
             agent::agent_rpc,
             agent::agent_socket,
@@ -115,10 +116,42 @@ pub fn run() {
 
 #[tauri::command]
 async fn endpoint_request(mut request: symbiot_network::EndpointRequest) -> Result<serde_json::Value, String> {
+    if request.api_key.is_some() { return Err("Desktop requests must use a saved key reference.".into()); }
+    if let Some(id) = request.endpoint_id.as_deref() {
+        let kind = match &request.kind {
+            symbiot_network::Kind::Ollama => "ollama",
+            symbiot_network::Kind::Openai => "openai",
+            symbiot_network::Kind::Anthropic => "anthropic",
+            symbiot_network::Kind::Daemon => return Err("Daemon endpoints do not use AI keys.".into()),
+        };
+        request.api_key = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            credentials::lookup(id, &request.base_url, kind),
+        ).await.map_err(|_| "The desktop keyring did not respond. Unlock it and try again.")??;
+        if request.api_key.is_none() { return Err("No API key is saved for this endpoint. Enter it again in Settings.".into()); }
+    }
     if let Some(body) = request.body.as_mut() { redact_model_body(body); }
     let mut response = symbiot_network::endpoint_request(request).await?;
     redact_model_body(&mut response);
     Ok(response)
+}
+
+#[tauri::command]
+async fn credential_set(endpoint_id: String, base_url: String, kind: String, key: String) -> Result<(), String> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), credentials::set(&endpoint_id, &base_url, &kind, &key))
+        .await.map_err(|_| "The desktop keyring did not respond. Unlock it and try again.".to_string())?
+}
+
+#[tauri::command]
+async fn credential_has(endpoint_id: String, base_url: String, kind: String) -> Result<bool, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), credentials::has(&endpoint_id, &base_url, &kind))
+        .await.map_err(|_| "The desktop keyring did not respond. Unlock it and try again.".to_string())?
+}
+
+#[tauri::command]
+async fn credential_delete(endpoint_id: String) -> Result<(), String> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), credentials::delete(&endpoint_id))
+        .await.map_err(|_| "The desktop keyring did not respond. Unlock it and try again.".to_string())?
 }
 
 // Scan text fields, never API credentials or the model/endpoint identifiers.
@@ -139,6 +172,22 @@ fn redact_model_body(value: &mut serde_json::Value) {
 
 #[cfg(test)]
 mod endpoint_tests {
+    #[test]
+    fn desktop_request_rejects_raw_keys_before_network_access() {
+        let request = symbiot_network::EndpointRequest {
+            base_url: "https://openrouter.ai/api/v1".into(),
+            kind: symbiot_network::Kind::Openai,
+            action: symbiot_network::Action::Models,
+            api_key: Some("test-api-key".into()),
+            endpoint_id: None,
+            body: None,
+            timeout: 10,
+        };
+        assert!(tauri::async_runtime::block_on(super::endpoint_request(request))
+            .unwrap_err()
+            .contains("saved key reference"));
+    }
+
     #[test]
     fn prompts_and_answers_are_scanned_without_corrupting_model_identifiers() {
         let mut body = serde_json::json!({"model":"ghp_model-name", "messages":[{"role":"user","content":"TOKEN=secret"}],"content":[{"type":"text","text":"ghp_secret-token"}]});

@@ -17,7 +17,8 @@ async function request(endpoint: Endpoint, action: Action, timeout: number, body
   const key = getCredential(endpoint.id);
   if (isTauri()) {
     if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
-    return invoke('endpoint_request', { request: { baseUrl: base, kind: endpoint.kind, action, apiKey: key || null, body: body ?? null, timeout } });
+    if (!endpoint.credentialStored && new URL(base).hostname === 'openrouter.ai') throw new Error('No API key is saved for OpenRouter. Edit this endpoint and enter a new key in Settings.');
+    return invoke('endpoint_request', { request: { baseUrl: base, kind: endpoint.kind, action, apiKey: null, endpointId: endpoint.credentialStored ? endpoint.id : null, body: body ?? null, timeout } });
   }
   const abort = new AbortController();
   const onAbort = () => abort.abort();

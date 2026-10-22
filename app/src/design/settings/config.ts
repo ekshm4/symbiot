@@ -7,6 +7,7 @@ export interface Endpoint {
   kind: EndpointKind;
   url: string;
   models: string[];
+  credentialStored?: boolean;
 }
 export interface Settings {
   version: 1;
@@ -81,7 +82,7 @@ export function validateSettings(value: unknown): Settings {
     const kind = text(item.kind, 'endpoint type') as EndpointKind;
     if (!Object.hasOwn(kinds, kind)) throw new Error('Unknown endpoint type.');
     if (!Array.isArray(item.models) || item.models.length > 2000) throw new Error('Invalid model list.');
-    return { id, name: text(item.name, 'endpoint name', 80), kind, url: normalizeUrl(text(item.url, 'endpoint URL', 2048)), models: [...new Set(item.models.map(v => text(v, 'model ID')))] };
+    return { id, name: text(item.name, 'endpoint name', 80), kind, url: normalizeUrl(text(item.url, 'endpoint URL', 2048)), models: [...new Set(item.models.map(v => text(v, 'model ID')))], credentialStored: item.credentialStored === true };
   });
   if (typeof assistant.enabled !== 'boolean' || typeof assistant.includeContext !== 'boolean' || typeof assistant.endpointId !== 'string' || typeof assistant.model !== 'string' || assistant.model.length > 200 || typeof assistant.timeout !== 'number' || !Number.isInteger(assistant.timeout) || assistant.timeout < 10 || assistant.timeout > 300) throw new Error('Invalid assistant settings.');
   const selected = endpoints.find(e => e.id === assistant.endpointId);
@@ -111,4 +112,4 @@ export function saveSettings(value: Settings): Settings {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(valid));
   return valid;
 }
-export function exportSettings(value: Settings): string { return JSON.stringify(validateSettings(value), null, 2); }
+export function exportSettings(value: Settings): string { const valid = validateSettings(value); return JSON.stringify({ ...valid, endpoints: valid.endpoints.map(({ credentialStored: _stored, ...endpoint }) => endpoint) }, null, 2); }

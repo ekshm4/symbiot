@@ -10,6 +10,8 @@ pub struct EndpointRequest {
     pub kind: Kind,
     pub action: Action,
     pub api_key: Option<String>,
+    #[serde(default)]
+    pub endpoint_id: Option<String>,
     pub body: Option<Value>,
     pub timeout: u64,
 }
@@ -83,7 +85,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn request(url: &str, kind: Kind, action: Action) -> EndpointRequest {
-        EndpointRequest { base_url: url.into(), kind, action, api_key: None, body: None, timeout: 10 }
+        EndpointRequest { base_url: url.into(), kind, action, api_key: None, endpoint_id: None, body: None, timeout: 10 }
     }
     #[test]
     fn validates_lan_addresses_and_rejects_unsafe_targets() {

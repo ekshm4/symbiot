@@ -238,7 +238,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             {vals.gTab==='Endpoints' && <div className="tree-tools"><select aria-label="Destinations to show" value={vals.gLocation} onChange={vals.setGLocation}><option value="all">All locations</option><option value="approximate">Mapped locations</option><option value="local">Local network</option><option value="unknown">Unknown locations</option><option value="unattributed">Unattributed traffic</option></select></div>}
 
             <div style={{ "position": "relative" } as React.CSSProperties}><span style={{ "position": "absolute", "left": "10px", "top": "9px", "width": "14px", "height": "14px", "background": "var(--text-tertiary)", "mask": "url(/icons/search.svg) center/contain no-repeat" } as React.CSSProperties}></span>
-            <input value={vals.gQuery} onChange={vals.setGQuery} placeholder={"Search city, program, IP"} style={{ "width": "100%", "height": "32px", "padding": "0 10px 0 32px", "border": "0", "borderRadius": "6px", "background": "var(--sym-panel)", "boxShadow": "0 0 0 1px var(--black-a8)", "color": "var(--text-primary)", "fontSize": "14px", "outline": "none" } as React.CSSProperties}/></div>
+            <input value={vals.gQuery} onChange={vals.setGQuery} placeholder={"Search city, app, domain, IP"} style={{ "width": "100%", "height": "32px", "padding": "0 10px 0 32px", "border": "0", "borderRadius": "6px", "background": "var(--sym-panel)", "boxShadow": "0 0 0 1px var(--black-a8)", "color": "var(--text-primary)", "fontSize": "14px", "outline": "none" } as React.CSSProperties}/></div>
 
             <div style={{ "flex": "1", "minHeight": "0", "overflowY": "auto", "display": "flex", "flexDirection": "column", "gap": "4px", "margin": "0 -4px", "padding": "2px 4px" } as React.CSSProperties}>
                 {vals.globeEmpty && <p className="tree-details" role="status">No destinations match this view. Try All locations or Show all apps.</p>}
@@ -283,11 +283,13 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <div style={{ "display": "flex", "alignItems": "center", "justifyContent": "space-between" } as React.CSSProperties}><span style={{ "fontWeight": "600" } as React.CSSProperties}>{renderText(vals.gSelItem.city)}{", "}{renderText(vals.gSelItem.cc)}</span>
             <span style={{ "fontSize": "12px", "fontWeight": "500", "color": vals.gSelItem.c.fg } as React.CSSProperties}>{renderText(vals.gSelItem.tag)}</span></div>
 
-            <span style={{ "fontFamily": "var(--font-mono)", "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{renderText(vals.gSelItem.proc)}{" (pid "}{renderText(vals.gSelItem.pid)}{")"}</span>
+            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>Observed app: {renderText(vals.gSelItem.apps)}</span>
+
+            <span style={{ "fontSize": "12px", "color": "var(--text-secondary)", "overflowWrap": "anywhere" } as React.CSSProperties}>Associated website/domain: {renderText(vals.gSelItem.domains)}</span>
 
             <span style={{ "fontFamily": "var(--font-mono)", "fontSize": "12px", "color": "var(--text-secondary)" } as React.CSSProperties}>{renderText(vals.gSelItem.ip)}</span>
 
-            <span style={{ "fontSize": "12px", "color": "var(--text-tertiary)" } as React.CSSProperties}>{renderText(vals.gSelItem.host)}</span>
+            <span style={{ "fontSize": "11px", "color": "var(--text-tertiary)" } as React.CSSProperties}>Domains are associated with the address; the exact browser tab is not observed.</span>
             {!!vals.gSelItem.id && <div className="tree-activity" aria-label="Connection endpoints" style={{pointerEvents:"auto"}}><div><strong>{renderText(vals.gSelItem.fromLabel)}</strong><p>{renderText(vals.gSelItem.from)}</p></div><div><strong>{renderText(vals.gSelItem.toLabel)}</strong><p>{renderText(vals.gSelItem.to)}</p></div><small>{renderText(vals.gSelItem.directionText)}</small><details><summary>Observed addresses and ports</summary><p>Local: {renderText(vals.gSelItem.localAddresses)}</p><p>Remote ports: {renderText(vals.gSelItem.remotePorts)}</p></details></div>}
     <div style={{display:'flex',gap:6,flexWrap:'wrap',pointerEvents:'auto'}}><DS.Button variant="secondary" size="sm" disabled={!vals.gSelItem.id || vals.gSelItem.raw?.aggregate} title={vals.gSelItem.raw?.aggregate ? "Aggregate network buckets have no single address to block." : undefined} onClick={vals.blockDestination}>Block via plan</DS.Button><DS.Button variant="ghost" size="sm" disabled={!vals.gSelItem.id} onClick={vals.markDestination}>Mark known via plan</DS.Button></div>
 
@@ -571,6 +573,8 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
                 </React.Fragment>)}
             </div>
             </div>
+
+            {!!vals.tb.guidance && <div role="note" style={{padding:'12px 14px',borderRadius:8,background:'var(--sym-panel)',boxShadow:'var(--sym-shadow)',color:'var(--text-secondary)',fontSize:13,lineHeight:1.5}}>{renderText(vals.tb.guidance)}</div>}
 
             <div style={{ "display": "flex", "flexWrap": "wrap", "gap": "16px", "alignItems": "flex-start" } as React.CSSProperties}>
             <div style={{ "flex": "999 1 560px", "minWidth": "0", "background": "var(--sym-panel)", "borderRadius": "var(--sym-r)", "boxShadow": "var(--sym-shadow)", "overflow": "auto", "animation": "symIn 420ms var(--ease-out) 80ms both" } as React.CSSProperties}>

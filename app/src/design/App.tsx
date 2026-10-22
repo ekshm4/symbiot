@@ -5,6 +5,8 @@ import * as DS from './vendor/design-system';
 import { renderView } from './View';
 import { windowControl, hasNativeTerminal } from './desktop';
 import {TerminalController} from './terminalController';
+import * as coding from '../services/coding';
+import * as codingTask from '../services/coding/task';
 import type { AppProps, AppState } from './types';
 import { IC, TONE, DIRS, SCREENS, NAV } from './static';
 import { makeModels, pagesModels, dataModel, fmt } from './models';
@@ -96,7 +98,7 @@ export default class App extends React.Component<AppProps, AppState> {
             view: { tree: { x: 0, y: 0, k: 1 }, core: { x: 0, y: 0, k: 1 }, canvas: { x: 0, y: 0, k: 1 } },
             insQ: '', insTab: 'all', insSel: 's3', tlsOn: false, polOn: { 0: true, 1: true, 2: true }, polSel: 0,
             modSel: '', modOn: {}, fixed: {},
-            labels: {}, revQ: '', activeModel: 'v3', blocks: [], termQ: '', termMode:'command', termBusy:false, termAiBusy:false, termAi:[], termError: '', cpSel: 'cp4', restored: 'cp4',
+            labels: {}, revQ: '', activeModel: 'v3', blocks: [], termQ: '', termMode:'command', workspace:null, termBusy:false, termAiBusy:false, termAi:[], termError: '', cpSel: 'cp4', restored: 'cp4',
             cvNodes: [],
             cvEdges: [], cvSel: null, connFrom: null, connPt: null, stripOpen: false,
             alertId: '', confirm: null, pos: {}, vpAnim: false, vpGrab: false, hDot: null,
@@ -212,7 +214,7 @@ export default class App extends React.Component<AppProps, AppState> {
         saveChat(this.chatTarget, this.state.msgs);
         this.chatTarget=target;
         this.terminal?.dispose();this.terminal=undefined;
-        this.setState({machineOpen:false,confirm:null,msgs:loadChat(target),termAi:[],termQ:'',termError:'',termNative:{error:'',alternate:false},globeScope:null,tSel:'',gSel:'',treeSelection:null,alertId:'',planSel:'',cvNodes:[],cvEdges:[]});
+        this.setState({machineOpen:false,confirm:null,msgs:loadChat(target),termAi:[],termQ:'',termError:'',workspace:null,termMode:'command',termNative:{error:'',alternate:false},globeScope:null,tSel:'',gSel:'',treeSelection:null,alertId:'',planSel:'',cvNodes:[],cvEdges:[]});
         try {await this.props.runtime.selectTarget(target);}
         finally {if(target.kind==='local'&&hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh());this.forceUpdate();}}
     };
@@ -265,9 +267,45 @@ export default class App extends React.Component<AppProps, AppState> {
         } catch(e){this.toastType('error','Dataset export failed',{description:errorText(e)});}
     }
     saveCanvas() { const nodes=this.state.cvNodes.map((n:Row)=>({id:n.id,name:n.name,...(this.state.pos['canvas:'+n.id]??{x:n.x,y:n.y})}));void this.propose('Save Canvas event routing',[{tool:'canvas.save',args:{graph:{nodes,edges:this.state.cvEdges}}}]); }
-    async runCommand(command=this.state.termQ,intent:'command'|'ai'=this.state.termMode??'command') {
+    async openWorkspace(path: string) {
+        if(this.state.snapshot.target?.kind==='ssh'){this.setState({termError:'Coding workspaces run on This PC. Select This PC first.'});return;}
+        if(!hasNativeTerminal()){this.setState({termError:'Coding workspaces require the desktop app.'});return;}
+        try { const workspace=await coding.open(path);if(this.mounted)this.setState({workspace,termError:''}); }
+        catch(e){if(this.mounted)this.setState({termError:errorText(e)});}
+    }
+    closeWorkspace(){this.setState({workspace:null,termMode:'ai'});}
+    async codingTask(goal:string,phase:'plan'|'build') {
+        if(this.state.termAiBusy||!this.state.workspace)return;
+        const id=crypto.randomUUID(),started=new Date().toISOString();
+        this.setState((state:AppState)=>({termQ:state.termQ===goal?'':state.termQ,termError:'',termAiBusy:true,
+            termAi:[...state.termAi.slice(-29),{id,prompt:redact(goal),started,state:'running',output:'',kind:'task',phase,steps:[],model:state.settings.assistant.model}]}));
+        const patch=(fields:Row)=>{if(this.mounted)this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===id?{...block,...fields}:block)}));};
+        try { const result=await codingTask.run(this.state.settings,id,goal,step=>{
+                patch({steps:[...(this.state.termAi.find((block:Row)=>block.id===id)?.steps??[]),step]});
+            },'ask',undefined,phase);
+            patch({state:'completed',output:result.summary,changeSet:result.changeSet,steps:result.steps,finished:new Date().toISOString()});
+        } catch(e){patch({state:'failed',output:errorText(e),finished:new Date().toISOString()});}
+        finally{if(this.mounted)this.setState({termAiBusy:false});}
+    }
+    async applyChangeSet(blockId:string,changeSetId:string){
+        try {const result=await coding.apply(changeSetId);const warning=await coding.undoWarning(changeSetId).catch(()=>'');
+            if(this.mounted)this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===blockId?{
+                ...block,changeSet:{...block.changeSet,state:result.state,checkpoint_id:result.checkpoint},undoWarning:warning}:block)}));
+            this.toastType('success',result.applied.length+' file(s) changed',{description:'A checkpoint was saved first.'});
+        }catch(e){this.toastType('error','Nothing was changed',{description:errorText(e)});}
+    }
+    rejectChangeSet(blockId:string){this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===blockId?{...block,changeSet:{...block.changeSet,state:'rejected'}}:block)}));}
+    async undoChangeSet(blockId:string,changeSetId:string){
+        try {const result=await coding.undo(changeSetId);
+            if(this.mounted)this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===blockId?{
+                ...block,changeSet:{...block.changeSet,state:result.state}}:block)}));
+            this.toastType('success',result.restored.length+' file(s) put back');
+        }catch(e){this.toastType('error','Could not undo',{description:errorText(e)});}
+    }
+    async runCommand(command=this.state.termQ,intent:'command'|'ai'|'plan'|'build'=this.state.termMode??'command') {
         if(!command.trim())return;
         if(intent==='ai'){void this.terminalAsk(command);return;}
+        if(intent==='plan'||intent==='build'){void this.codingTask(command,intent);return;}
         if(this.state.snapshot.target?.kind==='ssh'){this.setState({termError:'Select This PC before running a local command. Use ssh in the local terminal for a remote shell.'});return;}
         if(this.terminalSubmitting||this.state.confirm||this.state.snapshot.terminal.value.items?.some((c:Row)=>c.state==='running'))return;
         this.terminalSubmitting=true;this.setState({termBusy:true,termError:'',termMode:'command'});
@@ -788,7 +826,7 @@ export default class App extends React.Component<AppProps, AppState> {
     }
     resourceNotice(): string {
         const snap: Snapshot = this.state.snapshot;
-        const keys: Record<string, string[]> = { home: ['alerts','events'], globe: this.state.globeScope?['scope','rollups']:['destinations','rollups'], tree: ['tree'], river: ['events'], events: ['events'], rules: ['rules'], audit: ['audit'], plans: ['plans'], review: ['events','labels'], inspect:['requests','traffic'],privacy:['policies','traffic'],training:['learning'],terminal:['terminal'],diff:['checkpoints'],canvas:['canvas'] };
+        const keys: Record<string, string[]> = { home: ['alerts','events'], globe: this.state.globeScope?['scope','rollups']:['destinations','rollups'], tree: ['tree'], river: ['events'], events: ['events'], rules: ['rules'], audit: ['audit'], plans: ['plans'], review: ['events','labels'], inspect:['destinations','requests','traffic'],privacy:['policies','traffic'],training:['learning'],terminal:['terminal'],diff:['checkpoints'],canvas:['canvas'] };
         return (keys[this.state.screen] ?? []).map(k => { const r = snap[k as keyof Snapshot] as any; return r?.state === 'loading' ? 'Loading ' + k + '…' : r?.state === 'error' || r?.state === 'unavailable' ? k + ': ' + r.error + (r.updated ? ' · showing last snapshot' : '') : ''; }).filter(Boolean).join(' · ');
     }
     vpApi(vp: keyof AppState["view"], W: number, H: number) {

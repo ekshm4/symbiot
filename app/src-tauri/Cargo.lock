@@ -3573,6 +3573,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "sha2",
  "symbiot-network",
  "tauri",
  "tauri-build",

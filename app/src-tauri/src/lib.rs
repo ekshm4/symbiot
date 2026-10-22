@@ -16,6 +16,9 @@
 
 pub mod agent;
 pub mod ssh;
+pub mod coding;
+pub mod sandbox;
+pub mod workspace;
 pub mod terminal;
 pub mod ai;
 mod credentials;
@@ -100,6 +103,7 @@ pub fn run() {
             Ok(())
         })
         .manage(agent::AgentState::default())
+        .manage(coding::service::CodingState::default())
         .manage(terminal::TerminalState::default())
         .invoke_handler(tauri::generate_handler![
             window_close,
@@ -107,6 +111,13 @@ pub fn run() {
             agent::agent_connect,
             agent::agent_rpc,
             agent::agent_socket,
+            coding::service::coding_open, coding::service::coding_read_file,
+            coding::service::coding_search, coding::service::coding_list_dir,
+            coding::service::coding_git_status, coding::service::coding_git_diff,
+            coding::service::coding_run_command, coding::service::coding_run_tests,
+            coding::service::coding_test_command, coding::service::coding_propose,
+            coding::service::coding_apply, coding::service::coding_undo,
+            coding::service::coding_undo_warning,
             terminal::term_open, terminal::term_run, terminal::term_input,
             terminal::term_resize, terminal::term_poll, terminal::term_close,
         ])

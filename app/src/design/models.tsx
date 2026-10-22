@@ -5,6 +5,7 @@ import {serviceModels} from './serviceModels';
 import {devicePresentation} from './devicePresentation';
 import { visibleDestinations } from './globeFilters';
 import { homeLocation, connectionDetails } from './globeConnections';
+import { globeAttribution } from './globeAttribution';
 import {processRows,treePresentation,TREE_FILTERS} from './processTree';
 // The migrated JSX has an open view-model boundary. Protocol resources are typed
 // in runtime.ts; only this adapter and the supplied renderer use open rows.
@@ -12,6 +13,11 @@ export interface Host {
     state: any;
     terminal?:import('./terminalController').TerminalController;
     reviewTerminalCommand?(command:string):void;
+    openWorkspace?(path:string):void;
+    closeWorkspace?():void;
+    applyChangeSet?(blockId:string,changeSetId:string):void;
+    undoChangeSet?(blockId:string,changeSetId:string):void;
+    rejectChangeSet?(blockId:string):void;
     props: {
         runtime: import('./runtime').AppRuntime;
     };
@@ -29,7 +35,7 @@ export interface Host {
     exportDataset(): void;
     labelEvent(id:string,label:string): void;
     saveCanvas(): void;
-    runCommand(command?:string, intent?:'command'|'ai'): void;
+    runCommand(command?:string, intent?:'command'|'ai'|'plan'|'build'): void;
 }
 export const unavailableScreens: Record<string, string> = {};
 export const fmt = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString(undefined, { maximumFractionDigits: 1 }) : '—';
@@ -37,7 +43,7 @@ export const time = (v?: string) => v && Number.isFinite(Date.parse(v)) ? new Da
 const tone = (t?: string) => TONE[t ?? 'neutral'] ?? TONE.neutral;
 const labelType = (c: string) => ({ network: 'Network', dns: 'DNS', process: 'Process', action: 'Action', agent: 'Agent run', ai: 'AI call', device: 'Device' }[c] ?? c);
 export function dataModel(snap: Snapshot) {
-    const EP = snap.destinations.value.map(d => ({ id: d.ip, ip: d.ip ?? '—', city: d.geo?.city ?? d.ip ?? 'Unknown destination', cc: d.geo?.country ?? '—', lon: typeof d.geo?.longitude === 'number' ? d.geo.longitude : null, lat: typeof d.geo?.latitude === 'number' ? d.geo.latitude : null, host: d.domains?.join(', ') || (d.location_kind==='local'?'Local network':typeof d.geo?.latitude==='number'?'Approximate IP location':'Location unknown'), proc: d.programs?.map((p: Row) => p.executable).join(', ') || 'Program unavailable', pid: '—', conns: d.times_seen, status: ['ok', 'watch', 'flagged'].includes(d.verdict) ? d.verdict : 'unknown', why: d.why ?? '', locationKind:d.location_kind??(d.aggregate?'local':typeof d.geo?.latitude==='number'&&typeof d.geo?.longitude==='number'?'approximate':'unknown'), raw: d }));
+    const EP = snap.destinations.value.map(d => ({ ...globeAttribution(d), id: d.ip, ip: d.ip ?? '—', city: d.geo?.city ?? d.ip ?? 'Unknown destination', cc: d.geo?.country ?? '—', lon: typeof d.geo?.longitude === 'number' ? d.geo.longitude : null, lat: typeof d.geo?.latitude === 'number' ? d.geo.latitude : null, host: d.domains?.join(', ') || (d.location_kind==='local'?'Local network':typeof d.geo?.latitude==='number'?'Approximate IP location':'Location unknown'), proc: d.programs?.map((p: Row) => p.executable).join(', ') || 'Program unavailable', pid: '—', conns: d.times_seen, status: ['ok', 'watch', 'flagged'].includes(d.verdict) ? d.verdict : 'unknown', why: d.why ?? '', locationKind:d.location_kind??(d.aggregate?'local':typeof d.geo?.latitude==='number'&&typeof d.geo?.longitude==='number'?'approximate':'unknown'), raw: d }));
     const TREE=processRows(snap.tree.value);
     const related = new Map<string, Alert>();
     for (const a of snap.alerts.value)
@@ -69,11 +75,11 @@ export function makeModels(h: Host) {
     const card = (label: string, icon: string, val: string, note: string, chip: string, go: string) => ({ label, mask: IC(icon), val, note, chip, pro: note, numColor: 'var(--text-primary)', spark: '', sparkColor: 'var(--gray-9)', c: TONE.neutral, delay: '0ms', go: () => h.go(go) });
     const homeCards = [card('Events loaded', 'activity', snap.events.state === 'ready' ? fmt(EVENTS.length) : '—', 'Newest 2,000 maximum · not a daily total', snap.events.state, 'events'), card('Need you', 'bell', snap.alerts.state === 'ready' ? fmt(needCount) : '—', watch + ' watch', actNow + ' act now', 'home'), card('Events per second', 'activity', fmt(snap.status?.events_per_sec), 'Agent measurement', 'Capture rate', 'core'), card('Agent memory', 'cpu', typeof snap.status?.rss_mb === 'number' ? fmt(snap.status.rss_mb) + ' MB' : '—', 'Agent measurement', 'Local runtime', 'modules')];
     const visibleEP = visibleDestinations(EP, s.gQuery, s.gLocation);
-    let gList: Row[] = visibleEP.map(e => ({ id: e.id, badge: e.cc, title: e.city, sub: e.host + ' · ' + e.proc, meta: s.globeScope?'Observed for selected app':fmt(e.conns)+' host sightings', tag: STL[e.status] ?? 'Unknown', c: tone(ST[e.status]) }));
+    let gList: Row[] = visibleEP.map(e => ({ id: e.id, badge: e.cc, title: e.city, sub: 'App: '+e.apps+' · Domain: '+e.domains, meta: s.globeScope?'Observed for selected app':fmt(e.conns)+' host sightings', tag: STL[e.status] ?? 'Unknown', c: tone(ST[e.status]) }));
     if (s.gTab === 'Processes')
         gList = snap.rollups.value.filter(r => (!s.globeScope||s.globeScope.processes.some((p:Row)=>p.pid===r.pid&&p.start_ms===r.start_ms))&&String(r.executable ?? '').toLowerCase().includes(s.gQuery.toLowerCase())).map(r => ({ id: String(r.pid)+':'+r.start_ms, badge: String(r.pid ?? '—'), title: r.executable ?? 'Unknown program', sub: r.line ?? '', meta: fmt(r.connections?.total) + ' observed · ' + fmt(r.connections?.open) + ' open', tag: 'Observed', c: TONE.neutral }));
     gList = gList.map(g => ({ ...g, bg: s.gSel === g.id ? 'var(--sym-panel)' : 'transparent', ring: s.gSel === g.id ? 'var(--shadow-sm)' : 'none', delay: '0ms', pick: () => {if(s.gTab==='Processes'){const r=snap.rollups.value.find(r=>String(r.pid)+':'+r.start_ms===g.id);if(r&&typeof r.start_ms==='number'){h.setState({globeScope:{id:g.id,name:g.title,processes:[{pid:r.pid,start_ms:r.start_ms}]},gTab:'Endpoints',gSel:''});h.props.runtime.setProcessScope([{pid:r.pid,start_ms:r.start_ms}]);}}else h.setState({gSel:g.id});}, explain: (e: any) => { e.stopPropagation(); h.ask('Explain this observed destination or program: ' + g.title); } }));
-    const ge = visibleEP.find(e => e.id === s.gSel) ?? visibleEP[0] ?? { id: '', city: 'No destination selected', cc: '—', proc: '—', pid: '—', ip: '—', host: 'No destination records available', status: 'unknown' };
+    const ge = visibleEP.find(e => e.id === s.gSel) ?? visibleEP[0] ?? { id: '', city: 'No destination selected', cc: '—', proc: '—', pid: '—', ip: '—', host: 'No destination records available', apps: 'App not identified', domains: 'Domain not observed', status: 'unknown' };
     const details = connectionDetails(snap, ge.ip, s.globeScope?.processes);
     const remoteName = ge.city + (ge.cc && ge.cc !== '—' ? ', ' + ge.cc : '') + ' · ' + ge.ip;
     const gSelItem = { ...ge, ...details, from: details.direction === 'inbound' ? remoteName : details.localName, to: details.direction === 'inbound' ? details.localName : remoteName, tag: STL[ge.status] ?? 'Unknown', c: tone(ST[ge.status]) };
@@ -113,11 +119,24 @@ export function makeModels(h: Host) {
         tb = table('Rules', 'Enable or disable the rules actually used by this Agent. Changes require a plan.', s.ruleQ, (e: any) => h.setState({ ruleQ: e.target.value }), ['All'], 'All', () => { }, ['ID', 'Name', 'Mode', 'Rule', ...(pro ? ['Hits'] : []), 'State'], rows.map(r => ({ cells: [mono(r.id), txt(r.name ?? r.title ?? r.id), txt(r.mode ?? 'Detect'), mono(r.error ?? r.summary?.what ?? r.description ?? r.what ?? '—'), ...(pro ? [mono(fmt(r.hits))] : []), r.error ? txt('Failed') : {isToggle:true,on:!!r.enabled,trackBg:r.enabled?'var(--gray-12)':'var(--gray-5)',knob:r.enabled?'translateX(12px)':'none',toggle:(e:any)=>{e.stopPropagation();h.propose('Set rule '+r.id,[{tool:'rules.set_enabled',args:{id:r.id,enabled:!r.enabled}}]);}} ] })), '80px 200px 96px minmax(0,1fr) ' + (pro ? '56px ' : '') + '80px', snap.rules.value.length + ' rules reported · changes are saved by the Agent');
     }
     if (scr === 'inspect') {
-        const rows=snap.requests.value.filter(r=>JSON.stringify(r).toLowerCase().includes(s.insQ.toLowerCase()) && (s.insTab==='all'||(s.insTab==='tls')===!!r.tls));
-        tb=table('Deep inspection','Requests sent through the explicit local proxy. HTTPS is tunneled; bodies are never stored.',s.insQ,(e:any)=>h.setState({insQ:e.target.value}),['All','HTTP','TLS passthrough'],s.insTab==='tls'?'TLS passthrough':s.insTab==='http'?'HTTP':'All',(v:string)=>h.setState({insTab:v==='HTTP'?'http':v==='TLS passthrough'?'tls':'all'}),['Time','Method','Host','Path','Status'],rows.map(r=>({id:r.id,pick:()=>h.setState({insSel:r.id}),cells:[mono(time(r.time)),mono(r.method),txt(r.host),mono(r.path),txt(r.status)]})), '84px 90px 180px minmax(0,1fr) 70px',rows.length+' of '+snap.requests.value.length+' retained requests · 500 maximum');
-        const selected=rows.find(r=>r.id===s.insSel)??rows[0];
-        tb.hasNote=true;tb.note={c:TONE.neutral,text:snap.traffic.value.running?'Proxy: http://'+snap.traffic.value.address+' · configure the app you want to inspect.':'The explicit proxy is stopped.',cta:snap.traffic.value.running?'Stop proxy':'Start proxy',act:()=>h.propose(snap.traffic.value.running?'Stop proxy':'Start proxy',[{tool:snap.traffic.value.running?'traffic.stop':'traffic.start',args:{}}])};
-        if(selected){tb.hasDetail=true;tb.detail={title:selected.host||selected.method,sub:time(selected.time),chip:selected.tls?'TLS passthrough':'HTTP · '+selected.status,c:TONE.neutral,groups:[{label:'Request',rows:[{k:'Method',v:selected.method},{k:'Path',v:selected.path},{k:'Time',v:selected.duration_ms+' ms'},{k:'Error',v:selected.error??'—'}]},{label:'Headers · redacted',rows:(selected.headers??[]).map((r:Row)=>({k:r.name,v:r.value}))},{label:'Applied policies',rows:(selected.changes??[]).map((r:Row)=>({k:r.header,v:r.before+' → '+(r.after??'removed')}))}],cta:'Explain request',explain:()=>h.ask('Explain this captured request: '+JSON.stringify(selected))};}
+        const tab=s.insTab==='http'||s.insTab==='tls'?s.insTab:'observed';
+        const observed=snap.destinations.value.filter(r=>JSON.stringify(r).toLowerCase().includes(s.insQ.toLowerCase()));
+        const requests=snap.requests.value.filter(r=>JSON.stringify(r).toLowerCase().includes(s.insQ.toLowerCase()) && (tab==='tls'?!!r.tls:!r.tls));
+        const proxyAddress=snap.traffic.value.address;
+        const proxyRunning=!!snap.traffic.value.running;
+        if(tab==='observed'){
+            tb=table('Deep inspection','Observed outbound destinations and the programs associated with them on this Agent.',s.insQ,(e:any)=>h.setState({insQ:e.target.value}),['Observed traffic','Proxy HTTP','TLS tunnels'],'Observed traffic',(v:string)=>h.setState({insTab:v==='Proxy HTTP'?'http':v==='TLS tunnels'?'tls':'observed',insSel:''}),['Last seen','App','Domain or address','Connections','Verdict'],observed.map(r=>({id:r.ip,pick:()=>h.setState({insSel:r.ip}),cells:[mono(time(r.last_seen)),txt(globeAttribution(r).apps),txt(r.domains?.join(', ')||r.ip),mono(fmt(r.times_seen)),txt(r.verdict??'—')]})), '90px 170px minmax(0,1fr) 96px 90px',observed.length+' of '+snap.destinations.value.length+' observed destinations');
+            const selected=observed.find(r=>r.ip===s.insSel)??observed[0];
+            tb.guidance=observed.length?'Programs and domains are associated with the destination address. This does not identify a browser tab or prove which app made every connection.':'No observed destinations yet. Check that capture is running on the selected Agent and that the machine has network activity.';
+            tb.hasNote=true;tb.note={c:TONE.neutral,text:'For HTTP request details, use the Proxy HTTP or TLS tunnels tabs. Only apps configured for this Agent’s explicit proxy appear there.',cta:proxyRunning?'Proxy running':'Start proxy',act:()=>proxyRunning?h.setState({insTab:'http',insSel:''}):h.propose('Start proxy',[{tool:'traffic.start',args:{}}])};
+            if(selected){const attribution=globeAttribution(selected);tb.hasDetail=true;tb.detail={title:selected.domains?.join(', ')||selected.ip,sub:selected.ip,chip:selected.verdict??'Observed',c:TONE.neutral,groups:[{label:'Observed connection',rows:[{k:'Programs',v:attribution.apps},{k:'Domains',v:attribution.domains},{k:'First seen',v:selected.first_seen??'—'},{k:'Last seen',v:selected.last_seen??'—'},{k:'Connections',v:String(selected.times_seen??'—')},{k:'Bytes sent',v:String(selected.bytes?.out??'—')},{k:'Bytes received',v:String(selected.bytes?.in??'—')},{k:'Location',v:[selected.geo?.city,selected.geo?.country].filter(Boolean).join(', ')||'Unknown'},{k:'Network',v:selected.as?.org??'Unknown'}]}],cta:'Explain observation',explain:()=>h.ask('Explain this observed destination, including uncertainty about program and domain attribution: '+JSON.stringify(selected))};}
+        }else{
+            tb=table('Deep inspection','Requests sent through the Agent’s explicit local proxy. HTTPS tunnels reveal the destination host, never page content.',s.insQ,(e:any)=>h.setState({insQ:e.target.value}),['Observed traffic','Proxy HTTP','TLS tunnels'],tab==='tls'?'TLS tunnels':'Proxy HTTP',(v:string)=>h.setState({insTab:v==='Observed traffic'?'observed':v==='TLS tunnels'?'tls':'http',insSel:''}),['Time','Method','Host','Path','Status'],requests.map(r=>({id:r.id,pick:()=>h.setState({insSel:r.id}),cells:[mono(time(r.time)),mono(r.method),txt(r.host),mono(r.path),txt(r.status)]})), '84px 90px 180px minmax(0,1fr) 70px',requests.length+' matching of '+snap.requests.value.length+' retained requests · 500 maximum');
+            const selected=requests.find(r=>r.id===s.insSel)??requests[0];
+            tb.guidance=proxyRunning?'To capture requests, configure the app or browser on this Agent machine to use HTTP proxy '+proxyAddress+'. For a browser, set its HTTP and HTTPS proxy host to 127.0.0.1 and port '+String(proxyAddress).split(':').pop()+'. Then make a new request in that app. Existing connections and apps without proxy support will not appear here.':'The proxy is stopped. Start it, then configure the app or browser on this Agent machine to use the shown proxy address. Starting the proxy does not redirect system traffic.';
+            tb.hasNote=true;tb.note={c:TONE.neutral,text:proxyRunning?'Listening on http://'+proxyAddress+' on the selected Agent machine. HTTPS is CONNECT passthrough.':'The explicit proxy is stopped.',cta:proxyRunning?'Stop proxy':'Start proxy',act:()=>h.propose(proxyRunning?'Stop proxy':'Start proxy',[{tool:proxyRunning?'traffic.stop':'traffic.start',args:{}}])};
+            if(selected){tb.hasDetail=true;tb.detail={title:selected.host||selected.method,sub:time(selected.time),chip:selected.tls?'TLS passthrough':'HTTP · '+selected.status,c:TONE.neutral,groups:[{label:'Request',rows:[{k:'Method',v:selected.method},{k:'Path',v:selected.path},{k:'Time',v:selected.duration_ms+' ms'},{k:'Error',v:selected.error??'—'}]},{label:'Headers · redacted',rows:(selected.headers??[]).map((r:Row)=>({k:r.name,v:r.value}))},{label:'Applied policies',rows:(selected.changes??[]).map((r:Row)=>({k:r.header,v:r.before+' → '+(r.after??'removed')}))}],cta:'Explain request',explain:()=>h.ask('Explain this captured request: '+JSON.stringify(selected))};}
+        }
     }
     if (scr === 'audit') {
         const base = snap.audit.value.filter(r => JSON.stringify(r).toLowerCase().includes(s.audQ.toLowerCase()));

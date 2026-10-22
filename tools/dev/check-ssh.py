@@ -4,6 +4,7 @@
 No host keys, authorized_keys, SSH settings or system services are changed.
 Creates private disposable keys and a loopback-only unprivileged sshd.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -32,13 +33,23 @@ def stop(process):
             process.wait()
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--package',type=Path,help='Run the live desktop relay against an extracted GPT .deb')
+    args=parser.parse_args()
     sshd=shutil.which('sshd') or '/usr/sbin/sshd'
     if not Path(sshd).is_file():raise SystemExit('sshd is required for this explicit acceptance check')
     daemon=ROOT/'agent/symbiotd/target/debug/symbiotd'
-    if not daemon.exists():raise SystemExit('Build the GPT Agent first')
+    if args.package and not args.package.is_file():raise SystemExit('GPT package not found')
+    if not args.package and not daemon.exists():raise SystemExit('Build the GPT Agent first')
     (ROOT/'target').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='ssh-',dir=ROOT/'target') as directory:
         fixture=Path(directory);fixture.chmod(0o700)
+        if args.package:
+            extracted=fixture/'extracted';extracted.mkdir()
+            command('dpkg-deb','-x',args.package.resolve(),extracted)
+            daemon=extracted/'usr/lib/symbiot-gpt/symbiotd'
+            info=json.loads(command(daemon,'--build-info',capture_output=True,text=True).stdout)
+            assert all(info.get(flag) is True for flag in ('ebpf','standalone_gpt','ssh_stdio_relay')),info
         for name in ['host','client','different-host']:
             command('ssh-keygen','-q','-t','ed25519','-N','','-f',fixture/name)
         with socket.socket() as probe:
@@ -100,7 +111,7 @@ LogLevel ERROR
             print('SSH authenticated executable preflight passed',flush=True)
             command('cargo','test','--offline','--lib','ssh::live_tests','--','--include-ignored','--nocapture',cwd=ROOT/'app/src-tauri',env={**os.environ,'SYMBIOT_TEST_SSH_FIXTURE':str(fixture),'CARGO_BUILD_JOBS':'1'})
             command('cargo','test','--offline','--lib','terminal::tests::real_pty_editing_monitoring_input_resize_and_shell_state','--','--include-ignored','--nocapture',cwd=ROOT/'app/src-tauri',env={**os.environ,'SYMBIOT_SOCKET':str(fixture/'state/symbiotd.sock'),'CARGO_BUILD_JOBS':'1'})
-            print('SSH_ACCEPTANCE passed: real Agent over encrypted stdio relay, cleanup and changed-host-key refusal')
+            print('SSH_ACCEPTANCE passed: real Agent over encrypted stdio relay, cleanup and changed-host-key refusal'+(' (package-extracted Agent)' if args.package else ''))
         except Exception:
             for name in ['sshd.log','agent.log']:
                 print(name+': '+(fixture/name).read_text()[-6000:],flush=True)

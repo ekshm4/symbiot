@@ -9,12 +9,19 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const browser=process.argv.includes('--browser');
 const devDir=process.env.SYMBIOT_DEV_DIR||path.join(root,'.local/state');
 const socket=process.env.SYMBIOT_SOCKET||path.join(devDir,'symbiotd.sock');
+// A THROWAWAY config dir for the window. `machines.rs` reads agents.toml from
+// $XDG_CONFIG_HOME/symbiot, so without this a development run writes its
+// machine list into the real one — which is how a `vps` entry from fleet
+// testing ended up as the saved ACTIVE machine and left the App dialling a
+// socket that no longer existed, on every later launch.
+const configDir=process.env.SYMBIOT_DEV_CONFIG||path.join(devDir,'config');
 const children=[];let stopping=false;
 function launch(command,args,cwd,env={}){const p=spawn(command,args,{cwd,env:{...process.env,...env},detached:process.platform!=='win32',stdio:'inherit'});children.push(p);p.once('error',e=>{console.error(e.message);stop(1)});return p;}
 function stop(code=0){if(stopping)return;stopping=true;for(const p of children)if(p.exitCode===null){try{if(process.platform==='win32')p.kill('SIGTERM');else process.kill(-p.pid,'SIGTERM')}catch{}}process.exitCode=code;}
 process.on('SIGINT',()=>stop());process.on('SIGTERM',()=>stop());
 async function main(){
  await fs.mkdir(devDir,{recursive:true,mode:0o700});
+ await fs.mkdir(path.join(configDir,'symbiot'),{recursive:true,mode:0o700});
  const agentDir=path.join(root,'agent/symbiotd');
  const useEbpf=!process.argv.includes('--proc');
  if(useEbpf){console.log('Building kernel probes and eBPF-enabled symbiotd. Use --proc only for an explicit polling build.');const probes=launch('cargo',['+nightly','build','--offline','--release','-j','1'],path.join(root,'agent/symbiotd-ebpf'));const result=await new Promise(resolve=>probes.once('close',resolve));if(result!==0)throw new Error('Kernel probe build failed. Install nightly, rust-src and bpf-linker, or explicitly select --proc.');}
@@ -36,6 +43,6 @@ async function main(){
   launch('node',[path.join(root,'tools/dev/bridge.mjs'),'--socket',socket,'--port','5184'],root).once('exit',()=>stop(1));
   console.log('Browser UI: http://127.0.0.1:5183');
   launch('npm',['run','dev'],appDir,{VITE_SYMBIOT_BRIDGE:'http://127.0.0.1:5184'}).once('exit',()=>stop());
- }else launch('npm',['run','app:dev'],appDir,{SYMBIOT_SOCKET:socket}).once('exit',()=>stop());
+ }else launch('npm',['run','app:dev'],appDir,{SYMBIOT_SOCKET:socket,XDG_CONFIG_HOME:configDir}).once('exit',()=>stop());
 }
 main().catch(e=>{console.error(e.message);stop(1)});

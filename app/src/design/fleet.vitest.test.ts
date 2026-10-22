@@ -156,3 +156,70 @@ describe("the AI guard", () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe("a saved active machine that does not answer", () => {
+  // The failure this prevents: agents.toml said `active = "vps"`, the vps
+  // Agent was gone, and the App opened on it and STAYED there — every screen
+  // at "Loading…", the terminal input disabled for want of an Agent, and the
+  // only way out a machine switcher on a screen that never loaded. A real
+  // Agent was running on this machine the whole time.
+  it("opens on this machine instead, and says which one it gave up on", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = await import("./machines");
+      vi.spyOn(mod, "readMachines").mockResolvedValue({
+        machines: [LOCAL, VPS],
+        active: "vps",
+      });
+
+      const made = new Map<string, ReturnType<typeof stubRuntime>>();
+      const fleet = await Fleet.open((m) => {
+        const r = stubRuntime();
+        // The vps runtime never connects, and carries the reason the new
+        // message puts there.
+        if (m.id === "vps") {
+          r.snapshot = {
+            connection: "offline",
+            error: "Cannot reach machine `vps` at /tmp/vps.sock.",
+          } as never;
+        }
+        made.set(m.id, r);
+        return r as never;
+      }, true);
+
+      // It does open on the saved machine first — a tunnel is often a beat
+      // behind, and switching away from one about to answer is its own bug.
+      expect(fleet.activeId()).toBe("vps");
+
+      await vi.advanceTimersByTimeAsync(9000);
+
+      expect(fleet.activeId()).toBe("local");
+      expect(fleet.fellBackFrom).toContain("vps");
+      // The reason travels, so it is not a silent switch.
+      expect(fleet.fellBackFrom).toContain("/tmp/vps.sock");
+      // And the machine is kept, not deleted — it is still real config.
+      expect(fleet.list().some((m) => m.id === "vps")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("stays put when the saved machine does answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = await import("./machines");
+      vi.spyOn(mod, "readMachines").mockResolvedValue({
+        machines: [LOCAL, VPS],
+        active: "vps",
+      });
+      const fleet = await Fleet.open(() => stubRuntime() as never, true);
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(fleet.activeId()).toBe("vps");
+      expect(fleet.fellBackFrom).toBe("");
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+});

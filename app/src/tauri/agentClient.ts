@@ -55,11 +55,18 @@ export interface TauriAgentOptions {
 }
 
 /**
- * Connect, say hello, and return a client — or `null` when no Agent is there.
+ * Connect, say hello, and return a client — or throw saying why not.
  *
- * `null` rather than a client in an error state: `App` already renders "no
- * Agent connected" for a missing client, and a client that exists but answers
- * nothing would make every screen invent its own version of that message.
+ * This used to `catch { return null }`, and the caller turned every null into
+ * one sentence: "No Agent socket is reachable. Start symbiotd, then retry."
+ * That sentence was wrong in the case that actually happened. The active
+ * machine was a second Agent left over from fleet testing, its socket was
+ * gone, and the App told the person to start a daemon that was already
+ * running — on a window whose every screen then sat at "Loading…".
+ *
+ * So the reason travels now: which machine, which socket path, and what the
+ * native side actually said. A missing Agent is still an ordinary state the
+ * App renders calmly; it just gets to be the TRUE one.
  */
 export async function connectTauriAgent(
   opts: TauriAgentOptions = {},
@@ -73,9 +80,38 @@ export async function connectTauriAgent(
       socket: opts.socket ?? null,
     });
     return new TauriAgentClient(hello, opts.machine ?? "local");
-  } catch {
-    return null;
+  } catch (e) {
+    throw new Error(unreachable(opts, e));
   }
+}
+
+/**
+ * What to say when a machine cannot be reached.
+ *
+ * Exported because it is the message a person acts on, which makes it worth
+ * testing directly rather than through a Tauri call nothing can make in a
+ * unit test.
+ */
+export function unreachable(opts: TauriAgentOptions, cause: unknown): string {
+  const why = String(
+    (cause as { message?: string } | null)?.message ?? cause ?? "",
+  ).trim();
+  const tail = why ? ` ${why}` : "";
+  // A named machine is reached at the one path given for it, so that path is
+  // the whole diagnosis — and it is the case where "start symbiotd" is most
+  // likely to be the wrong advice.
+  if (opts.machine && opts.machine !== "local") {
+    const at = opts.socket ? ` at ${opts.socket}` : "";
+    return (
+      `Cannot reach machine \`${opts.machine}\`${at}.${tail} ` +
+      "That is not the machine Symbiot runs on; switch to this machine in " +
+      "Settings \u2192 Machines, or start its Agent."
+    );
+  }
+  if (opts.socket) {
+    return `No Agent is listening on ${opts.socket}.${tail} Start symbiotd, then retry.`;
+  }
+  return `No Agent socket is reachable.${tail} Start symbiotd, then retry.`;
 }
 
 export class TauriAgentClient implements AgentClient {

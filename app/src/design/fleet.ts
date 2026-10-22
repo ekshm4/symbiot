@@ -21,6 +21,13 @@ export interface FleetEntry {
   runtime: AppRuntime;
 }
 
+/**
+ * How long a restored non-local machine gets to answer before the App opens
+ * on this machine instead. Long enough for a slow tunnel, short enough that
+ * nobody stares at a dead window wondering.
+ */
+const GRACE_MS = 8000;
+
 export class Fleet {
   private entries = new Map<string, FleetEntry>();
   private order: string[] = [];
@@ -48,7 +55,46 @@ export class Fleet {
       e.runtime.setPollInterval(id === fleet.activeIdValue ? FOREGROUND_MS : BACKGROUND_MS);
       e.runtime.start();
     }
+    // A saved active machine that is not THIS machine may simply be gone —
+    // a tunnel that is down, or an Agent someone was testing with. Opening on
+    // it and staying there makes the whole window unusable: every screen sits
+    // at "Loading…", the terminal input is disabled because there is no Agent,
+    // and the only way out is a machine switcher on a screen that never
+    // loads. So the restore is provisional until it connects.
+    if (fleet.activeIdValue !== LOCAL.id) fleet.watchRestoredActive(fleet.activeIdValue);
     return fleet;
+  }
+
+  /**
+   * Why the App is not showing the machine that was saved.
+   *
+   * Empty when nothing fell back. Shown once, next to the machine name, so a
+   * silent fallback cannot look like the saved choice being ignored.
+   */
+  fellBackFrom = "";
+
+  /**
+   * Give a restored non-local machine a window to connect in, then come home.
+   *
+   * `GRACE_MS` rather than a single attempt because a tunnel is often a second
+   * or two behind the App, and switching away from a machine that was about to
+   * answer would be its own bug.
+   */
+  private watchRestoredActive(id: string) {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    setTimeout(() => {
+      // Only act if nothing has changed under us: the person may have
+      // switched machines themselves, or it may have connected.
+      if (this.activeIdValue !== id) return;
+      if (entry.runtime.snapshot.connection === "connected") return;
+      const why = entry.runtime.snapshot.error;
+      this.fellBackFrom =
+        `Opened on this machine instead of \`${entry.machine.name}\`, which did not answer.` +
+        (why ? ` ${why}` : "");
+      this.setActive(LOCAL.id);
+      this.publish();
+    }, GRACE_MS);
   }
 
   private spawn(m: Machine): FleetEntry {

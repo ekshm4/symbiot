@@ -13,7 +13,13 @@ export function terminalModel(h:Host) {
     const native=h.terminal,nativeState=s.termNative,active=nativeState?.session?.active;
     const nativeStarting=!!nativeState?.session?.alive&&!nativeState.session.ready&&!active;
     const running=!!active||commands.some(c=>c.state==='running'||c.state==='authorized');
-    const blocked=snap.connection!=='connected'?'Connect to the Agent to run a command.':resource.state==='loading'?'Loading command history…':resource.state!=='ready'?resource.error||'The connected Agent does not provide the command service.':resource.value.uid===0?'This Agent runs as root and cannot run ordinary terminal commands. Connect to the unprivileged GPT development Agent.':snap.status?.active_profile==='read-only'?'Commands are disabled by the read-only profile. You can change the execution profile in Settings.':'';
+    // Not "Connect to the Agent" when the App is pointed at ANOTHER machine:
+    // there may be a perfectly healthy Agent here, and the reason the terminal
+    // is dead is the machine selector, not the daemon. The runtime's own error
+    // already names the machine and the socket, so it is shown rather than
+    // replaced.
+    const elsewhere=snap.connection!=='connected'&&!!snap.error&&/machine `/.test(snap.error);
+    const blocked=elsewhere?snap.error:snap.connection!=='connected'?(snap.error||'Connect to the Agent to run a command.'):resource.state==='loading'?'Loading command history…':resource.state!=='ready'?resource.error||'The connected Agent does not provide the command service.':resource.value.uid===0?'This Agent runs as root and cannot run ordinary terminal commands. Connect to the unprivileged GPT development Agent.':snap.status?.active_profile==='read-only'?'Commands are disabled by the read-only profile. You can change the execution profile in Settings.':'';
     const busy=isAi?!!s.termAiBusy:!!s.termBusy||!!s.planBusy||!!s.confirm||running||nativeStarting;
     const commandBlocks=commands.map(c=>({id:c.id,kind:'command',cmd:c.command,output:String(c.output??''),state:c.state,started:c.started,cwd:c.cwd,exit_code:c.exit_code,
         duration:c.started&&c.finished?Math.max(0,Date.parse(c.finished)-Date.parse(c.started)):null,

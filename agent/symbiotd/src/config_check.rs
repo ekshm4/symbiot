@@ -16,6 +16,7 @@ pub const MAX_POLICY_BYTES: usize = 128 * 1024;
 pub const MAX_CHECKS: usize = 64;
 pub const MAX_READ_BYTES: u64 = 64 * 1024;
 const MAX_DEPTH: usize = 8;
+const MAX_PATH_ENTRIES: usize = 8_192;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +105,10 @@ pub enum Leaf {
         value: String,
     },
     SudoNopasswdAbsent,
+    PathDirectoryIntegrity {
+        path: String,
+        uid: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -159,7 +164,8 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             Leaf::FileExists { path }
             | Leaf::FileMode { path, .. }
             | Leaf::FileOwner { path, .. }
-            | Leaf::FileContains { path, .. } => {
+            | Leaf::FileContains { path, .. }
+            | Leaf::PathDirectoryIntegrity { path, .. } => {
                 if !valid_path(path) {
                     return Err(
                         "Check paths must be bounded absolute paths without traversal".into(),
@@ -692,6 +698,83 @@ fn sudo_nopasswd_result(root: &Path) -> (Outcome, Option<String>) {
     }
 }
 
+fn path_directory_integrity(root: &Path, path: &str, uid: u32) -> (Outcome, Option<String>) {
+    use std::os::fd::AsRawFd;
+    let directory = match open_checked(root, path, true) {
+        Ok(Some(directory)) => directory,
+        Ok(None) => {
+            return (
+                Outcome::Unknown,
+                Some("Command directory is missing".into()),
+            )
+        }
+        Err(reason) => return (Outcome::Unknown, Some(reason)),
+    };
+    let metadata = match directory.metadata() {
+        Ok(metadata) => metadata,
+        Err(_) => {
+            return (
+                Outcome::Unknown,
+                Some("Command directory cannot be inspected".into()),
+            )
+        }
+    };
+    if !metadata.is_dir() || metadata.uid() != uid || metadata.permissions().mode() & 0o022 != 0 {
+        return (Outcome::Failed, None);
+    }
+    // Inspect entries through the already verified directory handle. Never
+    // follow a symlink into another path or report a pass after a partial scan.
+    let entries = match std::fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd())) {
+        Ok(entries) => entries,
+        Err(_) => {
+            return (
+                Outcome::Unknown,
+                Some("Command directory entries cannot be inspected".into()),
+            )
+        }
+    };
+    let mut uncertain = false;
+    for (index, entry) in entries.enumerate() {
+        if index >= MAX_PATH_ENTRIES {
+            return (
+                Outcome::Unknown,
+                Some("Command directory entry limit reached".into()),
+            );
+        }
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                return (
+                    Outcome::Unknown,
+                    Some("Command directory entry cannot be inspected".into()),
+                )
+            }
+        };
+        let entry_meta = match std::fs::symlink_metadata(entry.path()) {
+            Ok(meta) => meta,
+            Err(_) => {
+                uncertain = true;
+                continue;
+            }
+        };
+        if entry_meta.file_type().is_symlink() || !(entry_meta.is_file() || entry_meta.is_dir()) {
+            uncertain = true;
+            continue;
+        }
+        if entry_meta.uid() != uid || entry_meta.permissions().mode() & 0o022 != 0 {
+            return (Outcome::Failed, None);
+        }
+    }
+    if uncertain {
+        (
+            Outcome::Unknown,
+            Some("Command directory contains unresolved or unusual entries".into()),
+        )
+    } else {
+        (Outcome::Passed, None)
+    }
+}
+
 fn probe_result(result: Result<bool, String>) -> (Outcome, Option<String>) {
     match result {
         Ok(true) => (Outcome::Passed, None),
@@ -796,6 +879,7 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
             }
         }
         Leaf::SudoNopasswdAbsent => sudo_nopasswd_result(root),
+        Leaf::PathDirectoryIntegrity { path, uid } => path_directory_integrity(root, path, *uid),
         Leaf::SshdEffective { setting, value } => match probe.command("sshd -T") {
             Ok(output) => {
                 let matches: Vec<_> = output
@@ -987,7 +1071,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 41 checks cover SSH base, sudoers metadata, kernel,
+/// A deliberately incomplete built-in preview. Its 45 checks cover SSH base, sudoers metadata, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -995,7 +1079,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, and bounded NOPASSWD-tag scanning across supported includes. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, PATH directory permissions, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag scanning, and four fixed system command directories. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, other PATH entries, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -1379,7 +1463,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 41);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 45);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -1482,11 +1566,41 @@ checks:
         let _ = fs::remove_dir_all(root);
     }
     #[test]
+    fn command_directory_integrity_reports_unsafe_entries_and_unresolved_links() {
+        let root = std::env::temp_dir().join(format!("symbiot-command-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let directory = root.join("usr/bin");
+        fs::create_dir_all(&directory).unwrap();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+        let uid = directory.metadata().unwrap().uid();
+        let command = directory.join("safe-command");
+        fs::write(&command, b"fixture").unwrap();
+        fs::set_permissions(&command, fs::Permissions::from_mode(0o755)).unwrap();
+        let leaf = Leaf::PathDirectoryIntegrity {
+            path: "/usr/bin".into(),
+            uid,
+        };
+        let status = || evaluate_leaf(&leaf, &root, &NoHostProbe).0;
+        assert!(matches!(status(), Outcome::Passed));
+        fs::set_permissions(&command, fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(matches!(status(), Outcome::Failed));
+        fs::set_permissions(&command, fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("/outside-root", directory.join("link")).unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::remove_file(directory.join("link")).unwrap();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(matches!(status(), Outcome::Failed));
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(status(), Outcome::Passed));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 41);
+        assert_eq!(policy.checks.len(), 45);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 41);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 45);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, and bounded NOPASSWD-tag scanning. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, PATH directories, and mount checks remain missing.
+description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag scanning, and fixed system command directories. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, arbitrary PATH entries, and mount checks remain missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -289,3 +289,31 @@ checks:
     fix_technical: Review NOPASSWD tags in /etc/sudoers and supported include files; remove or narrow the rule only after checking operational needs.
     severity: 5
     condition: { type: sudo_nopasswd_absent }
+  - id: command-dir-usr-bin
+    title: /usr/bin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/bin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/bin, uid: 0 }
+  - id: command-dir-usr-sbin
+    title: /usr/sbin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/sbin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/sbin, uid: 0 }
+  - id: command-dir-usr-local-bin
+    title: /usr/local/bin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/local/bin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/local/bin, uid: 0 }
+  - id: command-dir-usr-local-sbin
+    title: /usr/local/sbin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/local/sbin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/local/sbin, uid: 0 }

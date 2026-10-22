@@ -1,7 +1,9 @@
 //! Bounded, read-only configuration policy evaluation.
 //! A partial policy result never represents a passing security assessment.
+use crate::store::ModuleStore;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 #[cfg(test)]
 use std::fs;
@@ -712,9 +714,85 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers kernel, network, and account-file settings. SSH, firewall, update, sudo, path-permission, and mount checks are still missing, so it cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers kernel, network, and account-file settings. SSH, firewall, update, sudo, path-permission, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
+}
+
+pub const MAX_SAVED_RUNS: usize = 30;
+const MAX_SAVED_HISTORY_BYTES: usize = 2_000_000;
+
+/// Persist one bounded, non-passing preview and its policy identity in one
+/// encrypted module-store row. A crash before this put leaves the old history.
+pub fn save_preview(store: &ModuleStore<'_>, at: &str, result: Value) -> Result<Value, String> {
+    if result["policy_id"] != "symbiot-linux-preview"
+        || result["coverage"] != "partial_baseline"
+        || result["counts_as_pass"] != false
+        || result["checks"]
+            .as_array()
+            .is_none_or(|rows| rows.len() != 31)
+        || serde_json::to_vec(&result)
+            .map_err(|e| e.to_string())?
+            .len()
+            > MAX_POLICY_BYTES
+    {
+        return Err("Only the bounded, non-passing built-in preview can be saved".into());
+    }
+    let old = store.get("history").map_err(|e| e.to_string())?;
+    let mut rows: Vec<Value> = match old.as_ref() {
+        Some(history) => history["runs"]
+            .as_array()
+            .cloned()
+            .ok_or("Saved configuration history is malformed")?,
+        None => Vec::new(),
+    };
+    if rows.len() > MAX_SAVED_RUNS {
+        return Err("Saved configuration history exceeds the retention limit".into());
+    }
+    let previous_id = match old.as_ref() {
+        Some(history) => history["next_id"]
+            .as_u64()
+            .ok_or("Saved configuration history has no valid next ID")?,
+        None => 0,
+    };
+    let next = previous_id
+        .checked_add(1)
+        .ok_or("Configuration run ID limit reached")?;
+    let policy_digest = format!("{:x}", Sha256::digest(BUILTIN_PREVIEW_YAML.as_bytes()));
+    let row = json!({"id":format!("config-{next:020}"),"observed_at":at,
+        "policy_id":"symbiot-linux-preview","policy_digest":policy_digest,
+        "status":"partial","coverage":"partial_baseline",
+        "counts_as_pass":false,"result":result});
+    rows.insert(0, row.clone());
+    rows.truncate(MAX_SAVED_RUNS);
+    let history = json!({"schema_version":1,"next_id":next,"runs":rows});
+    if serde_json::to_vec(&history)
+        .map_err(|e| e.to_string())?
+        .len()
+        > MAX_SAVED_HISTORY_BYTES
+    {
+        return Err("Saved configuration history exceeds the size limit".into());
+    }
+    store.put("history", &history).map_err(|e| e.to_string())?;
+    Ok(row)
+}
+
+pub fn saved_runs(store: &ModuleStore<'_>) -> Result<Vec<Value>, String> {
+    let Some(history) = store.get("history").map_err(|e| e.to_string())? else {
+        return Ok(Vec::new());
+    };
+    let rows = history["runs"]
+        .as_array()
+        .ok_or("Saved configuration history is malformed")?;
+    if rows.len() > MAX_SAVED_RUNS
+        || serde_json::to_vec(&history)
+            .map_err(|e| e.to_string())?
+            .len()
+            > MAX_SAVED_HISTORY_BYTES
+    {
+        return Err("Saved configuration history exceeds the retention limit".into());
+    }
+    Ok(rows.clone())
 }
 
 #[cfg(test)]
@@ -798,6 +876,47 @@ checks:
             assert!(parse(&valid.replace("[debian]", &format!("[{invalid}]"))).is_err());
         }
     }
+    #[test]
+    fn saved_partial_runs_survive_restart_and_keep_only_thirty() {
+        use crate::store::EventStore;
+        let dir = std::env::temp_dir().join(format!("symbiot-config-runs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let db = dir.join("agent.db");
+        let key = "b".repeat(64);
+        let result = preview_builtin().unwrap();
+        let first_id;
+        {
+            let store = EventStore::open(&db, &key).unwrap();
+            let module = store.module("config_check.runs");
+            first_id = save_preview(&module, "2026-10-20T10:00:00Z", result.clone()).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(saved_runs(&module).unwrap()[0]["counts_as_pass"], false);
+        }
+        {
+            let store = EventStore::open(&db, &key).unwrap();
+            let module = store.module("config_check.runs");
+            assert_eq!(saved_runs(&module).unwrap()[0]["id"], first_id);
+            for _ in 0..31 {
+                save_preview(&module, "2026-10-20T10:00:01Z", result.clone()).unwrap();
+            }
+            let rows = saved_runs(&module).unwrap();
+            assert_eq!(rows.len(), MAX_SAVED_RUNS);
+            assert!(!rows.iter().any(|row| row["id"] == first_id));
+            assert!(rows.iter().all(|row| row["status"] == "partial"
+                && row["coverage"] == "partial_baseline"
+                && row["counts_as_pass"] == false));
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 31);
+            assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
+            module
+                .put("history", &json!({"next_id":"invalid","runs":[]}))
+                .unwrap();
+            assert!(save_preview(&module, "2026-10-20T10:00:02Z", result).is_err());
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn added_network_and_sticky_directory_checks_are_evidence_bound() {
         let root =

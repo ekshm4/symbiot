@@ -116,6 +116,7 @@ pub fn shipped() -> Vec<Value> {
         read_tool("file.baseline.status", "File baseline status", "Shows the last bounded local file inventory and inotify watcher health.", "Metadata only; the recursive watcher reports active, uncertain, or unavailable status.", obj(json!({}),json!([])), obj(json!({"available":{"type":"boolean"},"uncertain":{"type":"boolean"},"continuous_watching":{"type":"boolean"},"root_count":{"type":"integer"},"counts":{"type":"object"},"watcher_error":{"type":["string","null"]}}),json!(["available","uncertain","continuous_watching"]))),
         read_tool("assessment.status", "Assessment coverage", "Reports assessment availability, freshness, and incomplete evidence.", "Unsupported or incomplete checks remain unknown and never count as passing.", obj(json!({}), json!([])), obj(json!({"available":{"type":"boolean"},"status":{"type":"string"},"checks":{"type":"array"},"vulnerability_content":{"type":"object"}}), json!(["available","status","checks","vulnerability_content"]))),
         read_tool("config_check.preview", "Preview Linux configuration", "Read the built-in bounded Linux configuration subset.", "Read-only and partial; check outcomes do not establish a full Config Check score or a passing assessment.", obj(json!({}), json!([])), obj(json!({"policy_id":{"type":"string"},"checks":{"type":"array"},"coverage":{"type":"string"},"counts_as_pass":{"type":"boolean"}}), json!(["policy_id","checks","coverage","counts_as_pass"]))),
+        read_tool("config_check.runs.list", "Saved configuration previews", "Lists up to thirty saved bounded Linux configuration previews for this Agent.", "Every saved preview remains partial and non-passing; no raw setting values are returned.", obj(json!({}), json!([])), obj(json!({"runs":{"type":"array"}}), json!(["runs"]))),
         read_tool("vulnerability.preview", "Preview known package vulnerabilities", "Compare the latest complete local Debian-family package inventory with an imported offline vulnerability feed.", "Read-only, bounded, and provenance-labelled. Matches are evidence; an empty preview never counts as a passing check.", obj(json!({}), json!([])), obj(json!({"available":{"type":"boolean"},"generation":{"type":"string"},"trust":{"type":"string"},"findings":{"type":"array"},"coverage":{"type":"string"},"counts_as_pass":{"type":"boolean"}}), json!(["available","findings","coverage","counts_as_pass"]))),
         read_tool("vulnerability.evaluations.list", "Vulnerability reviews", "Lists saved offline package-advisory evaluations.", "Read-only listing; incomplete or interrupted reviews never pass.", obj(json!({}),json!([])), obj(json!({"evaluations":{"type":"array"}}),json!(["evaluations"]))),
         read_tool("vulnerability.evaluations.get", "Vulnerability review progress", "Resumes one saved offline evaluation and returns its bounded findings.", "May advance a queued or interrupted evaluation; matching is read-only against pinned evidence and cannot grant a passing check.", obj(json!({"id":{"type":"string","maxLength":128}}),json!(["id"])), obj(json!({"evaluation":{"type":"object"}}),json!(["evaluation"]))),
@@ -601,6 +602,15 @@ fn desktop_tools() -> Vec<Value> {
             json!([]),
         ),
         (
+            "config_check.runs.start",
+            "Save configuration preview",
+            "config_change",
+            "write",
+            "",
+            json!({}),
+            json!([]),
+        ),
+        (
             "vulnerability.evaluations.start",
             "Review known package vulnerabilities",
             "config_change",
@@ -693,6 +703,13 @@ fn desktop_tools() -> Vec<Value> {
                 json!({"generation":{"type":"string"},"status":{"type":"string"},"uncertain":{"type":"boolean"},"counts":{"type":"object"}}),
                 json!(["status", "uncertain", "counts"]),
             );
+        }
+        if name == "config_check.runs.start" {
+            d["technical"] = json!("A local human saves a fresh bounded 31-check preview in encrypted Agent history. It remains partial and non-passing; a lost reply requires inspection before another run.");
+            d["remote"] = json!(false);
+            d["actors"] = json!(["human"]);
+            d["idempotent"] = json!(false);
+            d["output_schema"] = obj(json!({"run":{"type":"object"}}), json!(["run"]));
         }
         if name == "assessment.jobs.start" {
             d["technical"]=json!("A local human explicitly starts this bounded inventory job; admission is durable and audited.");

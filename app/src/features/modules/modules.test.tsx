@@ -210,11 +210,39 @@ describe("ModulesView", () => {
     await waitFor(() => expect(call).toHaveBeenCalledWith("config_check.preview", {}, { actor: "human" }));
     const result = screen.getByTestId("configuration-preview-result");
     expect(result).toHaveTextContent("Met: 1 · Needs review: 1 · Could not check: 1");
-    expect(result).toHaveTextContent("3 settings reviewed. The full baseline and saved results are still being built.");
+    expect(result).toHaveTextContent("3 settings reviewed. The full baseline and scored results are still being built.");
     expect(result).toHaveTextContent("Suggested fix: Restrict access.");
     expect(result).toHaveTextContent("Reason: Check source is missing");
     expect(result).toHaveTextContent("does not establish a full Config Check score");
     expect(screen.getByTestId("assessment-status")).toHaveTextContent("No check is counted as passing");
+  });
+
+  it("loads and saves partial configuration reviews without claiming a pass", async () => {
+    const existing = { id: "config-1", observed_at: "2026-10-20T10:00:00Z", status: "partial", counts_as_pass: false,
+      result: { passed: 1, failed: 0, unknown: 30, checks: [] } };
+    const saved = { ...existing, id: "config-2", observed_at: "2026-10-21T10:00:00Z",
+      result: { passed: 2, failed: 1, unknown: 28, checks: [] } };
+    const call = vi.fn(async (tool: string) => tool === "config_check.runs.list"
+      ? { ok: true, output: { runs: [existing] } }
+      : tool === "config_check.runs.start" ? { ok: true, output: { run: saved } }
+      : { ok: true, output: { jobs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    expect(await screen.findByTestId("saved-configuration-runs")).toHaveTextContent("1 saved configuration review");
+    fireEvent.click(screen.getByTestId("save-configuration"));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("config_check.runs.start", {}, { actor: "human" }));
+    expect(await screen.findByTestId("saved-configuration-runs")).toHaveTextContent("2 saved configuration reviews");
+    expect(screen.getByTestId("configuration-preview-result")).toHaveTextContent("The full baseline and scored results are still being built");
+    expect(screen.getByTestId("saved-configuration-runs")).toHaveTextContent("partial");
+  });
+
+  it("guides inspection after an uncertain saved configuration write", async () => {
+    const call = vi.fn(async (tool: string) => tool === "config_check.runs.start"
+      ? { ok: false, error: { code: "TRANSPORT", message: "Connection closed",
+          retryable: false, outcome: "unknown", retry: "inspect_state" } }
+      : { ok: true, output: { jobs: [], runs: [] } });
+    render(<ModulesView status={status()} agent={{ call } as any} />);
+    fireEvent.click(screen.getByTestId("save-configuration"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Reconnect and check this Agent's current status and audit history before trying again");
   });
 
   it("ignores a late configuration preview from a previously selected Agent", async () => {

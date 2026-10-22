@@ -41,6 +41,7 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
   const [jobs, setJobs] = useState<any[]>([]);
   const [assessment,setAssessment]=useState<any>(null);
   const [configPreview,setConfigPreview]=useState<any>(null);
+  const [configRuns,setConfigRuns]=useState<any[]>([]);
   const [configBusy,setConfigBusy]=useState(false);
   const [configError,setConfigError]=useState("");
   const [vulnerabilityPreview,setVulnerabilityPreview]=useState<any>(null);
@@ -159,6 +160,19 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     } catch (error) { if (currentAgentRef.current === agent) setConfigError(error instanceof Error ? error.message : String(error)); }
     finally { if (currentAgentRef.current === agent) setConfigBusy(false); }
   };
+  const saveConfiguration = async () => {
+    if (!agent || configBusy) return;
+    setConfigBusy(true); setConfigError("");
+    try {
+      const response = await agent.call<any>("config_check.runs.start", {}, { actor: "human" });
+      if (!response.ok) throw writeFailure(response, "Could not save the configuration review");
+      if (currentAgentRef.current === agent) {
+        const run = response.output?.run;
+        if (run) { setConfigRuns(previous => [run, ...previous.filter(row => row.id !== run.id)].slice(0, 30)); setConfigPreview(run.result); }
+      }
+    } catch (error) { if (currentAgentRef.current === agent) setConfigError(error instanceof Error ? error.message : String(error)); }
+    finally { if (currentAgentRef.current === agent) setConfigBusy(false); }
+  };
   const previewVulnerabilities = async () => {
     if (!agent || previewBusy) return;
     setPreviewBusy(true); setPreviewError("");
@@ -169,7 +183,15 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
     } catch (error) { setPreviewError(error instanceof Error ? error.message : String(error)); }
     finally { setPreviewBusy(false); }
   };
-  useEffect(() => { setVulnerabilityPreview(null); setPreviewError(""); setSavedEvaluation(null); setConfigPreview(null); setConfigError(""); setConfigBusy(false); }, [agent]);
+  useEffect(() => { setVulnerabilityPreview(null); setPreviewError(""); setSavedEvaluation(null); setConfigPreview(null); setConfigRuns([]); setConfigError(""); setConfigBusy(false); }, [agent]);
+  useEffect(() => {
+    if (!agent) return;
+    let live = true;
+    void agent.call<any>("config_check.runs.list", {}, { actor: "human" }).then(response => {
+      if (live && currentAgentRef.current === agent && response.ok) setConfigRuns(response.output?.runs ?? []);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [agent]);
   const modules = moduleRows(status);
   const switches = switchesOf(status);
 
@@ -346,9 +368,12 @@ export function ModulesView({ status, agent }: ModulesViewProps) {
         <h2 className="t-label" style={{ color: "var(--dim)" }}>LINUX CONFIGURATION PREVIEW</h2>
         <p className="t-body" style={{ color: "var(--mut)" }}>Check selected kernel, network, and account-file settings on this Agent. These observations do not replace the full Config Check or give this machine a passing security score.</p>
         <button type="button" data-testid="preview-configuration" disabled={!agent || configBusy} onClick={() => void previewConfiguration()}>{configBusy ? "Checking settings…" : "Check these settings"}</button>
+        <button type="button" data-testid="save-configuration" disabled={!agent || configBusy} onClick={() => void saveConfiguration()} style={{ marginLeft: "var(--sp-2)" }}>Save a fresh review</button>
+        <p className="t-meta">Saved reviews keep the checked settings and time on this Agent. They remain partial and never count as a passing security assessment.</p>
+        {configRuns.length > 0 && <details data-testid="saved-configuration-runs"><summary>{configRuns.length} saved configuration {configRuns.length === 1 ? "review" : "reviews"}</summary>{configRuns.map((run: any) => <p key={run.id} className="t-meta">{run.observed_at} · {run.result?.passed ?? 0} met · {run.result?.failed ?? 0} need review · {run.result?.unknown ?? 0} unknown · partial</p>)}</details>}
         {configError && <p role="alert" className="t-meta" style={{ color: "var(--hot)" }}>{configError}</p>}
         {configPreview && <div data-testid="configuration-preview-result" className="t-meta">
-          <p>Met: {configPreview.passed} · Needs review: {configPreview.failed} · Could not check: {configPreview.unknown}. {configPreview.checks?.length ?? 0} settings reviewed. The full baseline and saved results are still being built.</p>
+          <p>Met: {configPreview.passed} · Needs review: {configPreview.failed} · Could not check: {configPreview.unknown}. {configPreview.checks?.length ?? 0} settings reviewed. The full baseline and scored results are still being built.</p>
           <p>{configPreview.reason ?? "This is a partial preview, not a passing security check."}</p>
           {(configPreview.checks ?? []).map((check: any) => <article key={check.id} className="card" style={{ marginTop: "var(--sp-2)", padding: "var(--sp-3)" }}>
             <strong>{check.title} · {check.status === "passed" ? "meets this check" : check.status === "failed" ? "needs review" : "could not be checked"}</strong>

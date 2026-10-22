@@ -73,10 +73,10 @@ it('classifies lost replies for every reliability tool and refuses later calls b
  const cases:[string,object][]=[
   ['rules.replay',{limit:1}],['content.status',{}],['docker.status',{}],['file.baseline.status',{}],
   ['assessment.status',{}],['assessment.jobs.list',{}],['assessment.jobs.get',{id:'missing'}],
-  ['vulnerability.preview',{}],['config_check.preview',{}],['vulnerability.evaluations.list',{}],
+  ['vulnerability.preview',{}],['config_check.preview',{}],['config_check.runs.list',{}],['vulnerability.evaluations.list',{}],
   ['vulnerability.evaluations.get',{id:'missing'}],['config.preview',{section:'capture',generation:'missing',changes:{}}],
   ['content.import',{trust:'unverified',content:{}}],['assessment.jobs.start',{}],
-  ['vulnerability.evaluations.start',{}],['file.baseline.reconcile',{roots:['/tmp'],gap_detected:false}],
+  ['vulnerability.evaluations.start',{}],['config_check.runs.start',{}],['file.baseline.reconcile',{roots:['/tmp'],gap_detected:false}],
   ['file.baseline.stop_watching',{}],['docker.reconcile',{gap_detected:false}],['docker.stop_watching',{}],
  ];
  const results=cases.map(([tool,args])=>client!.call(tool,args));

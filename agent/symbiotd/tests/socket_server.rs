@@ -406,6 +406,7 @@ fn overloaded_socket_cannot_admit_new_reliability_writes() {
             "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
+        ("config_check.runs.start", json!({})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -1568,6 +1569,7 @@ fn new_write_tools_reject_malformed_arguments_before_any_side_effect() {
         ("content.import", json!({"unexpected":true})),
         ("assessment.jobs.start", json!({"unexpected":true})),
         ("vulnerability.evaluations.start", json!({"unexpected":true})),
+        ("config_check.runs.start", json!({"unexpected":true})),
         ("file.baseline.reconcile", json!({"unexpected":true})),
         ("file.baseline.stop_watching", json!({"unexpected":true})),
         ("docker.reconcile", json!({"unexpected":true})),
@@ -1620,6 +1622,7 @@ fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
         ("content.import", json!({"trust":"unverified","content":{}})),
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
+        ("config_check.runs.start", json!({})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -1867,6 +1870,7 @@ fn reliability_reads_have_framed_authorized_replies() {
         ("assessment.jobs.get", json!({"id":"missing"})),
         ("vulnerability.preview", json!({})),
         ("config_check.preview", json!({})),
+        ("config_check.runs.list", json!({})),
         ("vulnerability.evaluations.list", json!({})),
         ("vulnerability.evaluations.get", json!({"id":"missing"})),
         ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
@@ -1896,6 +1900,7 @@ fn completed_reliability_reads_can_lose_replies_without_state_changes() {
         ("assessment.jobs.get", json!({"id":"missing"})),
         ("vulnerability.preview", json!({})),
         ("config_check.preview", json!({})),
+        ("config_check.runs.list", json!({})),
         ("vulnerability.evaluations.list", json!({})),
         ("vulnerability.evaluations.get", json!({"id":"missing"})),
         ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
@@ -1929,6 +1934,7 @@ fn disconnected_unterminated_reliability_writes_are_never_admitted() {
             "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
+        ("config_check.runs.start", json!({})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -1976,6 +1982,7 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
         ("assessment.jobs.get", json!({"id":"missing"})),
         ("vulnerability.preview", json!({})),
         ("config_check.preview", json!({})),
+        ("config_check.runs.list", json!({})),
         ("vulnerability.evaluations.list", json!({})),
         ("vulnerability.evaluations.get", json!({"id":"missing"})),
         ("config.preview", json!({"section":"capture","generation":"missing","changes":{}})),
@@ -1984,6 +1991,7 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
             "entries":[{"type":"ip","value":"203.0.113.6"}]}})),
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
+        ("config_check.runs.start", json!({})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -2260,6 +2268,47 @@ fn pipeline_loss_is_visible_over_socket_without_double_counting() {
     assert_eq!(result["pipeline"]["counts"]["subscriber_offers"], 0);
     assert_eq!(result["pipeline"]["queue_depth"], 0);
     assert_eq!(r.store.lock().unwrap().count().unwrap(), 9);
+}
+
+#[test]
+fn saved_configuration_preview_is_human_only_durable_and_non_passing() {
+    let r = start("saved-config-preview");
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut denied = connect(&r);
+    hello_as(&mut denied, "operator:remote");
+    let refusal = call(&mut denied, 1, "config_check.runs.start", json!({}));
+    assert_eq!(refusal["error"]["data"]["code"], "DENIED_BY_ACTOR");
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    let mut human = connect(&r);
+    hello_as(&mut human, "human:local");
+    let plan = rpc(&mut human, 19, "actions.plan",
+        json!({"steps":[{"tool":"config_check.runs.start","args":{}}]}));
+    assert_eq!(plan["error"]["data"]["code"], "INVALID_ARGS");
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    let started = call(&mut human, 2, "config_check.runs.start", json!({}));
+    let first = &started["result"]["run"];
+    assert_eq!(first["status"], "partial");
+    assert_eq!(first["counts_as_pass"], false);
+    assert_eq!(first["result"]["checks"].as_array().unwrap().len(), 31);
+    let listed = call(&mut human, 3, "config_check.runs.list", json!({}));
+    assert_eq!(listed["result"]["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["result"]["runs"][0]["id"], first["id"]);
+    let status = call(&mut human, 4, "assessment.status", json!({}));
+    assert_eq!(status["result"]["checks"][0]["status"], "unknown");
+    assert_eq!(status["result"]["configuration_review"]["latest"]["id"], first["id"]);
+    assert_eq!(status["result"]["configuration_review"]["counts_as_pass"], false);
+    assert!(r.store.lock().unwrap().audit_count().unwrap() > before_audit);
+    let after_first = r.store.lock().unwrap().audit_count().unwrap();
+    complete_write_then_lose_reply(&r, "config_check.runs.start", json!({}));
+    wait_for_durable_state(|| {
+        let guard = r.store.lock().unwrap();
+        symbiotd::config_check::saved_runs(&guard.module("config_check.runs"))
+            .unwrap().len() == 2 && guard.audit_count().unwrap() > after_first
+    });
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    let after_loss = call(&mut fresh, 5, "config_check.runs.list", json!({}));
+    assert_eq!(after_loss["result"]["runs"].as_array().unwrap().len(), 2);
 }
 
 #[test]

@@ -274,8 +274,9 @@ where
                     || name == "docker.reconcile"
                     || name == "file.baseline.stop_watching"
                     || name == "docker.stop_watching"
+                    || name == "config_check.runs.start"
                 {
-                    return err(id,-32602,"Local inventory reconciliation and watcher controls must be operated directly by a local human from Modules","INVALID_ARGS");
+                    return err(id,-32602,"Local inventory and saved configuration controls must be operated directly by a local human from Modules","INVALID_ARGS");
                 }
                 let Some(d) = svc.registry.get(name) else {
                     return err(id, -32601, "Unknown plan tool", "NOT_FOUND");
@@ -489,6 +490,40 @@ where
                         message: e,
                         code: "INVALID_ARGS",
                         step: None,
+                    }),
+                }
+            }
+        }
+        "config_check.runs.start" => {
+            if actor_kind(actor) != "human" {
+                Err(crate::writeapi::WriteError {
+                    message: "Only a local human may save a configuration review".into(),
+                    code: "DENIED_BY_ACTOR", step: None,
+                })
+            } else {
+                let saved = crate::config_check::preview_builtin().and_then(|preview| {
+                    let guard = svc.store.lock().expect("store");
+                    crate::config_check::save_preview(
+                        &guard.module("config_check.runs"), &now, preview)
+                });
+                match saved {
+                    Ok(run) => {
+                        let rec = st.audit.append("config_check.runs.start",
+                            run["id"].as_str().unwrap_or(""), actor, &now,
+                            json!({"policy_id":run["policy_id"],
+                                "policy_digest":run["policy_digest"],
+                                "coverage":run["coverage"],
+                                "counts_as_pass":false}));
+                        match svc.store.lock().expect("store").insert_audit(
+                            rec["id"].as_str().unwrap_or(""), &now, &rec) {
+                            Ok(()) => Ok(json!({"run":run})),
+                            Err(e) => Err(crate::writeapi::WriteError {
+                                message:format!("Configuration review was saved but its audit record failed: {e}. Inspect saved runs before retrying."),
+                                code:"OUTCOME_UNKNOWN", step:None}),
+                        }
+                    }
+                    Err(message) => Err(crate::writeapi::WriteError {
+                        message, code:"SERVICE_ERROR", step:None,
                     }),
                 }
             }
@@ -1323,6 +1358,7 @@ fn dispatch(
                         || name == "file.baseline.stop_watching"
                         || name == "assessment.jobs.start"
                         || name == "vulnerability.evaluations.start"
+                        || name == "config_check.runs.start"
                         || name == "content.import" =>
                 {
                     write_call(svc, actor, name, &args, id)
@@ -1369,6 +1405,7 @@ fn dispatch(
         | "terminal.session"
         | "assessment.jobs.start"
         | "vulnerability.evaluations.start"
+        | "config_check.runs.start"
         | "file.baseline.reconcile"
         | "docker.reconcile"
         | "file.baseline.stop_watching"
@@ -1552,6 +1589,11 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                 Err(e) => err(id, -32000, &e, "SERVICE_ERROR"),
             }
         },
+        "config_check.runs.list" => match crate::config_check::saved_runs(
+            &svc.store.lock().expect("store").module("config_check.runs")) {
+            Ok(runs) => ok(id, json!({"runs":runs})),
+            Err(error) => err(id, -32000, &error, "SERVICE_ERROR"),
+        },
         "config_check.preview" => match crate::config_check::preview_builtin() {
             Ok(result) => ok(id, result),
             Err(error) => err(id, -32000, &error, "SERVICE_ERROR"),
@@ -1688,6 +1730,12 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                                 Some("current") => "complete", Some("stale") => "stale", _ => "unknown"
                             }
                         } else { "in_progress" };
+                    let config_runs = match crate::config_check::saved_runs(
+                        &guard.module("config_check.runs")) {
+                        Ok(rows) => rows,
+                        Err(e) => return err(id, -32000, &e, "SERVICE_ERROR"),
+                    };
+                    let latest_config_run = config_runs.first().cloned().unwrap_or(Value::Null);
                     let evaluations = match crate::vulnerability_evaluation::list(
                         &guard.module("vulnerability.evaluations")) {
                         Ok(rows) => rows,
@@ -1734,10 +1782,11 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                         "No vulnerability assessment content is configured."
                     };
                     ok(id, json!({"available":evaluation_current,"status":if evaluation_current {"partial"} else {"unknown"},
-                        "checks":[{"id":"config_check","status":"unknown","reason":"Only a partial configuration preview is available; the full baseline has not run."},
+                        "checks":[{"id":"config_check","status":"unknown","reason":if latest_config_run.is_null() {"Only a partial configuration preview is available; the full baseline has not run."} else {"A saved configuration preview exists, but required baseline domains and a complete run are still missing."},"counts_as_pass":false},
                             {"id":"vulnerability_check","status":evaluated_status,"reason":vulnerability_reason,"counts_as_pass":false}],
                         "vulnerability_content":vulnerability_content,
                         "vulnerability_evaluation":{"latest":latest_evaluation,"current":evaluation_current,"counts_as_pass":false},
+                        "configuration_review":{"latest":latest_config_run,"current":false,"counts_as_pass":false},
                         "inventory":{"job":latest,"freshness":inventory_freshness,"source_age":inventory_age,"counts_as_pass":false},
                         "package_inventory":{"job":latest_packages,"freshness":package_freshness,"source_age":package_age,"counts_as_pass":false}}))
                 }

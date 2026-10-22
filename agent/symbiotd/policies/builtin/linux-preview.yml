@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, and sudoers metadata settings. Connection-specific SSH Match rules, firewall, update, sudo NOPASSWD entries, PATH directories, and mount checks remain missing.
+description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, and bounded NOPASSWD-tag scanning. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, PATH directories, and mount checks remain missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -282,3 +282,10 @@ checks:
     fix_technical: Remove group and world write bits from /etc/sudoers.
     severity: 5
     condition: { type: file_mode, path: /etc/sudoers, kind: regular, mode: 0, mask: 18 }
+  - id: sudo-nopasswd
+    title: No passwordless sudo rule found in inspected policy files
+    why: A NOPASSWD rule can let an account run privileged commands without confirming its password.
+    fix: Review the rule and require a password when appropriate.
+    fix_technical: Review NOPASSWD tags in /etc/sudoers and supported include files; remove or narrow the rule only after checking operational needs.
+    severity: 5
+    condition: { type: sudo_nopasswd_absent }

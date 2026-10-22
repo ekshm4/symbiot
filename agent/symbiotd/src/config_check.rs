@@ -103,6 +103,7 @@ pub enum Leaf {
         setting: String,
         value: String,
     },
+    SudoNopasswdAbsent,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -198,6 +199,7 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
                     return Err("Invalid package name".into());
                 }
             }
+            Leaf::SudoNopasswdAbsent => {}
             Leaf::SshdEffective { setting, value } => {
                 if !matches!(
                     setting.as_str(),
@@ -488,6 +490,208 @@ impl Probe for HostProbe {
         }
     }
 }
+
+const MAX_SUDO_FILES: usize = 64;
+const MAX_SUDO_BYTES: usize = 1_048_576;
+const MAX_SUDO_DIRECTORY_ENTRIES: usize = 128;
+const MAX_SUDO_INCLUDE_DEPTH: usize = 8;
+
+fn simple_sudo_include_path(current: &str, argument: &str) -> Option<String> {
+    if argument.is_empty()
+        || argument
+            .bytes()
+            .any(|b| !b.is_ascii_alphanumeric() && !b"._/-".contains(&b))
+    {
+        return None;
+    }
+    let path = if argument.starts_with('/') {
+        std::path::PathBuf::from(argument)
+    } else {
+        Path::new(current).parent()?.join(argument)
+    };
+    let path = path.to_str()?;
+    valid_path(path).then(|| path.to_owned())
+}
+
+fn sudo_include(line: &str) -> Option<(bool, &str)> {
+    for (prefix, directory) in [
+        ("@includedir", true),
+        ("#includedir", true),
+        ("@include", false),
+        ("#include", false),
+    ] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            if rest.chars().next().is_some_and(char::is_whitespace) {
+                return Some((directory, rest.trim()));
+            }
+        }
+    }
+    None
+}
+
+fn active_sudo_line(line: &str) -> Option<String> {
+    let mut text = String::with_capacity(line.len());
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if escaped {
+            text.push(' ');
+            escaped = false;
+        } else if ch == '\\' {
+            text.push(' ');
+            escaped = true;
+        } else if ch == '"' {
+            text.push(' ');
+            quoted = !quoted;
+        } else if ch == '#' && !quoted && !chars.peek().is_some_and(char::is_ascii_digit) {
+            break;
+        } else {
+            text.push(if quoted { ' ' } else { ch });
+        }
+    }
+    (!quoted && !escaped).then_some(text)
+}
+
+struct SudoScan {
+    visited: HashSet<String>,
+    files: usize,
+    bytes: usize,
+    found: bool,
+    unknown: bool,
+}
+
+impl SudoScan {
+    fn source(&mut self, root: &Path, path: &str, depth: usize) {
+        if depth > MAX_SUDO_INCLUDE_DEPTH
+            || self.files >= MAX_SUDO_FILES
+            || !valid_path(path)
+            || !self.visited.insert(path.to_owned())
+        {
+            self.unknown = true;
+            return;
+        }
+        self.files += 1;
+        let source = match open_checked(root, path, true) {
+            Ok(Some(file)) => read_bounded(file),
+            Ok(None) => Err("Sudo policy source is missing".into()),
+            Err(reason) => Err(reason),
+        };
+        let source = match source {
+            Ok(source) if self.bytes + source.len() <= MAX_SUDO_BYTES => source,
+            _ => {
+                self.unknown = true;
+                return;
+            }
+        };
+        self.bytes += source.len();
+        let tag = regex::Regex::new(r"(?i)(?:^|[\s=,])NOPASSWD\s*:").unwrap();
+        for line in source.lines() {
+            let line = line.trim_start();
+            if let Some((directory, argument)) = sudo_include(line) {
+                if let Some(include) = simple_sudo_include_path(path, argument) {
+                    if directory {
+                        self.directory(root, &include, depth + 1);
+                    } else {
+                        self.source(root, &include, depth + 1);
+                    }
+                } else {
+                    self.unknown = true;
+                }
+                continue;
+            }
+            if line.starts_with('@') || matches!(line, "#include" | "#includedir") {
+                self.unknown = true;
+                continue;
+            }
+            if line.ends_with('\\') {
+                self.unknown = true;
+            }
+            match active_sudo_line(line) {
+                Some(active) if tag.is_match(&active) => self.found = true,
+                None => self.unknown = true,
+                _ => {}
+            }
+        }
+    }
+
+    fn directory(&mut self, root: &Path, path: &str, depth: usize) {
+        use std::os::fd::AsRawFd;
+        if depth > MAX_SUDO_INCLUDE_DEPTH {
+            self.unknown = true;
+            return;
+        }
+        let directory = match open_checked(root, path, true) {
+            Ok(Some(directory)) if directory.metadata().is_ok_and(|meta| meta.is_dir()) => {
+                directory
+            }
+            _ => {
+                self.unknown = true;
+                return;
+            }
+        };
+        // The procfd path names the already verified directory handle; entry
+        // opens below still use component-wise O_NOFOLLOW from the policy root.
+        let entries = match std::fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd())) {
+            Ok(entries) => entries,
+            Err(_) => {
+                self.unknown = true;
+                return;
+            }
+        };
+        let mut names = Vec::new();
+        let mut examined = 0;
+        for entry in entries {
+            examined += 1;
+            if examined > MAX_SUDO_DIRECTORY_ENTRIES {
+                self.unknown = true;
+                return;
+            }
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => {
+                    self.unknown = true;
+                    return;
+                }
+            };
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                self.unknown = true;
+                return;
+            };
+            if name.contains('.') || name.ends_with('~') {
+                continue;
+            }
+            names.push(name.to_owned());
+        }
+        names.sort();
+        for name in names {
+            self.source(root, &format!("{path}/{name}"), depth + 1);
+        }
+    }
+}
+
+fn sudo_nopasswd_result(root: &Path) -> (Outcome, Option<String>) {
+    let mut scan = SudoScan {
+        visited: HashSet::new(),
+        files: 0,
+        bytes: 0,
+        found: false,
+        unknown: false,
+    };
+    scan.source(root, "/etc/sudoers", 0);
+    if scan.found {
+        (Outcome::Failed, None)
+    } else if scan.unknown {
+        (
+            Outcome::Unknown,
+            Some("Sudo policy sources are incomplete or unsupported".into()),
+        )
+    } else {
+        (Outcome::Passed, None)
+    }
+}
+
 fn probe_result(result: Result<bool, String>) -> (Outcome, Option<String>) {
     match result {
         Ok(true) => (Outcome::Passed, None),
@@ -591,6 +795,7 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
                 Err(reason) => (Outcome::Unknown, Some(reason)),
             }
         }
+        Leaf::SudoNopasswdAbsent => sudo_nopasswd_result(root),
         Leaf::SshdEffective { setting, value } => match probe.command("sshd -T") {
             Ok(output) => {
                 let matches: Vec<_> = output
@@ -782,7 +987,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 40 checks cover SSH base, sudoers metadata, kernel,
+/// A deliberately incomplete built-in preview. Its 41 checks cover SSH base, sudoers metadata, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -790,7 +995,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, and sudoers file metadata. Connection-specific SSH Match rules, firewall, update, sudo NOPASSWD entries, PATH directory permissions, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, and bounded NOPASSWD-tag scanning across supported includes. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, PATH directory permissions, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -1087,6 +1292,63 @@ checks:
     }
 
     #[test]
+    fn sudo_nopasswd_scan_follows_supported_includes_without_claiming_incomplete_policies() {
+        let root = std::env::temp_dir().join(format!("symbiot-sudo-scan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc/sudoers.d")).unwrap();
+        let main = root.join("etc/sudoers");
+        let dropin = root.join("etc/sudoers.d/10_ops");
+        let leaf = Leaf::SudoNopasswdAbsent;
+        let status = || evaluate_leaf(&leaf, &root, &NoHostProbe).0;
+        fs::write(
+            &main,
+            "root ALL=(ALL) ALL\n# old NOPASSWD: ALL\n#includedirectory is just a comment\nDefaults env_keep += \"NOPASSWD: quoted\"\n@includedir /etc/sudoers.d\n",
+        )
+        .unwrap();
+        fs::write(&dropin, "ops ALL=(ALL) /usr/bin/systemctl\n").unwrap();
+        assert!(matches!(status(), Outcome::Passed));
+        fs::write(&dropin, "ops ALL=(ALL) NOPASSWD: /usr/bin/systemctl\n").unwrap();
+        assert!(matches!(status(), Outcome::Failed));
+        fs::write(&dropin, "ops ALL=(ALL) /usr/bin/systemctl\n").unwrap();
+        fs::write(
+            &main,
+            "#includedir /etc/sudoers.d\n@include missing-policy\n",
+        )
+        .unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::write(&main, "@include /etc/sudoers.%h\n").unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::write(&main, "@includedir /etc/sudoers.d\n").unwrap();
+        fs::remove_file(&dropin).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", &dropin).unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::write(
+            &main,
+            "root ALL=(ALL) NOPASSWD: ALL\n@includedir /etc/sudoers.d\n",
+        )
+        .unwrap();
+        assert!(matches!(status(), Outcome::Failed));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sudo_nopasswd_scan_bounds_file_bytes_and_directory_entries() {
+        let root = std::env::temp_dir().join(format!("symbiot-sudo-bounds-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc/sudoers.d")).unwrap();
+        let main = root.join("etc/sudoers");
+        let status = || evaluate_leaf(&Leaf::SudoNopasswdAbsent, &root, &NoHostProbe).0;
+        fs::write(&main, vec![b' '; MAX_READ_BYTES as usize + 1]).unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::write(&main, "@includedir /etc/sudoers.d\n").unwrap();
+        for index in 0..=MAX_SUDO_DIRECTORY_ENTRIES {
+            fs::write(root.join(format!("etc/sudoers.d/rule{index:03}")), b"").unwrap();
+        }
+        assert!(matches!(status(), Outcome::Unknown));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn saved_partial_runs_survive_restart_and_keep_only_thirty() {
         use crate::store::EventStore;
         let dir = std::env::temp_dir().join(format!("symbiot-config-runs-{}", std::process::id()));
@@ -1117,7 +1379,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 40);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 41);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -1222,9 +1484,9 @@ checks:
     #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 40);
+        assert_eq!(policy.checks.len(), 41);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 40);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 41);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

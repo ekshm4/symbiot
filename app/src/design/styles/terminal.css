@@ -1,11 +1,188 @@
-.warp-terminal{height:100%;min-height:0;display:flex;flex-direction:column;background:var(--sym-bg);font-size:13px}.terminal-icon{display:inline-block;width:15px;height:15px;flex:none;background:currentColor;mask-position:center;mask-size:contain;mask-repeat:no-repeat}.terminal-topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px 32px 20px;border-bottom:1px solid var(--gray-4);flex:none}.terminal-topbar h1{display:flex;align-items:center;gap:10px;margin:0 0 9px;font-size:20px;font-weight:600;letter-spacing:-.04em}.terminal-session-dot{width:6px;height:6px;border-radius:50%;background:var(--sym-brand)}.terminal-location{display:flex;align-items:center;gap:8px;color:var(--text-tertiary);font:11px var(--font-mono);min-width:0}.terminal-location>span[title]{max-width:55vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.terminal-shell{border:1px solid var(--gray-5);border-radius:4px;padding:1px 5px;font-size:10px}.terminal-private{display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:11px;white-space:nowrap}.terminal-private .terminal-icon{width:12px;height:12px}.terminal-feed{flex:1;min-height:0;overflow:auto;padding:24px 32px 16px;scrollbar-width:thin;display:flex;flex-direction:column;gap:18px}.terminal-block{flex:none;border:1px solid var(--gray-5);border-radius:9px;background:var(--sym-panel);box-shadow:0 2px 4px var(--black-a2);overflow:hidden}.terminal-block:focus-within{border-color:var(--sym-brand)}.terminal-block-meta{display:flex;align-items:center;gap:12px;padding:10px 15px 4px;min-height:30px;color:var(--text-tertiary);font-size:10px}.terminal-block-kind{display:flex;align-items:center;gap:7px;font-weight:500;color:var(--text-secondary);min-width:0}.terminal-block-kind .terminal-icon{width:12px;height:12px;opacity:.7}.terminal-model{font-weight:400;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-tertiary)}.terminal-block-time{display:flex;align-items:center;gap:10px;margin-left:auto;font:10px var(--font-mono);white-space:nowrap}.terminal-status{font:10px var(--font-mono);padding:3px 6px;border-radius:4px;white-space:nowrap;background:var(--gray-3);color:var(--text-secondary)}.terminal-status[data-good=true]{color:var(--success-text);background:var(--success-bg)}.terminal-block[data-state=failed] .terminal-status,.terminal-block[data-state=timed_out] .terminal-status{color:var(--error-text);background:var(--error-bg)}.terminal-block-actions{display:flex;gap:2px}.terminal-block-actions button{border:0;background:transparent;color:var(--text-tertiary);width:25px;height:25px;display:grid;place-items:center;border-radius:4px;cursor:pointer}.terminal-block-actions .terminal-icon{width:13px;height:13px}.terminal-block-input{display:flex;gap:10px;align-items:flex-start;padding:9px 17px 14px}.terminal-prompt{font:600 16px var(--font-mono);line-height:1.6;color:var(--sym-brand);flex:none}.terminal-block-input pre{font:12px/1.7 var(--font-mono);font-weight:500;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;user-select:text}.terminal-command-output{position:relative;border-top:1px solid var(--gray-4);background:var(--gray-1);padding:15px 18px 17px}.terminal-command-output pre{margin:0;overflow:auto;white-space:pre;font:12px/1.75 var(--font-mono);color:var(--text-secondary);tab-size:4;max-height:520px;user-select:text}.terminal-format{display:block;font-size:9px;letter-spacing:.06em;color:var(--text-tertiary);margin-bottom:8px}.terminal-muted{color:var(--text-tertiary);font-weight:400}.terminal-ai-output{padding:5px 20px 17px;border-top:1px solid var(--gray-4)}.terminal-answer{font:13px/1.8 var(--font-sans);color:var(--text-secondary);overflow-wrap:anywhere;user-select:text}.terminal-answer p{white-space:pre-wrap;margin:12px 0}.terminal-answer h3{font-size:14px;font-weight:600;letter-spacing:-.015em;color:var(--text-primary);margin:17px 0 8px}.terminal-answer ul,.terminal-answer ol{padding-left:20px;margin:10px 0}.terminal-answer li{padding-left:3px;margin:4px 0}.terminal-answer strong{color:var(--text-primary);font-weight:600}.terminal-answer p code,.terminal-answer li code{background:var(--gray-3);border:1px solid var(--gray-4);padding:1px 4px;border-radius:4px;font:11.5px var(--font-mono);color:var(--text-primary)}.terminal-code{border:1px solid var(--gray-5);border-radius:7px;margin:13px 0;overflow:hidden;background:var(--gray-1)}.terminal-code-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 11px;border-bottom:1px solid var(--gray-4);font:10px var(--font-mono);color:var(--text-tertiary)}.terminal-code-bar>span:last-child{display:flex;gap:10px}.terminal-code-bar button,.terminal-composer-help button{display:flex;align-items:center;gap:4px;border:0;background:transparent;padding:0;font:inherit;color:var(--text-secondary);cursor:pointer}.terminal-code-bar .terminal-icon,.terminal-composer-help .terminal-icon{width:11px;height:11px}.terminal-code pre{padding:12px;margin:0;overflow:auto;max-height:400px;font:12px/1.7 var(--font-mono);color:var(--text-primary)}.terminal-ai-note{display:block;color:var(--text-tertiary);font-size:10px;margin-top:14px}.terminal-composer-wrap{flex:none;padding:12px 32px 24px;background:var(--sym-bg)}.terminal-composer{border:1px solid var(--gray-6);border-radius:10px;background:var(--sym-panel);box-shadow:0 4px 20px var(--black-a4)}.terminal-composer:focus-within{border-color:var(--sym-brand);box-shadow:0 0 0 2px var(--black-a3),0 4px 20px var(--black-a4)}.terminal-composer-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px 0}.terminal-mode{display:flex;gap:2px;padding:2px;background:var(--gray-2);border:1px solid var(--gray-4);border-radius:6px}.terminal-mode button{display:flex;align-items:center;gap:6px;border:0;border-radius:4px;background:transparent;color:var(--text-tertiary);padding:5px 9px;font:11px var(--font-sans);cursor:pointer;white-space:nowrap}.terminal-mode .terminal-icon{width:12px;height:12px}.terminal-mode button[aria-pressed=true]{background:var(--sym-panel);color:var(--text-primary);box-shadow:0 1px 3px var(--black-a8)}.terminal-composer-detail{font:10px var(--font-mono);color:var(--text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%}.terminal-entry{display:flex;align-items:flex-start;gap:10px;padding:14px 14px 6px}.terminal-entry textarea{flex:1;min-width:0;max-height:150px;resize:vertical;padding:2px 0;border:0;background:transparent;color:var(--text-primary);font:13px/1.65 var(--font-mono);outline:none;min-height:43px}.terminal-composer[data-mode=ai] .terminal-entry textarea{font-family:var(--font-sans)}.terminal-entry textarea::placeholder{color:var(--text-tertiary)}.terminal-submit{display:flex;align-items:center;gap:10px;align-self:flex-end;flex:none;border:0;border-radius:6px;padding:7px 11px;background:var(--gray-12);color:var(--gray-1);font:500 12px var(--font-sans);cursor:pointer}.terminal-submit .terminal-icon{width:12px;height:12px;opacity:.7}.terminal-composer-help{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:10px;color:var(--text-tertiary);padding:5px 14px 11px}.terminal-error,.terminal-notice{font-size:12px;line-height:1.6;margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}.terminal-error{color:var(--error-text)}.terminal-notice{color:var(--warning-text)}.terminal-empty{margin:auto;text-align:center;padding:32px 20px;max-width:550px;align-self:center}.terminal-empty-symbol{display:inline-grid;place-items:center;width:45px;height:45px;border:1px solid var(--gray-5);border-radius:11px;color:var(--sym-brand);background:var(--sym-panel);margin-bottom:8px}.terminal-empty-symbol .terminal-icon{width:22px;height:22px}.terminal-empty h2{font-size:20px;letter-spacing:-.035em;font-weight:500;color:var(--text-primary);margin:12px 0}.terminal-empty p{color:var(--text-tertiary);font-size:12px;line-height:1.8}.terminal-empty>div{display:flex;gap:18px;justify-content:center;margin-top:22px;color:var(--text-secondary);font-size:11px}.terminal-empty>div>span{display:flex;align-items:center;gap:6px}.warp-terminal button:disabled{opacity:.4;cursor:not-allowed}.warp-terminal button:focus-visible{outline:2px solid var(--sym-brand);outline-offset:3px}.warp-terminal button:active:not(:disabled){transform:scale(.97)}@media(hover:hover)and(pointer:fine){.terminal-block-actions button:hover,.terminal-mode button:hover{background:var(--gray-3);color:var(--text-primary)}.terminal-code-bar button:hover,.terminal-composer-help button:hover{color:var(--sym-brand)}}@media(max-width:1100px){.terminal-feed{padding:18px}.terminal-topbar{padding:20px}.terminal-composer-wrap{padding:10px 18px 18px}.terminal-model{max-width:100px}.terminal-block-time{gap:5px}.terminal-composer-detail{max-width:35%}}
+/* The Terminal, as a TUI.
+   Claude Code / Codex CLI shape: one dense monospace transcript, a gutter
+   glyph per turn instead of a card header, a bordered composer, a statusline.
 
-.terminal-block[data-exit]:not([data-exit="0"]) .terminal-status{color:var(--error-text);background:var(--error-bg)}
+   Two rules this file follows deliberately:
+   - Every box is a CSS border. The composer LOOKS like ╭──╮ but is not drawn
+     with characters: those need an exact character grid, break on resize and
+     get read aloud by screen readers.
+   - No new colours. Everything comes from the existing tokens, so both themes
+     and the contrast work already done still apply. */
 
-.warp-terminal [hidden]{display:none!important}.terminal-live{flex:1;min-height:0;display:flex;flex-direction:column;padding:16px 24px 0}.terminal-live-bar{display:flex;align-items:center;justify-content:space-between;gap:20px;flex:none;font-size:11px;color:var(--text-tertiary);padding:0 0 12px}.terminal-live-bar>span{display:flex;align-items:center;gap:12px;min-width:0}.terminal-live-bar code{max-width:50vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-primary);font:12px var(--font-mono)}.terminal-live-bar button{border:1px solid var(--gray-5);background:var(--sym-panel);color:var(--text-secondary);padding:5px 9px;border-radius:5px;cursor:pointer;white-space:nowrap}.native-pty{flex:1;min-height:0;overflow:hidden;padding:8px;background:var(--sym-bg);border:1px solid var(--gray-5);border-radius:8px}.native-pty-screen{width:100%;height:100%;padding:0}.native-pty .xterm{height:100%}.native-pty .xterm-viewport{scrollbar-width:thin}.terminal-live+.terminal-composer-wrap .terminal-composer-help{padding-top:10px}
+.tui{--tui-indent:calc(2ch + 6px);height:100%;min-height:0;display:flex;flex-direction:column;
+  background:var(--sym-bg);color:var(--text-secondary);
+  font:12.5px/1.55 var(--font-mono);font-variant-ligatures:none}
+.tui-dim{color:var(--text-tertiary)}
 
-.warp-terminal[data-fullscreen=true]{position:relative}.warp-terminal[data-fullscreen=true] .terminal-live{padding:0}.warp-terminal[data-fullscreen=true] .native-pty{padding:0;border:0;border-radius:0}.terminal-screen-menu{position:absolute;right:8px;top:8px;z-index:3;color:var(--text-secondary);font-size:12px}.terminal-screen-menu summary{display:grid;place-items:center;width:26px;height:24px;cursor:pointer;list-style:none;border:1px solid var(--gray-5);border-radius:5px;background:var(--sym-panel);opacity:.2}.terminal-screen-menu summary::-webkit-details-marker{display:none}.terminal-screen-menu[open] summary,.terminal-screen-menu:focus-within summary{opacity:1}.terminal-screen-menu summary:focus-visible{outline:2px solid var(--sym-brand);outline-offset:2px}.terminal-screen-menu>div{position:absolute;right:0;top:30px;display:flex;flex-direction:column;min-width:150px;padding:4px;border:1px solid var(--gray-5);border-radius:7px;background:var(--sym-panel);box-shadow:0 4px 18px var(--black-a4)}.terminal-screen-menu button{border:0;background:transparent;text-align:left;color:var(--text-primary);padding:8px 10px;border-radius:4px;font:12px var(--font-sans);cursor:pointer}@media(hover:hover)and(pointer:fine){.terminal-screen-menu:hover summary{opacity:1}.terminal-screen-menu button:hover{background:var(--gray-3)}}
+/* The header is one line. Not a page title. */
+.tui-head{flex:none;display:flex;align-items:baseline;gap:12px;
+  padding:8px 14px;border-bottom:1px solid var(--gray-4)}
+.tui-head h1{margin:0;color:var(--text-primary);font:600 12.5px/1.55 var(--font-mono)}
+.tui-cwd{color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;max-width:55vw}
+.tui-head-end{margin-left:auto;white-space:nowrap}
 
-.terminal-startup-close{margin-left:12px;border:0;background:transparent;color:var(--text-secondary);font:inherit;text-decoration:underline;cursor:pointer}
+.tui-feed{flex:1;min-height:0;overflow:auto;padding:10px 14px 14px;
+  scrollbar-width:thin;display:flex;flex-direction:column;gap:2px}
 
-.native-pty .xterm-viewport{background-color:transparent}
+/* The gutter column. 2ch so every glyph lands on the same column without
+   padding arithmetic, which is what makes a transcript read as a transcript. */
+.tui-row{display:grid;grid-template-columns:2ch 1fr auto auto;
+  align-items:baseline;gap:0 6px}
+.tui-gutter{color:var(--sym-brand);user-select:none}
+/* The turn is a block, NOT display:contents. With `contents` its body became
+   a flex item of the feed, so `grid-column` on it silently did nothing and
+   the indent never applied — right-looking CSS that does not hold. The head
+   is the grid; everything under it is indented by the same gutter width. */
+.tui-turn{display:block;min-width:0}
+.tui-turn+.tui-turn{margin-top:10px}
+.tui-cmd{margin:0;font:inherit;color:var(--text-primary);white-space:pre-wrap;
+  overflow-wrap:anywhere;min-width:0;user-select:text}
+.tui-turn[data-kind=ai] .tui-cmd,.tui-turn[data-kind=task] .tui-cmd{color:var(--text-secondary)}
+.tui-meta{white-space:nowrap;font-size:11.5px}
+.tui-turn[data-state=failed] .tui-meta,.tui-turn[data-state=timed_out] .tui-meta,
+.tui-turn[data-exit]:not([data-exit="0"]) .tui-meta{color:var(--error-text)}
+
+/* Actions stay real buttons; they just keep quiet until wanted. */
+.tui-actions{display:flex;gap:8px;opacity:0;transition:opacity .12s}
+.tui-turn-head:hover .tui-actions,.tui-actions:focus-within{opacity:1}
+.tui-actions button,.tui-code-keys button,.tui-inline-btn{border:0;background:transparent;
+  padding:0;font:inherit;font-size:11.5px;color:var(--text-tertiary);cursor:pointer}
+@media(hover:hover)and(pointer:fine){
+  .tui-actions button:hover,.tui-code-keys button:hover,.tui-inline-btn:hover{color:var(--sym-brand)}}
+
+/* Everything below a turn's first line is indented into the gutter. */
+.tui-body,.tui-output{min-width:0;padding:2px 0 4px;margin-left:var(--tui-indent)}
+.tui-output pre{margin:0;overflow:auto;white-space:pre;font:inherit;
+  color:var(--text-secondary);tab-size:4;max-height:520px;user-select:text}
+.tui-output[data-format=json] pre{color:var(--text-primary)}
+.tui-note{margin:6px 0 0;font-size:11.5px}
+
+.tui-step{color:var(--text-secondary)}
+.tui-step .tui-gutter{color:var(--text-tertiary)}
+.tui-step[data-failed] .tui-gutter{color:var(--error-text)}
+.tui-step-name{color:var(--text-primary)}
+.tui-branch{display:block;color:var(--text-tertiary)}
+
+.tui-answer{color:var(--text-secondary);overflow-wrap:anywhere;user-select:text}
+.tui-answer p{white-space:pre-wrap;margin:0 0 8px}
+.tui-answer h3{font:inherit;font-weight:600;color:var(--text-primary);margin:12px 0 4px}
+.tui-answer ul,.tui-answer ol{padding-left:2ch;margin:4px 0}
+.tui-answer li{margin:1px 0}
+.tui-answer strong{color:var(--text-primary);font-weight:600}
+.tui-answer code{color:var(--text-primary)}
+
+/* A fenced block: a rule above and below, not a rounded card. */
+.tui-code{margin:8px 0;border-left:2px solid var(--gray-5);padding-left:1ch}
+.tui-code pre{margin:0;overflow:auto;max-height:400px;font:inherit;color:var(--text-primary)}
+.tui-code-keys{display:flex;gap:10px;font-size:11.5px;color:var(--text-tertiary);margin-top:2px}
+
+.tui-hints{margin:auto 0;padding:4px 0}
+.tui-hints p{margin:0 0 3px}
+
+.tui-mode{display:flex;align-items:baseline;gap:10px;padding:0 2px 6px;font-size:11.5px}
+.tui-mode button{border:0;background:transparent;padding:0;font:inherit;color:var(--text-tertiary);cursor:pointer}
+.tui-mode button[aria-pressed=true]{color:var(--sym-brand);font-weight:600}
+.tui-mode span{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The composer. One box, the prompt inside it, nothing else. */
+.tui-composer-wrap{flex:none;padding:6px 14px 10px;background:var(--sym-bg)}
+.tui-box{display:grid;grid-template-columns:2ch 1fr;align-items:baseline;gap:6px;
+  border:1px solid var(--gray-6);border-radius:6px;padding:7px 10px;
+  background:var(--sym-panel)}
+/* The box keeps one border colour, always. Ek asked for no click/focus
+   border change: the caret is what says the input has focus, which is both
+   what a terminal does and the standard indicator for a text field. The
+   routing chip in the statusline carries the shell/AI distinction, so the
+   border does not need to repeat it. */
+.tui-box textarea{min-width:0;resize:none;padding:0;border:0;background:transparent;
+  color:var(--text-primary);font:inherit;outline:none;max-height:40vh;
+  field-sizing:content;min-height:1.55em}
+.tui-box textarea::placeholder{color:var(--text-tertiary)}
+
+/* The statusline: segments, then hints, then the one button kept for mice. */
+.tui-status{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
+  padding:5px 2px 0;font-size:11.5px;color:var(--text-tertiary)}
+.tui-seg{border:0;background:transparent;padding:0;font:inherit;
+  color:var(--text-secondary);cursor:default}
+button.tui-seg{cursor:pointer}
+.tui-seg[data-tone=warn]{color:var(--warning-text)}
+.tui-seg[data-tone=bad]{color:var(--error-text)}
+.tui-status-end{margin-left:auto;text-align:right}
+.tui-run{border:0;background:transparent;padding:0;font:inherit;
+  color:var(--text-secondary);cursor:pointer;white-space:nowrap}
+.tui-settings{border:0;background:transparent;padding:0;font:inherit;color:var(--text-secondary);cursor:pointer;white-space:nowrap}
+.tui-key{display:inline-block;min-width:3ch;color:var(--text-primary)}
+
+/* The slash menu and the panels /help and /mode open. */
+.tui-menu{display:flex;flex-direction:column;gap:1px;margin-bottom:6px;
+  padding:6px 8px;border:1px solid var(--gray-5);border-radius:6px;
+  background:var(--sym-panel);max-height:45vh;overflow:auto}
+.tui-menu button,.tui-menu>div{display:flex;align-items:baseline;gap:8px;
+  border:0;background:transparent;text-align:left;padding:2px 2px;font:inherit;
+  color:var(--text-secondary);cursor:pointer;border-radius:3px}
+.tui-menu>div{cursor:default}
+.tui-menu-name{color:var(--text-primary);min-width:12ch}
+.tui-menu-does{margin-left:auto;text-align:right}
+.tui-menu button[aria-pressed=true] .tui-menu-name{color:var(--sym-brand)}
+@media(hover:hover)and(pointer:fine){.tui-menu button:hover{background:var(--gray-3)}}
+.tui-help{gap:2px}
+
+.tui-error,.tui-notice{margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tui-error{color:var(--error-text)}
+.tui-notice{color:var(--warning-text)}
+.tui-inline-btn{margin-left:10px;text-decoration:underline}
+
+/* The routing chip. It says where the line goes BEFORE Enter, which is the
+   whole promise of one input: you never have to put the terminal in a mode. */
+.tui-route{color:var(--text-secondary)}
+.tui-route[data-route=ai]{color:var(--info-text)}
+.tui-route[data-forced]{font-weight:600;color:var(--text-primary)}
+
+.tui button:disabled{opacity:.4;cursor:not-allowed}
+/* Buttons still need a visible focus ring for keyboard users. The textarea
+   does not: it shows a caret, and a ring around the composer was the glow Ek
+   asked to remove. */
+.tui button:focus-visible{outline:2px solid var(--sym-brand);outline-offset:2px}
+.tui textarea:focus-visible,.tui textarea:focus{outline:none}
+.tui [hidden]{display:none!important}
+
+/* The live PTY. A real terminal is already a real terminal. */
+.tui-live{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px 14px 0}
+.tui-live-bar{display:flex;align-items:baseline;justify-content:space-between;gap:16px;
+  flex:none;padding:0 0 6px}
+.tui-live-bar>span{display:flex;align-items:baseline;gap:12px;min-width:0}
+.tui-live-bar code{max-width:50vw;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;color:var(--text-primary);font:inherit}
+.tui-live-bar button{border:1px solid var(--gray-5);background:var(--sym-panel);
+  color:var(--text-secondary);padding:2px 7px;border-radius:4px;font:inherit;cursor:pointer}
+.native-pty{flex:1;min-height:0;overflow:hidden;padding:0;background:var(--sym-bg);
+  border:1px solid var(--gray-5);border-radius:6px}
+.native-pty-screen{width:100%;height:100%;padding:4px}
+.native-pty .xterm{height:100%}
+.native-pty .xterm-viewport{scrollbar-width:thin;background-color:transparent}
+
+.tui[data-fullscreen=true]{position:relative}
+.tui[data-fullscreen=true] .tui-live{padding:0}
+.tui[data-fullscreen=true] .native-pty{padding:0;border:0;border-radius:0}
+.tui-screen-menu{position:absolute;right:8px;top:8px;z-index:3;
+  color:var(--text-secondary);font:inherit}
+.tui-screen-menu summary{display:grid;place-items:center;width:26px;height:22px;
+  cursor:pointer;list-style:none;border:1px solid var(--gray-5);border-radius:4px;
+  background:var(--sym-panel);opacity:.2}
+.tui-screen-menu summary::-webkit-details-marker{display:none}
+.tui-screen-menu[open] summary,.tui-screen-menu:focus-within summary{opacity:1}
+.tui-screen-menu>div{position:absolute;right:0;top:28px;display:flex;flex-direction:column;
+  min-width:150px;padding:4px;border:1px solid var(--gray-5);border-radius:6px;
+  background:var(--sym-panel)}
+.tui-screen-menu button{border:0;background:transparent;text-align:left;
+  color:var(--text-primary);padding:5px 8px;border-radius:3px;font:inherit;cursor:pointer}
+@media(hover:hover)and(pointer:fine){
+  .tui-screen-menu:hover summary{opacity:1}
+  .tui-screen-menu button:hover{background:var(--gray-3)}}
+
+@media(prefers-reduced-motion:reduce){.tui-actions{transition:none}}
+@media(max-width:1100px){
+  .tui-feed,.tui-head{padding-left:10px;padding-right:10px}
+  .tui-composer-wrap{padding-left:10px;padding-right:10px}
+  .tui-menu-does{display:none}}

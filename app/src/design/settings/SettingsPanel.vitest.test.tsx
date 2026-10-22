@@ -37,3 +37,12 @@ it('normalizes a pasted OpenRouter website URL before model discovery', async ()
     await waitFor(() => expect(discoverModels).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://openrouter.ai/api/v1', kind: 'openai' }), expect.any(Number)));
     expect(screen.getByText('Connected · 1 model discovered')).toBeTruthy();
 });
+
+it('labels a provider 429 as a rate limit rather than a connection failure', async () => {
+    vi.mocked(discoverModels).mockRejectedValue(new Error('Provider rate limit reached (HTTP 429). Wait and retry.'));
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Endpoints' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discover models' }));
+    await waitFor(() => expect(screen.getByText(/Rate limited.*HTTP 429/)).toBeTruthy());
+    expect(screen.queryByText(/Connection failed/)).toBeNull();
+});

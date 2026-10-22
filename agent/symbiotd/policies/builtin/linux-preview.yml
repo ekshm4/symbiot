@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A bounded preview of kernel, network, and account-file settings. SSH, firewall, update, sudo, path, and mount checks are still missing.
+description: A bounded preview of kernel, network, and account-file settings. Connection-specific SSH Match rules, firewall, update, sudo, path, and mount checks are still missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -219,3 +219,31 @@ checks:
     fix_technical: Set fs.protected_regular to 1 or 2.
     severity: 3
     condition: { type: sysctl_minimum, key: fs.protected_regular, minimum: 1 }
+  - id: ssh-base-root-login
+    title: SSH root login disabled in the base configuration
+    why: Direct root login removes a separate account boundary. Match rules may override this base value.
+    fix: Disable root login in SSH and review any Match rules.
+    fix_technical: Set PermitRootLogin no in sshd_config and validate relevant Match contexts.
+    severity: 5
+    condition: { type: sshd_effective, setting: permitrootlogin, value: "no" }
+  - id: ssh-base-password-auth
+    title: SSH password login disabled in the base configuration
+    why: Password logins are exposed to guessing. Match rules may override this base value.
+    fix: Use SSH keys and disable password login after confirming key access.
+    fix_technical: Set PasswordAuthentication no in sshd_config and validate relevant Match contexts.
+    severity: 5
+    condition: { type: sshd_effective, setting: passwordauthentication, value: "no" }
+  - id: ssh-base-interactive-auth
+    title: SSH keyboard-interactive login disabled in the base configuration
+    why: Keyboard-interactive authentication can still prompt for a password. Match rules may override this base value.
+    fix: Disable keyboard-interactive login after confirming key access.
+    fix_technical: Set KbdInteractiveAuthentication no in sshd_config and validate relevant Match contexts.
+    severity: 5
+    condition: { type: sshd_effective, setting: kbdinteractiveauthentication, value: "no" }
+  - id: tmp-sticky-bit
+    title: Shared temporary folder has the sticky bit
+    why: The sticky bit prevents other users from removing files they do not own in a shared folder.
+    fix: Restore the sticky bit on the shared temporary folder.
+    fix_technical: Set mode 1777 or a stricter mode that retains the sticky bit on /tmp.
+    severity: 4
+    condition: { type: file_mode, path: /tmp, mode: 512, mask: 512 }

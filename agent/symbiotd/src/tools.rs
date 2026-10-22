@@ -705,7 +705,7 @@ fn desktop_tools() -> Vec<Value> {
             );
         }
         if name == "config_check.runs.start" {
-            d["technical"] = json!("A local human saves a fresh bounded 31-check preview in encrypted Agent history. It remains partial and non-passing; a lost reply requires inspection before another run.");
+            d["technical"] = json!("A local human saves a fresh bounded 35-check preview in encrypted Agent history. It remains partial and non-passing; a lost reply requires inspection before another run.");
             d["remote"] = json!(false);
             d["actors"] = json!(["human"]);
             d["idempotent"] = json!(false);

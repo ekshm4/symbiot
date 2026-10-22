@@ -195,7 +195,7 @@ describe("ModulesView", () => {
     const call = vi.fn(async (tool: string) => tool === "config_check.preview"
       ? { ok: true, output: { policy_id: "symbiot-linux-preview", coverage: "partial_baseline",
           passed: 1, failed: 1, unknown: 1, minimum_full_baseline_checks: 30,
-          reason: "This preview covers kernel, network, and account-file settings. It does not establish a full Config Check score or passing assessment.",
+          reason: "This preview covers SSH base settings, /tmp, kernel, network, and account-file settings. It does not establish a full Config Check score or passing assessment.",
           counts_as_pass: false, checks: [
             { id: "aslr", title: "Kernel address randomization", status: "passed", why: "Randomization helps." },
             { id: "dmesg", title: "Kernel messages limited", status: "failed", why: "Messages expose details.", fix: "Restrict access." },

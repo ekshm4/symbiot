@@ -91,6 +91,10 @@ pub enum Leaf {
         command: String,
         pattern: String,
     },
+    SshdEffective {
+        setting: String,
+        value: String,
+    },
 }
 
 fn valid_name(text: &str) -> bool {
@@ -176,6 +180,17 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             Leaf::PackageInstalled { name } => {
                 if !valid_name(name) {
                     return Err("Invalid package name".into());
+                }
+            }
+            Leaf::SshdEffective { setting, value } => {
+                if !matches!(
+                    setting.as_str(),
+                    "permitrootlogin" | "passwordauthentication" | "kbdinteractiveauthentication"
+                ) || value != "no"
+                {
+                    return Err(
+                        "SSH setting or expected value is outside the read-only allowlist".into(),
+                    );
                 }
             }
             Leaf::CommandOutput { command, pattern } => {
@@ -439,9 +454,10 @@ impl Probe for HostProbe {
             "systemctl is-system-running" => {
                 Self::run("/usr/bin/systemctl", &["is-system-running"])?
             }
+            "sshd -T" => Self::run("/usr/sbin/sshd", &["-T"])?,
             _ => return Err("Command is not in the read-only allowlist".into()),
         };
-        if output.is_empty() || (!success && command == "uname -r") {
+        if output.is_empty() || (!success && matches!(command, "uname -r" | "sshd -T")) {
             Err("Command output is unavailable".into())
         } else {
             Ok(output)
@@ -534,6 +550,25 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
                 Err(reason) => (Outcome::Unknown, Some(reason)),
             }
         }
+        Leaf::SshdEffective { setting, value } => match probe.command("sshd -T") {
+            Ok(output) => {
+                let matches: Vec<_> = output
+                    .lines()
+                    .filter_map(|line| line.split_once(' '))
+                    .filter(|(name, _)| *name == setting)
+                    .map(|(_, observed)| observed.trim())
+                    .collect();
+                if matches.len() != 1 {
+                    (
+                        Outcome::Unknown,
+                        Some("Effective SSH setting is missing or ambiguous".into()),
+                    )
+                } else {
+                    probe_result(Ok(matches[0] == value))
+                }
+            }
+            Err(reason) => (Outcome::Unknown, Some(reason)),
+        },
         Leaf::ServiceState { name, state } => probe_result(probe.service(name, state)),
         Leaf::PackageInstalled { name } => probe_result(probe.package(name)),
         Leaf::CommandOutput { command, pattern } => match probe.command(command) {
@@ -706,7 +741,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 31 checks cover kernel,
+/// A deliberately incomplete built-in preview. Its 35 checks cover SSH base, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -714,7 +749,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers kernel, network, and account-file settings. SSH, firewall, update, sudo, path-permission, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, and account-file settings. Connection-specific SSH Match rules, firewall, update, sudo, path-permission, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -725,12 +760,13 @@ const MAX_SAVED_HISTORY_BYTES: usize = 2_000_000;
 /// Persist one bounded, non-passing preview and its policy identity in one
 /// encrypted module-store row. A crash before this put leaves the old history.
 pub fn save_preview(store: &ModuleStore<'_>, at: &str, result: Value) -> Result<Value, String> {
+    let expected_checks = parse(BUILTIN_PREVIEW_YAML)?.checks.len();
     if result["policy_id"] != "symbiot-linux-preview"
         || result["coverage"] != "partial_baseline"
         || result["counts_as_pass"] != false
         || result["checks"]
             .as_array()
-            .is_none_or(|rows| rows.len() != 31)
+            .is_none_or(|rows| rows.len() != expected_checks)
         || serde_json::to_vec(&result)
             .map_err(|e| e.to_string())?
             .len()
@@ -876,6 +912,77 @@ checks:
             assert!(parse(&valid.replace("[debian]", &format!("[{invalid}]"))).is_err());
         }
     }
+    struct SshOutputProbe(&'static str);
+    impl Probe for SshOutputProbe {
+        fn service(&self, _: &str, _: &str) -> Result<bool, String> {
+            Err("No service probe".into())
+        }
+        fn package(&self, _: &str) -> Result<bool, String> {
+            Err("No package probe".into())
+        }
+        fn command(&self, command: &str) -> Result<String, String> {
+            if command == "sshd -T" {
+                Ok(self.0.into())
+            } else {
+                Err("No command probe".into())
+            }
+        }
+    }
+    #[test]
+    fn ssh_base_checks_require_unique_effective_settings_and_never_expose_output() {
+        let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
+        let status = |output: &'static str, id: &str| {
+            let report = preview_with_probe(&policy, Path::new("/"), &SshOutputProbe(output));
+            assert!(!report.to_string().contains("passwordauthentication yes"));
+            report["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == id)
+                .unwrap()["status"]
+                .clone()
+        };
+        let safe =
+            "permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\n";
+        assert_eq!(status(safe, "ssh-base-root-login"), "passed");
+        assert_eq!(status(safe, "ssh-base-password-auth"), "passed");
+        assert_eq!(status(safe, "ssh-base-interactive-auth"), "passed");
+        assert_eq!(status("permitrootlogin yes\npasswordauthentication yes\nkbdinteractiveauthentication yes\n", "ssh-base-root-login"), "failed");
+        assert_eq!(
+            status(
+                "permitrootlogin no\npermitrootlogin yes\n",
+                "ssh-base-root-login"
+            ),
+            "unknown"
+        );
+        assert_eq!(
+            status("passwordauthentication no\n", "ssh-base-root-login"),
+            "unknown"
+        );
+        let yaml = BUILTIN_PREVIEW_YAML.replace("setting: permitrootlogin", "setting: hostkey");
+        assert!(parse(&yaml).unwrap_err().contains("allowlist"));
+    }
+    #[test]
+    fn temporary_folder_sticky_bit_is_checked_without_reading_contents() {
+        let root = std::env::temp_dir().join(format!("symbiot-config-tmp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("tmp")).unwrap();
+        let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
+        for (mode, expected) in [(0o1777, "passed"), (0o0777, "failed")] {
+            fs::set_permissions(root.join("tmp"), fs::Permissions::from_mode(mode)).unwrap();
+            let report = preview(&policy, &root);
+            let check = report["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == "tmp-sticky-bit")
+                .unwrap();
+            assert_eq!(check["status"], expected);
+            assert_eq!(report["counts_as_pass"], false);
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn saved_partial_runs_survive_restart_and_keep_only_thirty() {
         use crate::store::EventStore;
@@ -907,7 +1014,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 31);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 35);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -1012,9 +1119,9 @@ checks:
     #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 31);
+        assert_eq!(policy.checks.len(), 35);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 31);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 35);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

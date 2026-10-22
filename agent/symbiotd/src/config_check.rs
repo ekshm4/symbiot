@@ -613,6 +613,7 @@ impl SudoScan {
         };
         self.bytes += source.len();
         let tag = regex::Regex::new(r"(?i)(?:^|[\s=,])NOPASSWD\s*:").unwrap();
+        let no_auth = regex::Regex::new(r"(?i)(?:^|[\s,])!authenticate(?:[\s,]|$)").unwrap();
         for line in source.lines() {
             let line = line.trim_start();
             if let Some((directory, argument)) = sudo_include(line) {
@@ -635,7 +636,13 @@ impl SudoScan {
                 self.unknown = true;
             }
             match active_sudo_line(line) {
-                Some(active) if tag.is_match(&active) => self.found = true,
+                Some(active)
+                    if tag.is_match(&active)
+                        || (active.trim_start().starts_with("Defaults")
+                            && no_auth.is_match(&active)) =>
+                {
+                    self.found = true
+                }
                 None => self.unknown = true,
                 _ => {}
             }
@@ -1225,7 +1232,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag scanning, four fixed system command directories, and exact /dev/shm and /tmp mount options. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, other PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag and !authenticate scanning, four fixed system command directories, and exact /dev/shm and /tmp mount options. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, other PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -1536,6 +1543,14 @@ checks:
         )
         .unwrap();
         fs::write(&dropin, "ops ALL=(ALL) /usr/bin/systemctl\n").unwrap();
+        assert!(matches!(status(), Outcome::Passed));
+        fs::write(&dropin, "Defaults:ops !authenticate\n").unwrap();
+        assert!(matches!(status(), Outcome::Failed));
+        fs::write(
+            &dropin,
+            "# Defaults !authenticate\nDefaults env_keep += \"!authenticate quoted\"\n",
+        )
+        .unwrap();
         assert!(matches!(status(), Outcome::Passed));
         fs::write(&dropin, "ops ALL=(ALL) NOPASSWD: /usr/bin/systemctl\n").unwrap();
         assert!(matches!(status(), Outcome::Failed));

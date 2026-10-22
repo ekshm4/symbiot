@@ -21,6 +21,8 @@ const MAX_MOUNTINFO_BYTES: u64 = 256 * 1024;
 const MAX_MOUNTINFO_LINES: usize = 4_096;
 const MAX_APT_FILES: usize = 128;
 const MAX_APT_BYTES: usize = 256 * 1024;
+const MAX_AGENT_PATH_BYTES: usize = 4096;
+const MAX_AGENT_PATH_DIRS: usize = 16;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,6 +112,9 @@ pub enum Leaf {
     },
     SudoNopasswdAbsent,
     AptAutomaticUpdates,
+    AgentPathIntegrity {
+        uid: u32,
+    },
     PathDirectoryIntegrity {
         path: String,
         uid: u32,
@@ -217,7 +222,9 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
                     return Err("Invalid package name".into());
                 }
             }
-            Leaf::SudoNopasswdAbsent | Leaf::AptAutomaticUpdates => {}
+            Leaf::SudoNopasswdAbsent
+            | Leaf::AptAutomaticUpdates
+            | Leaf::AgentPathIntegrity { .. } => {}
             Leaf::MountOptions {
                 mountpoint,
                 options,
@@ -1094,6 +1101,101 @@ fn path_directory_integrity(root: &Path, path: &str, uid: u32) -> (Outcome, Opti
     }
 }
 
+fn path_ancestors_controlled(root: &Path, path: &str, uid: u32) -> (Outcome, Option<String>) {
+    let base = match root.canonicalize().and_then(std::fs::metadata) {
+        Ok(meta) => meta,
+        Err(_) => {
+            return (
+                Outcome::Unknown,
+                Some("Policy root cannot be inspected".into()),
+            )
+        }
+    };
+    if base.uid() != uid || base.permissions().mode() & 0o022 != 0 {
+        return (Outcome::Failed, None);
+    }
+    let mut prefix = std::path::PathBuf::from("/");
+    for component in Path::new(path).components() {
+        let Component::Normal(name) = component else {
+            continue;
+        };
+        prefix.push(name);
+        let Some(prefix_text) = prefix.to_str() else {
+            return (
+                Outcome::Unknown,
+                Some("PATH ancestor name is unsupported".into()),
+            );
+        };
+        let file = match open_checked(root, prefix_text, false) {
+            Ok(Some(file)) => file,
+            Ok(None) => return (Outcome::Unknown, Some("PATH ancestor is missing".into())),
+            Err(reason) => return (Outcome::Unknown, Some(reason)),
+        };
+        let meta = match file.metadata() {
+            Ok(meta) => meta,
+            Err(_) => {
+                return (
+                    Outcome::Unknown,
+                    Some("PATH ancestor cannot be inspected".into()),
+                )
+            }
+        };
+        if !meta.is_dir() || meta.uid() != uid || meta.permissions().mode() & 0o022 != 0 {
+            return (Outcome::Failed, None);
+        }
+    }
+    (Outcome::Passed, None)
+}
+
+fn agent_path_integrity(root: &Path, path: &str, uid: u32) -> (Outcome, Option<String>) {
+    if path.is_empty() || path.len() > MAX_AGENT_PATH_BYTES {
+        return (
+            Outcome::Unknown,
+            Some("Agent PATH is empty or exceeds the review limit".into()),
+        );
+    }
+    let parts: Vec<_> = path.split(':').collect();
+    if parts.len() > MAX_AGENT_PATH_DIRS {
+        return (
+            Outcome::Unknown,
+            Some("Agent PATH has too many entries to review".into()),
+        );
+    }
+    let mut seen = HashSet::new();
+    let mut uncertainty = None;
+    for part in parts {
+        // Empty components resolve to the current directory. Relative or
+        // traversing paths cannot be represented by a stable root-bound scan.
+        if !valid_path(part) || part == "/" {
+            return (
+                Outcome::Unknown,
+                Some("Agent PATH contains an unsupported directory".into()),
+            );
+        }
+        if !seen.insert(part) {
+            continue;
+        }
+        match path_ancestors_controlled(root, part, uid) {
+            (Outcome::Failed, _) => return (Outcome::Failed, None),
+            (Outcome::Unknown, reason) => {
+                uncertainty = uncertainty.or(reason);
+                continue;
+            }
+            (Outcome::Passed, _) => {}
+        }
+        match path_directory_integrity(root, part, uid) {
+            (Outcome::Failed, _) => return (Outcome::Failed, None),
+            (Outcome::Unknown, reason) => uncertainty = uncertainty.or(reason),
+            (Outcome::Passed, _) => {}
+        }
+    }
+    if let Some(reason) = uncertainty {
+        (Outcome::Unknown, Some(reason))
+    } else {
+        (Outcome::Passed, None)
+    }
+}
+
 fn probe_result(result: Result<bool, String>) -> (Outcome, Option<String>) {
     match result {
         Ok(true) => (Outcome::Passed, None),
@@ -1199,6 +1301,10 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
         }
         Leaf::SudoNopasswdAbsent => sudo_nopasswd_result(root),
         Leaf::AptAutomaticUpdates => apt_automatic_updates(root, probe),
+        Leaf::AgentPathIntegrity { uid } => match std::env::var("PATH") {
+            Ok(path) => agent_path_integrity(root, &path, *uid),
+            Err(_) => (Outcome::Unknown, Some("Agent PATH is unavailable".into())),
+        },
         Leaf::PathDirectoryIntegrity { path, uid } => path_directory_integrity(root, path, *uid),
         Leaf::MountOptions {
             mountpoint,
@@ -1395,7 +1501,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 48 checks cover SSH base, sudoers metadata, kernel,
+/// A deliberately incomplete built-in preview. Its 49 checks cover SSH base, sudoers metadata, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -1403,7 +1509,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag and !authenticate scanning, four fixed system command directories, exact /dev/shm and /tmp mount options, and Debian-family automatic-upgrade scheduling evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, other PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag and !authenticate scanning, four fixed system command directories, the Agent service PATH, exact /dev/shm and /tmp mount options, and Debian-family automatic-upgrade scheduling evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, other users' PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -1795,7 +1901,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 48);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 49);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -2088,11 +2194,74 @@ checks:
     }
 
     #[test]
+    fn agent_path_scan_is_bounded_and_never_follows_unknown_entries() {
+        let root = std::env::temp_dir().join(format!("symbiot-config-path-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("safe")).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(root.join("unsafe")).unwrap();
+        fs::set_permissions(root.join("safe"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(root.join("safe/tool"), "tool").unwrap();
+        fs::set_permissions(root.join("safe/tool"), fs::Permissions::from_mode(0o644)).unwrap();
+        let uid = unsafe { libc::geteuid() };
+        assert!(matches!(
+            agent_path_integrity(&root, "/safe", uid).0,
+            Outcome::Passed
+        ));
+        fs::set_permissions(root.join("unsafe"), fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(matches!(
+            agent_path_integrity(&root, "/safe:/unsafe", uid).0,
+            Outcome::Failed
+        ));
+        fs::create_dir_all(root.join("writable-parent/child")).unwrap();
+        fs::set_permissions(
+            root.join("writable-parent"),
+            fs::Permissions::from_mode(0o777),
+        )
+        .unwrap();
+        fs::set_permissions(
+            root.join("writable-parent/child"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert!(matches!(
+            agent_path_integrity(&root, "/writable-parent/child", uid).0,
+            Outcome::Failed
+        ));
+        std::os::unix::fs::symlink("/safe", root.join("linked-parent")).unwrap();
+        assert!(matches!(
+            agent_path_integrity(&root, "/linked-parent", uid).0,
+            Outcome::Unknown
+        ));
+        std::os::unix::fs::symlink("/etc/passwd", root.join("safe/link")).unwrap();
+        assert!(matches!(
+            agent_path_integrity(&root, "/safe", uid).0,
+            Outcome::Unknown
+        ));
+        for path in ["", ".:/safe", ":/safe", "/safe:", "/safe/../unsafe", "/"] {
+            assert!(matches!(
+                agent_path_integrity(&root, path, uid).0,
+                Outcome::Unknown
+            ));
+        }
+        let too_many = vec!["/safe"; MAX_AGENT_PATH_DIRS + 1].join(":");
+        assert!(matches!(
+            agent_path_integrity(&root, &too_many, uid).0,
+            Outcome::Unknown
+        ));
+        assert!(matches!(
+            agent_path_integrity(&root, &"a".repeat(MAX_AGENT_PATH_BYTES + 1), uid).0,
+            Outcome::Unknown
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 48);
+        assert_eq!(policy.checks.len(), 49);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 48);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 49);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

@@ -2289,7 +2289,7 @@ fn saved_configuration_preview_is_human_only_durable_and_non_passing() {
     let first = &started["result"]["run"];
     assert_eq!(first["status"], "partial");
     assert_eq!(first["counts_as_pass"], false);
-    assert_eq!(first["result"]["checks"].as_array().unwrap().len(), 48);
+    assert_eq!(first["result"]["checks"].as_array().unwrap().len(), 49);
     let listed = call(&mut human, 3, "config_check.runs.list", json!({}));
     assert_eq!(listed["result"]["runs"].as_array().unwrap().len(), 1);
     assert_eq!(listed["result"]["runs"][0]["id"], first["id"]);
@@ -2324,7 +2324,7 @@ fn built_in_config_preview_is_bounded_read_only_and_non_passing_over_socket() {
     assert_eq!(result["policy_id"], "symbiot-linux-preview");
     assert_eq!(result["coverage"], "partial_baseline");
     assert_eq!(result["counts_as_pass"], false);
-    assert_eq!(result["checks"].as_array().unwrap().len(), 48);
+    assert_eq!(result["checks"].as_array().unwrap().len(), 49);
     assert_eq!(result["minimum_full_baseline_checks"], 30);
     assert!(result["checks"].as_array().unwrap().iter().any(|row| row["id"] == "command-dir-usr-bin"));
     assert!(result["checks"].as_array().unwrap().iter().any(|row| row["id"] == "shared-memory-mount"));

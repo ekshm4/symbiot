@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag and !authenticate scanning, fixed system command directories, exact /dev/shm and /tmp mount-option checks, and bounded Debian-family automatic-upgrade schedule evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, arbitrary PATH entries, and other mount contexts remain missing.
+description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag and !authenticate scanning, fixed system command directories, the Agent executable search path, exact /dev/shm and /tmp mount-option checks, and bounded Debian-family automatic-upgrade schedule evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, other users' PATH entries, and other mount contexts remain missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -339,3 +339,11 @@ checks:
     fix_technical: On Debian or Ubuntu, inspect unattended-upgrades, APT::Periodic::Unattended-Upgrade, and apt-daily-upgrade.timer; confirm the configured origins separately.
     severity: 3
     condition: { type: apt_automatic_updates }
+
+  - id: agent-path-integrity
+    title: The Agent executable search path is controlled by root
+    why: A writable directory in the Agent service PATH can allow another account to replace a command the Agent launches. This check covers the Agent process only, not users or sudo.
+    fix: Review the Agent service PATH and remove writable or untrusted directories.
+    fix_technical: Inspect the Agent service environment and the owner and write permissions of each PATH directory and its direct entries. Resolve symlinks before treating the result as complete.
+    severity: 4
+    condition: { type: agent_path_integrity, uid: 0 }

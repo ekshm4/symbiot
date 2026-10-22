@@ -19,6 +19,8 @@ const MAX_DEPTH: usize = 8;
 const MAX_PATH_ENTRIES: usize = 8_192;
 const MAX_MOUNTINFO_BYTES: u64 = 256 * 1024;
 const MAX_MOUNTINFO_LINES: usize = 4_096;
+const MAX_APT_FILES: usize = 128;
+const MAX_APT_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,6 +109,7 @@ pub enum Leaf {
         value: String,
     },
     SudoNopasswdAbsent,
+    AptAutomaticUpdates,
     PathDirectoryIntegrity {
         path: String,
         uid: u32,
@@ -201,7 +204,10 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             Leaf::ServiceState { name, state } => {
                 if !valid_name(name)
                     || !name.as_bytes()[0].is_ascii_alphanumeric()
-                    || !matches!(state.as_str(), "active" | "inactive" | "disabled")
+                    || !matches!(
+                        state.as_str(),
+                        "active" | "inactive" | "disabled" | "enabled"
+                    )
                 {
                     return Err("Invalid service name or state".into());
                 }
@@ -211,7 +217,7 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
                     return Err("Invalid package name".into());
                 }
             }
-            Leaf::SudoNopasswdAbsent => {}
+            Leaf::SudoNopasswdAbsent | Leaf::AptAutomaticUpdates => {}
             Leaf::MountOptions {
                 mountpoint,
                 options,
@@ -459,7 +465,7 @@ impl FileKind {
 }
 impl Probe for HostProbe {
     fn service(&self, name: &str, state: &str) -> Result<bool, String> {
-        let (success, output) = if state == "disabled" {
+        let (success, output) = if matches!(state, "disabled" | "enabled") {
             Self::run("/usr/bin/systemctl", &["is-enabled", "--", name])?
         } else {
             Self::run("/usr/bin/systemctl", &["is-active", "--", name])?
@@ -488,7 +494,7 @@ impl Probe for HostProbe {
         Ok(if state == "disabled" {
             observed == "disabled" || observed == "masked"
         } else {
-            observed == state && (state != "active" || success)
+            observed == state && (!matches!(state, "active" | "enabled") || success)
         })
     }
     fn package(&self, name: &str) -> Result<bool, String> {
@@ -723,6 +729,170 @@ fn sudo_nopasswd_result(root: &Path) -> (Outcome, Option<String>) {
         )
     } else {
         (Outcome::Passed, None)
+    }
+}
+
+fn apt_source_value(data: &str, value: &mut Option<bool>) -> Result<(), String> {
+    let assignment = regex::Regex::new(
+        r#"(?i)^APT::Periodic::Unattended-Upgrade\s+"([01])"\s*;\s*(?://.*|#.*)?$"#,
+    )
+    .expect("fixed apt directive pattern");
+    for line in data.lines() {
+        let line = line.trim();
+        if line.is_empty()
+            || line.starts_with("//")
+            || (line.starts_with('#')
+                && !line.starts_with("#include")
+                && !line.starts_with("#clear"))
+        {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if line.starts_with("#include")
+            || line.starts_with("#clear")
+            || lower.starts_with("dir::etc")
+            || lower.starts_with("rootdir")
+            || (lower.starts_with("apt::periodic") && line.contains('{'))
+        {
+            return Err("APT configuration includes or blocks need a fuller parser".into());
+        }
+        if lower.contains("apt::periodic::unattended-upgrade") {
+            let Some(captures) = assignment.captures(line) else {
+                return Err("APT unattended-upgrade directive is unsupported".into());
+            };
+            *value = Some(&captures[1] == "1");
+        }
+    }
+    Ok(())
+}
+
+fn apt_automatic_updates(root: &Path, probe: &dyn Probe) -> (Outcome, Option<String>) {
+    use std::os::fd::AsRawFd;
+    if std::env::var_os("APT_CONFIG").is_some() {
+        return (
+            Outcome::Unknown,
+            Some("APT_CONFIG may override the default configuration".into()),
+        );
+    }
+    let (distro, _) = match release_identity(root) {
+        Ok(identity) => identity,
+        Err(reason) => return (Outcome::Unknown, Some(reason)),
+    };
+    if !matches!(distro.as_str(), "debian" | "ubuntu") {
+        return (
+            Outcome::Unknown,
+            Some("Automatic APT upgrades are only checked on Debian-family systems".into()),
+        );
+    }
+    let directory = match open_checked(root, "/etc/apt/apt.conf.d", true) {
+        Ok(Some(directory)) if directory.metadata().is_ok_and(|m| m.is_dir()) => directory,
+        _ => {
+            return (
+                Outcome::Unknown,
+                Some("APT configuration directory is unavailable".into()),
+            )
+        }
+    };
+    let entries = match std::fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd())) {
+        Ok(entries) => entries,
+        Err(_) => {
+            return (
+                Outcome::Unknown,
+                Some("APT configuration cannot be listed".into()),
+            )
+        }
+    };
+    let mut names = Vec::new();
+    let mut examined = 0;
+    for entry in entries {
+        examined += 1;
+        if examined > MAX_APT_FILES {
+            return (
+                Outcome::Unknown,
+                Some("APT configuration file limit reached".into()),
+            );
+        }
+        let Ok(entry) = entry else {
+            return (
+                Outcome::Unknown,
+                Some("APT configuration entry is unreadable".into()),
+            );
+        };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            return (
+                Outcome::Unknown,
+                Some("APT configuration entry name is unsupported".into()),
+            );
+        };
+        if !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        {
+            continue;
+        }
+        if name
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension != "conf")
+        {
+            continue;
+        }
+        names.push(name.to_owned());
+    }
+    names.sort();
+    let mut setting = None;
+    let mut bytes = 0usize;
+    for path in names
+        .into_iter()
+        .map(|name| format!("/etc/apt/apt.conf.d/{name}"))
+        .chain(std::iter::once("/etc/apt/apt.conf".to_owned()))
+    {
+        let file = match open_checked(root, &path, true) {
+            Ok(Some(file)) => file,
+            Ok(None) if path == "/etc/apt/apt.conf" => continue,
+            _ => {
+                return (
+                    Outcome::Unknown,
+                    Some("APT configuration source is missing or unsafe".into()),
+                )
+            }
+        };
+        let source = match read_bounded(file) {
+            Ok(source) => source,
+            Err(reason) => return (Outcome::Unknown, Some(reason)),
+        };
+        bytes += source.len();
+        if bytes > MAX_APT_BYTES {
+            return (
+                Outcome::Unknown,
+                Some("APT configuration exceeds the review limit".into()),
+            );
+        }
+        if let Err(reason) = apt_source_value(&source, &mut setting) {
+            return (Outcome::Unknown, Some(reason));
+        }
+    }
+    match setting {
+        Some(false) => (Outcome::Failed, None),
+        None => (
+            Outcome::Unknown,
+            Some("No supported unattended-upgrade schedule was found".into()),
+        ),
+        Some(true) => {
+            match probe.package("unattended-upgrades") {
+                Ok(false) => return (Outcome::Failed, None),
+                Err(reason) => return (Outcome::Unknown, Some(reason)),
+                Ok(true) => {}
+            }
+            for state in ["active", "enabled"] {
+                match probe.service("apt-daily-upgrade.timer", state) {
+                    Ok(false) => return (Outcome::Failed, None),
+                    Err(reason) => return (Outcome::Unknown, Some(reason)),
+                    Ok(true) => {}
+                }
+            }
+            (Outcome::Passed, None)
+        }
     }
 }
 
@@ -1028,6 +1198,7 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
             }
         }
         Leaf::SudoNopasswdAbsent => sudo_nopasswd_result(root),
+        Leaf::AptAutomaticUpdates => apt_automatic_updates(root, probe),
         Leaf::PathDirectoryIntegrity { path, uid } => path_directory_integrity(root, path, *uid),
         Leaf::MountOptions {
             mountpoint,
@@ -1224,7 +1395,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 47 checks cover SSH base, sudoers metadata, kernel,
+/// A deliberately incomplete built-in preview. Its 48 checks cover SSH base, sudoers metadata, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -1232,7 +1403,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag and !authenticate scanning, four fixed system command directories, and exact /dev/shm and /tmp mount options. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, other PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag and !authenticate scanning, four fixed system command directories, exact /dev/shm and /tmp mount options, and Debian-family automatic-upgrade scheduling evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, other PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -1624,7 +1795,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 47);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 48);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -1790,12 +1961,138 @@ checks:
         let _ = fs::remove_dir_all(root);
     }
 
+    struct AptProbe {
+        installed: bool,
+        timer_active: bool,
+        timer_enabled: bool,
+    }
+    impl Probe for AptProbe {
+        fn service(&self, name: &str, state: &str) -> Result<bool, String> {
+            assert_eq!(name, "apt-daily-upgrade.timer");
+            assert!(matches!(state, "active" | "enabled"));
+            Ok(if state == "active" {
+                self.timer_active
+            } else {
+                self.timer_enabled
+            })
+        }
+        fn package(&self, name: &str) -> Result<bool, String> {
+            assert_eq!(name, "unattended-upgrades");
+            Ok(self.installed)
+        }
+        fn command(&self, _: &str) -> Result<String, String> {
+            Err("No command probe".into())
+        }
+    }
+    #[test]
+    fn apt_upgrade_check_is_bounded_and_unknown_when_coverage_is_incomplete() {
+        let root = std::env::temp_dir().join(format!("symbiot-config-apt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc/apt/apt.conf.d")).unwrap();
+        fs::write(root.join("etc/os-release"), "ID=debian\nVERSION_ID=12\n").unwrap();
+        let setting = root.join("etc/apt/apt.conf.d/20auto-upgrades");
+        let result = || {
+            apt_automatic_updates(
+                &root,
+                &AptProbe {
+                    installed: true,
+                    timer_active: true,
+                    timer_enabled: true,
+                },
+            )
+            .0
+        };
+        fs::write(&setting, "APT::Periodic::Unattended-Upgrade \"1\";\n").unwrap();
+        assert!(matches!(result(), Outcome::Passed));
+        for index in 0..=MAX_APT_FILES {
+            fs::write(
+                root.join(format!("etc/apt/apt.conf.d/ignored-{index:03}.bak")),
+                "",
+            )
+            .unwrap();
+        }
+        assert!(matches!(result(), Outcome::Unknown));
+        for index in 0..=MAX_APT_FILES {
+            fs::remove_file(root.join(format!("etc/apt/apt.conf.d/ignored-{index:03}.bak")))
+                .unwrap();
+        }
+        fs::write(
+            root.join("etc/apt/apt.conf"),
+            "APT::Periodic::Unattended-Upgrade \"0\";\n",
+        )
+        .unwrap();
+        assert!(matches!(result(), Outcome::Failed));
+        fs::remove_file(root.join("etc/apt/apt.conf")).unwrap();
+        assert!(matches!(
+            apt_automatic_updates(
+                &root,
+                &AptProbe {
+                    installed: false,
+                    timer_active: true,
+                    timer_enabled: true
+                }
+            )
+            .0,
+            Outcome::Failed
+        ));
+        assert!(matches!(
+            apt_automatic_updates(
+                &root,
+                &AptProbe {
+                    installed: true,
+                    timer_active: false,
+                    timer_enabled: true
+                }
+            )
+            .0,
+            Outcome::Failed
+        ));
+        assert!(matches!(
+            apt_automatic_updates(
+                &root,
+                &AptProbe {
+                    installed: true,
+                    timer_active: true,
+                    timer_enabled: false
+                }
+            )
+            .0,
+            Outcome::Failed
+        ));
+        fs::write(&setting, "APT::Periodic::Unattended-Upgrade variable;\n").unwrap();
+        assert!(matches!(result(), Outcome::Unknown));
+        fs::write(
+            &setting,
+            "#include other.conf\nAPT::Periodic::Unattended-Upgrade \"1\";\n",
+        )
+        .unwrap();
+        assert!(matches!(result(), Outcome::Unknown));
+        fs::write(
+            &setting,
+            "#clear APT::Periodic::Unattended-Upgrade;\nAPT::Periodic::Unattended-Upgrade \"1\";\n",
+        )
+        .unwrap();
+        assert!(matches!(result(), Outcome::Unknown));
+        fs::remove_file(&setting).unwrap();
+        fs::write(
+            root.join("etc/apt/apt.conf.d/20auto-upgrades.bak"),
+            "APT::Periodic::Unattended-Upgrade \"1\";\n",
+        )
+        .unwrap();
+        assert!(matches!(result(), Outcome::Unknown));
+        std::os::unix::fs::symlink("/etc/passwd", &setting).unwrap();
+        assert!(matches!(result(), Outcome::Unknown));
+        fs::write(root.join("etc/os-release"), "ID=fedora\nVERSION_ID=41\n").unwrap();
+        assert!(matches!(result(), Outcome::Unknown));
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 47);
+        assert_eq!(policy.checks.len(), 48);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 47);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 48);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

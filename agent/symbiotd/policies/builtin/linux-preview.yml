@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag and !authenticate scanning, and fixed system command directories, and exact /dev/shm and /tmp mount-option checks. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, arbitrary PATH entries, and other mount contexts remain missing.
+description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag and !authenticate scanning, fixed system command directories, exact /dev/shm and /tmp mount-option checks, and bounded Debian-family automatic-upgrade schedule evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, arbitrary PATH entries, and other mount contexts remain missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -331,3 +331,11 @@ checks:
     fix_technical: Inspect an exact /tmp mount and configure noexec if compatible; the separate sticky-bit check remains valid when /tmp is not separately mounted.
     severity: 3
     condition: { type: mount_options, mountpoint: /tmp, options: [noexec] }
+
+  - id: apt-automatic-upgrades
+    title: Debian-family automatic package upgrades scheduled
+    why: Without a configured unattended-upgrade schedule, installed packages can miss fixes. This check does not prove that security origins are enabled or updates succeeded.
+    fix: Review the machine's unattended-upgrade package, APT periodic setting, and upgrade timer.
+    fix_technical: On Debian or Ubuntu, inspect unattended-upgrades, APT::Periodic::Unattended-Upgrade, and apt-daily-upgrade.timer; confirm the configured origins separately.
+    severity: 3
+    condition: { type: apt_automatic_updates }

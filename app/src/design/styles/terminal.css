@@ -9,7 +9,7 @@
    - No new colours. Everything comes from the existing tokens, so both themes
      and the contrast work already done still apply. */
 
-.tui{height:100%;min-height:0;display:flex;flex-direction:column;
+.tui{--tui-indent:calc(2ch + 6px);height:100%;min-height:0;display:flex;flex-direction:column;
   background:var(--sym-bg);color:var(--text-secondary);
   font:12.5px/1.55 var(--font-mono);font-variant-ligatures:none}
 .tui-dim{color:var(--text-tertiary)}
@@ -29,8 +29,12 @@
 .tui-row{display:grid;grid-template-columns:2ch 1fr auto auto;
   align-items:baseline;gap:0 6px}
 .tui-gutter{color:var(--sym-brand);user-select:none}
-.tui-turn{display:contents}
-.tui-turn+.tui-turn .tui-turn-head{margin-top:10px}
+/* The turn is a block, NOT display:contents. With `contents` its body became
+   a flex item of the feed, so `grid-column` on it silently did nothing and
+   the indent never applied — right-looking CSS that does not hold. The head
+   is the grid; everything under it is indented by the same gutter width. */
+.tui-turn{display:block;min-width:0}
+.tui-turn+.tui-turn{margin-top:10px}
 .tui-cmd{margin:0;font:inherit;color:var(--text-primary);white-space:pre-wrap;
   overflow-wrap:anywhere;min-width:0;user-select:text}
 .tui-turn[data-kind=ai] .tui-cmd,.tui-turn[data-kind=task] .tui-cmd{color:var(--text-secondary)}
@@ -47,7 +51,7 @@
   .tui-actions button:hover,.tui-code-keys button:hover,.tui-inline-btn:hover{color:var(--sym-brand)}}
 
 /* Everything below a turn's first line is indented into the gutter. */
-.tui-body,.tui-output{grid-column:2/-1;min-width:0;padding:2px 0 4px}
+.tui-body,.tui-output{min-width:0;padding:2px 0 4px;margin-left:var(--tui-indent)}
 .tui-output pre{margin:0;overflow:auto;white-space:pre;font:inherit;
   color:var(--text-secondary);tab-size:4;max-height:520px;user-select:text}
 .tui-output[data-format=json] pre{color:var(--text-primary)}
@@ -254,7 +258,7 @@ button.tui-seg{cursor:pointer}
 
 /* The diff and the plan, in the transcript's own idiom: no panel, a gutter,
    and the question asked the way a TUI asks it. */
-.diff-set{grid-column:2/-1;display:flex;flex-direction:column;gap:6px;
+.diff-set{margin-left:var(--tui-indent);display:flex;flex-direction:column;gap:6px;
   padding:4px 0 2px;border:0;border-radius:0;background:none}
 .diff-set-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;
   font:inherit;color:var(--text-primary)}
@@ -282,7 +286,7 @@ button.tui-seg{cursor:pointer}
 @media(hover:hover)and(pointer:fine){.diff-ask button:hover{color:var(--text-primary)}}
 .diff-warning{margin:0;font:inherit;color:var(--warning-text)}
 
-.plan{grid-column:2/-1;list-style:none;margin:2px 0 4px;padding:0;
+.plan{list-style:none;margin:2px 0 4px var(--tui-indent);padding:0;
   display:flex;flex-direction:column;gap:0}
 .plan-step{display:grid;grid-template-columns:2ch 1fr;gap:6px;
   font:inherit;color:var(--text-tertiary)}

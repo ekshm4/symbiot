@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path};
 
 pub const MAX_POLICY_BYTES: usize = 128 * 1024;
@@ -67,6 +67,14 @@ pub enum Leaf {
         path: String,
         mode: u32,
         mask: Option<u32>,
+        #[serde(default)]
+        kind: Option<FileKind>,
+    },
+    FileOwner {
+        path: String,
+        uid: u32,
+        #[serde(default)]
+        kind: Option<FileKind>,
     },
     FileContains {
         path: String,
@@ -95,6 +103,13 @@ pub enum Leaf {
         setting: String,
         value: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    Regular,
+    Directory,
 }
 
 fn valid_name(text: &str) -> bool {
@@ -142,6 +157,7 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
         Condition::Leaf(leaf) => match leaf {
             Leaf::FileExists { path }
             | Leaf::FileMode { path, .. }
+            | Leaf::FileOwner { path, .. }
             | Leaf::FileContains { path, .. } => {
                 if !valid_path(path) {
                     return Err(
@@ -404,6 +420,14 @@ impl HostProbe {
         Ok((status.success(), output.trim().to_string()))
     }
 }
+impl FileKind {
+    fn matches(self, meta: &std::fs::Metadata) -> bool {
+        match self {
+            Self::Regular => meta.is_file(),
+            Self::Directory => meta.is_dir(),
+        }
+    }
+}
 impl Probe for HostProbe {
     fn service(&self, name: &str, state: &str) -> Result<bool, String> {
         let (success, output) = if state == "disabled" {
@@ -478,19 +502,36 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
             Ok(None) => (Outcome::Failed, None),
             Err(reason) => (Outcome::Unknown, Some(reason)),
         },
-        Leaf::FileMode { path, mode, mask } => match open_checked(root, path, false) {
+        Leaf::FileMode {
+            path,
+            mode,
+            mask,
+            kind,
+        } => match open_checked(root, path, false) {
             Ok(Some(file)) => match file.metadata() {
                 Ok(meta) => (
-                    if meta.permissions().mode() & mask.unwrap_or(0o7777) == *mode {
-                        Outcome::Passed
-                    } else {
+                    if kind.is_some_and(|kind| !kind.matches(&meta))
+                        || meta.permissions().mode() & mask.unwrap_or(0o7777) != *mode
+                    {
                         Outcome::Failed
+                    } else {
+                        Outcome::Passed
                     },
                     None,
                 ),
                 Err(_) => (Outcome::Unknown, Some("File mode is unavailable".into())),
             },
             Ok(None) => (Outcome::Unknown, Some("File mode is unavailable".into())),
+            Err(reason) => (Outcome::Unknown, Some(reason)),
+        },
+        Leaf::FileOwner { path, uid, kind } => match open_checked(root, path, false) {
+            Ok(Some(file)) => match file.metadata() {
+                Ok(meta) => probe_result(Ok(
+                    meta.uid() == *uid && kind.is_none_or(|kind| kind.matches(&meta))
+                )),
+                Err(_) => (Outcome::Unknown, Some("File owner is unavailable".into())),
+            },
+            Ok(None) => (Outcome::Unknown, Some("File owner is unavailable".into())),
             Err(reason) => (Outcome::Unknown, Some(reason)),
         },
         Leaf::FileContains { path, pattern } => match open_checked(root, path, true)
@@ -741,7 +782,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 35 checks cover SSH base, kernel,
+/// A deliberately incomplete built-in preview. Its 40 checks cover SSH base, sudoers metadata, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -749,7 +790,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, and account-file settings. Connection-specific SSH Match rules, firewall, update, sudo, path-permission, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, and sudoers file metadata. Connection-specific SSH Match rules, firewall, update, sudo NOPASSWD entries, PATH directory permissions, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -984,6 +1025,68 @@ checks:
     }
 
     #[test]
+    fn file_owner_and_sudoers_mode_use_no_follow_metadata() {
+        let root =
+            std::env::temp_dir().join(format!("symbiot-config-owner-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        let file = root.join("etc/sudoers");
+        fs::write(&file, b"root ALL=(ALL) ALL\n").unwrap();
+        let uid = file.metadata().unwrap().uid();
+        let owner = Leaf::FileOwner {
+            path: "/etc/sudoers".into(),
+            uid,
+            kind: Some(FileKind::Regular),
+        };
+        assert!(matches!(
+            evaluate_leaf(&owner, &root, &NoHostProbe).0,
+            Outcome::Passed
+        ));
+        let other = Leaf::FileOwner {
+            path: "/etc/sudoers".into(),
+            uid: uid.wrapping_add(1),
+            kind: Some(FileKind::Regular),
+        };
+        assert!(matches!(
+            evaluate_leaf(&other, &root, &NoHostProbe).0,
+            Outcome::Failed
+        ));
+        let mode = Leaf::FileMode {
+            path: "/etc/sudoers".into(),
+            mode: 0,
+            mask: Some(0o022),
+            kind: Some(FileKind::Regular),
+        };
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o440)).unwrap();
+        assert!(matches!(
+            evaluate_leaf(&mode, &root, &NoHostProbe).0,
+            Outcome::Passed
+        ));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o462)).unwrap();
+        assert!(matches!(
+            evaluate_leaf(&mode, &root, &NoHostProbe).0,
+            Outcome::Failed
+        ));
+        fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", &file).unwrap();
+        assert!(matches!(
+            evaluate_leaf(&owner, &root, &NoHostProbe).0,
+            Outcome::Unknown
+        ));
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(matches!(
+            evaluate_leaf(&owner, &root, &NoHostProbe).0,
+            Outcome::Failed
+        ));
+        assert!(matches!(
+            evaluate_leaf(&mode, &root, &NoHostProbe).0,
+            Outcome::Failed
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn saved_partial_runs_survive_restart_and_keep_only_thirty() {
         use crate::store::EventStore;
         let dir = std::env::temp_dir().join(format!("symbiot-config-runs-{}", std::process::id()));
@@ -1014,7 +1117,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 35);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 40);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -1119,9 +1222,9 @@ checks:
     #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 35);
+        assert_eq!(policy.checks.len(), 40);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 35);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 40);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

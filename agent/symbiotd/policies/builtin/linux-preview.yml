@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A bounded preview of kernel, network, and account-file settings. Connection-specific SSH Match rules, firewall, update, sudo, path, and mount checks are still missing.
+description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, and sudoers metadata settings. Connection-specific SSH Match rules, firewall, update, sudo NOPASSWD entries, PATH directories, and mount checks remain missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -92,21 +92,21 @@ checks:
     fix: Restrict permissions on the account names file.
     fix_technical: Remove group and world write permission from /etc/passwd.
     severity: 4
-    condition: { type: file_mode, path: /etc/passwd, mode: 0, mask: 18 }
+    condition: { type: file_mode, path: /etc/passwd, kind: regular, mode: 0, mask: 18 }
   - id: group-mode
     title: Group names file is not writable by everyone
     why: Changes to group membership can grant access.
     fix: Restrict permissions on the group names file.
     fix_technical: Remove group and world write permission from /etc/group.
     severity: 4
-    condition: { type: file_mode, path: /etc/group, mode: 0, mask: 18 }
+    condition: { type: file_mode, path: /etc/group, kind: regular, mode: 0, mask: 18 }
   - id: shadow-mode
     title: Password hashes are not world-readable
     why: Password hashes should be available only to privileged processes.
     fix: Restrict permissions on the password hash file.
     fix_technical: Remove all world permissions from /etc/shadow.
     severity: 5
-    condition: { type: file_mode, path: /etc/shadow, mode: 0, mask: 7 }
+    condition: { type: file_mode, path: /etc/shadow, kind: regular, mode: 0, mask: 7 }
   - id: ipv4-all-send-redirects
     title: IPv4 route redirects not sent on existing interfaces
     why: Sending route redirects can alter another machine's traffic path.
@@ -246,4 +246,39 @@ checks:
     fix: Restore the sticky bit on the shared temporary folder.
     fix_technical: Set mode 1777 or a stricter mode that retains the sticky bit on /tmp.
     severity: 4
-    condition: { type: file_mode, path: /tmp, mode: 512, mask: 512 }
+    condition: { type: file_mode, path: /tmp, kind: directory, mode: 512, mask: 512 }
+  - id: passwd-owner
+    title: Account names file is owned by root
+    why: A non-root owner could change the list of system accounts.
+    fix: Restore root ownership of the account names file.
+    fix_technical: Set the owner UID of /etc/passwd to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/passwd, kind: regular, uid: 0 }
+  - id: group-owner
+    title: Group names file is owned by root
+    why: A non-root owner could change group membership.
+    fix: Restore root ownership of the group names file.
+    fix_technical: Set the owner UID of /etc/group to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/group, kind: regular, uid: 0 }
+  - id: shadow-owner
+    title: Password hash file is owned by root
+    why: A non-root owner could replace stored password hashes.
+    fix: Restore root ownership of the password hash file.
+    fix_technical: Set the owner UID of /etc/shadow to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/shadow, kind: regular, uid: 0 }
+  - id: sudoers-owner
+    title: Sudo policy file is owned by root
+    why: A non-root owner could change who may run privileged commands.
+    fix: Restore root ownership of the sudo policy file.
+    fix_technical: Set the owner UID of /etc/sudoers to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/sudoers, kind: regular, uid: 0 }
+  - id: sudoers-mode
+    title: Sudo policy file is not writable by other users
+    why: Group or world write access could change privileged command rules.
+    fix: Remove group and world write permission from the sudo policy file.
+    fix_technical: Remove group and world write bits from /etc/sudoers.
+    severity: 5
+    condition: { type: file_mode, path: /etc/sudoers, kind: regular, mode: 0, mask: 18 }

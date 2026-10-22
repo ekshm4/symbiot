@@ -1,6 +1,6 @@
 id: symbiot-linux-preview
 name: Symbiot Linux configuration preview
-description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag scanning, and fixed system command directories. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, arbitrary PATH entries, and mount checks remain missing.
+description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag scanning, and fixed system command directories, and exact /dev/shm and /tmp mount-option checks. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, arbitrary PATH entries, and other mount contexts remain missing.
 checks:
   - id: kernel-aslr
     title: Kernel address randomization
@@ -317,3 +317,17 @@ checks:
     fix_technical: Ensure /usr/local/sbin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
     severity: 4
     condition: { type: path_directory_integrity, path: /usr/local/sbin, uid: 0 }
+  - id: shared-memory-mount
+    title: Shared memory mount restricts device, privilege, and execution access
+    why: Programs and special files in a shared temporary mount can widen local attack paths.
+    fix: Review the shared memory mount options.
+    fix_technical: Inspect the exact /dev/shm mount and configure nodev,nosuid,noexec where supported.
+    severity: 4
+    condition: { type: mount_options, mountpoint: /dev/shm, options: [nodev, nosuid, noexec] }
+  - id: tmp-mount-noexec
+    title: Temporary folder mount blocks direct execution
+    why: Blocking direct execution adds a layer of protection to a dedicated temporary mount.
+    fix: Review the temporary folder mount options if it has its own mount.
+    fix_technical: Inspect an exact /tmp mount and configure noexec if compatible; the separate sticky-bit check remains valid when /tmp is not separately mounted.
+    severity: 3
+    condition: { type: mount_options, mountpoint: /tmp, options: [noexec] }

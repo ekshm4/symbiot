@@ -17,6 +17,8 @@ pub const MAX_CHECKS: usize = 64;
 pub const MAX_READ_BYTES: u64 = 64 * 1024;
 const MAX_DEPTH: usize = 8;
 const MAX_PATH_ENTRIES: usize = 8_192;
+const MAX_MOUNTINFO_BYTES: u64 = 256 * 1024;
+const MAX_MOUNTINFO_LINES: usize = 4_096;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -108,6 +110,10 @@ pub enum Leaf {
     PathDirectoryIntegrity {
         path: String,
         uid: u32,
+    },
+    MountOptions {
+        mountpoint: String,
+        options: Vec<String>,
     },
 }
 
@@ -206,6 +212,21 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
                 }
             }
             Leaf::SudoNopasswdAbsent => {}
+            Leaf::MountOptions {
+                mountpoint,
+                options,
+            } => {
+                if !valid_path(mountpoint)
+                    || options.is_empty()
+                    || options.len() > 3
+                    || options
+                        .iter()
+                        .any(|option| !matches!(option.as_str(), "nodev" | "nosuid" | "noexec"))
+                    || options.iter().collect::<HashSet<_>>().len() != options.len()
+                {
+                    return Err("Invalid mount point or mount option allowlist".into());
+                }
+            }
             Leaf::SshdEffective { setting, value } => {
                 if !matches!(
                     setting.as_str(),
@@ -698,6 +719,127 @@ fn sudo_nopasswd_result(root: &Path) -> (Outcome, Option<String>) {
     }
 }
 
+fn decode_mountpoint(encoded: &str) -> Option<String> {
+    let mut decoded = Vec::with_capacity(encoded.len());
+    let bytes = encoded.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'\\' {
+            let escape = bytes.get(index + 1..index + 4)?;
+            let byte = match escape {
+                b"040" => b' ',
+                b"011" => b'\t',
+                b"012" => b'\n',
+                b"134" => b'\\',
+                _ => return None,
+            };
+            decoded.push(byte);
+            index += 4;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn mount_options(root: &Path, mountpoint: &str, required: &[String]) -> (Outcome, Option<String>) {
+    let source_path = format!("/proc/{}/mountinfo", std::process::id());
+    let source = match open_checked(root, &source_path, true)
+        .and_then(|file| file.ok_or("Mount information is unavailable".into()))
+    {
+        Ok(source) => source,
+        Err(reason) => return (Outcome::Unknown, Some(reason)),
+    };
+    let mut bytes = Vec::new();
+    if source
+        .take(MAX_MOUNTINFO_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() as u64 > MAX_MOUNTINFO_BYTES
+    {
+        return (
+            Outcome::Unknown,
+            Some("Mount information is unreadable or too large".into()),
+        );
+    }
+    let data = match String::from_utf8(bytes) {
+        Ok(data) => data,
+        Err(_) => {
+            return (
+                Outcome::Unknown,
+                Some("Mount information is not UTF-8".into()),
+            )
+        }
+    };
+    let mut found: Option<Vec<&str>> = None;
+    for (index, line) in data.lines().enumerate() {
+        if index >= MAX_MOUNTINFO_LINES {
+            return (
+                Outcome::Unknown,
+                Some("Mount information exceeds the line limit".into()),
+            );
+        }
+        let Some((before, after)) = line.split_once(" - ") else {
+            return (
+                Outcome::Unknown,
+                Some("Mount information is malformed".into()),
+            );
+        };
+        let fields: Vec<_> = before.split_whitespace().collect();
+        if fields.len() < 6
+            || fields[0].parse::<u64>().is_err()
+            || fields[1].parse::<u64>().is_err()
+            || after.split_whitespace().count() < 3
+        {
+            return (
+                Outcome::Unknown,
+                Some("Mount information is malformed".into()),
+            );
+        }
+        let Some(observed_path) = decode_mountpoint(fields[4]) else {
+            return (
+                Outcome::Unknown,
+                Some("Mount point encoding is invalid".into()),
+            );
+        };
+        if observed_path == mountpoint {
+            if found.is_some() {
+                return (
+                    Outcome::Unknown,
+                    Some("Mount point has multiple records".into()),
+                );
+            }
+            found = Some(fields[5].split(',').collect());
+        }
+    }
+    let Some(options) = found else {
+        return (
+            Outcome::Unknown,
+            Some("Exact mount point is not present".into()),
+        );
+    };
+    for option in required {
+        let opposite = match option.as_str() {
+            "nodev" => "dev",
+            "nosuid" => "suid",
+            "noexec" => "exec",
+            _ => unreachable!(),
+        };
+        if options.contains(&opposite) && options.contains(&option.as_str()) {
+            return (Outcome::Unknown, Some("Mount options conflict".into()));
+        }
+    }
+    if required
+        .iter()
+        .all(|option| options.contains(&option.as_str()))
+    {
+        (Outcome::Passed, None)
+    } else {
+        (Outcome::Failed, None)
+    }
+}
+
 fn path_directory_integrity(root: &Path, path: &str, uid: u32) -> (Outcome, Option<String>) {
     use std::os::fd::AsRawFd;
     let directory = match open_checked(root, path, true) {
@@ -880,6 +1022,10 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
         }
         Leaf::SudoNopasswdAbsent => sudo_nopasswd_result(root),
         Leaf::PathDirectoryIntegrity { path, uid } => path_directory_integrity(root, path, *uid),
+        Leaf::MountOptions {
+            mountpoint,
+            options,
+        } => mount_options(root, mountpoint, options),
         Leaf::SshdEffective { setting, value } => match probe.command("sshd -T") {
             Ok(output) => {
                 let matches: Vec<_> = output
@@ -1071,7 +1217,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 45 checks cover SSH base, sudoers metadata, kernel,
+/// A deliberately incomplete built-in preview. Its 47 checks cover SSH base, sudoers metadata, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -1079,7 +1225,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag scanning, and four fixed system command directories. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, other PATH entries, and mount checks are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag scanning, four fixed system command directories, and exact /dev/shm and /tmp mount options. Connection-specific SSH Match rules, firewall, update, unsupported sudo policy syntax, other PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -1463,7 +1609,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 45);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 47);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -1596,11 +1742,45 @@ checks:
     }
 
     #[test]
+    fn exact_mount_options_are_bounded_and_never_infer_a_missing_mount() {
+        let root =
+            std::env::temp_dir().join(format!("symbiot-mount-preview-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let proc = root.join("proc").join(std::process::id().to_string());
+        fs::create_dir_all(&proc).unwrap();
+        let source = proc.join("mountinfo");
+        let line = "36 35 0:1 / /dev/shm rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n";
+        let leaf = Leaf::MountOptions {
+            mountpoint: "/dev/shm".into(),
+            options: vec!["nosuid".into(), "nodev".into(), "noexec".into()],
+        };
+        let status = || evaluate_leaf(&leaf, &root, &NoHostProbe).0;
+        fs::write(&source, line).unwrap();
+        assert!(matches!(status(), Outcome::Passed));
+        fs::write(&source, line.replace(",noexec", "")).unwrap();
+        assert!(matches!(status(), Outcome::Failed));
+        fs::write(&source, format!("{line}{line}")).unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::write(&source, "36 35 0:1 / /tmp rw,noexec - tmpfs tmpfs rw\n").unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::write(&source, "malformed\n").unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        fs::write(&source, vec![b'x'; MAX_MOUNTINFO_BYTES as usize + 1]).unwrap();
+        assert!(matches!(status(), Outcome::Unknown));
+        assert_eq!(decode_mountpoint("/a\\040b"), Some("/a b".into()));
+        assert_eq!(decode_mountpoint("/a\\999b"), None);
+        let invalid =
+            BUILTIN_PREVIEW_YAML.replace("options: [nodev, nosuid, noexec]", "options: [exec]");
+        assert!(parse(&invalid).unwrap_err().contains("allowlist"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 45);
+        assert_eq!(policy.checks.len(), 47);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 45);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 47);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

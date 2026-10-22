@@ -128,12 +128,28 @@ export function ChangeSetView({
       ))}
 
       {state === "proposed" && (
-        <div className="diff-actions">
-          <button className="ek-btn" data-variant="primary" disabled={busy} onClick={onApprove}>
-            {busy ? "Applying…" : `Apply ${files === 1 ? "this change" : "these changes"}`}
+        // The numbered prompt a TUI asks with. It is still a CHOICE a human
+        // makes — these are real buttons calling the same callbacks, and
+        // nothing applies until one is pressed (P2, P3). Only the shape of
+        // the question changed.
+        <div className="diff-ask">
+          <span aria-hidden="true">
+            {busy ? "Applying…" : `Apply ${files === 1 ? "this change" : "these changes"}?`}
+          </span>
+          {/* The visible label is TUI shorthand; the ACCESSIBLE name is the
+              whole sentence. A screen reader announcing "button, 1 yes" would
+              be a worse control than the one this replaced. */}
+          <button
+            aria-label={busy ? "Applying…" : `Apply ${files === 1 ? "this change" : "these changes"}`}
+            disabled={busy}
+            onClick={onApprove}
+          >
+            <span aria-hidden="true" className="tui-key">1</span>
+            <span aria-hidden="true">yes</span>
           </button>
-          <button className="ek-btn" data-variant="secondary" disabled={busy} onClick={onReject}>
-            Reject
+          <button aria-label="Reject" disabled={busy} onClick={onReject}>
+            <span aria-hidden="true" className="tui-key">2</span>
+            <span aria-hidden="true">no</span>
           </button>
           <span className="diff-set-note">
             Nothing has changed yet. A checkpoint is saved before anything does.
@@ -142,12 +158,17 @@ export function ChangeSetView({
       )}
 
       {state === "applied" && (
-        <div className="diff-actions">
+        <div className="diff-ask">
           {/* Behaviour 4: the warning names the files rather than counting
               them, because the person is about to lose that work. */}
           {undoWarning ? <p role="alert" className="diff-warning">{undoWarning}</p> : null}
-          <button className="ek-btn" data-variant="secondary" disabled={busy} onClick={onUndo}>
-            {busy ? "Putting it back…" : "Undo"}
+          <button
+            aria-label={busy ? "Putting it back…" : "Undo"}
+            disabled={busy}
+            onClick={onUndo}
+          >
+            <span aria-hidden="true" className="tui-key">u</span>
+            <span aria-hidden="true">{busy ? "putting it back…" : "undo"}</span>
           </button>
         </div>
       )}

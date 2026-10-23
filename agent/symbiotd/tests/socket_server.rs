@@ -2531,6 +2531,89 @@ fn every_normalized_category_type_replays_the_same_rule_as_live_detection() {
 }
 
 #[test]
+fn normalized_source_fields_and_operators_replay_like_live_detection() {
+    let r = start("field-operator-replay");
+    let cases: Vec<(&str, &str, &str, &str, serde_json::Value, serde_json::Value, Option<serde_json::Value>)> = vec![
+        ("process", "start", "process.name", "eq", json!({"process":{"name":"curl"}}), json!({"process":{"name":"wget"}}), Some(json!("curl"))),
+        ("process", "start", "process.name", "ne", json!({"process":{"name":"curl"}}), json!({"process":{"name":"wget"}}), Some(json!("wget"))),
+        ("process", "start", "process.name", "in", json!({"process":{"name":"curl"}}), json!({"process":{"name":"wget"}}), Some(json!(["curl","bash"]))),
+        ("process", "start", "process.name", "not_in", json!({"process":{"name":"curl"}}), json!({"process":{"name":"wget"}}), Some(json!(["wget"]))),
+        ("process", "start", "process.executable", "contains", json!({"process":{"executable":"/usr/bin/curl"}}), json!({"process":{"executable":"/usr/bin/wget"}}), Some(json!("curl"))),
+        ("file", "change", "file.path", "starts_with", json!({"file":{"path":"/tmp/a"}}), json!({"file":{"path":"/var/tmp/a"}}), Some(json!("/tmp/"))),
+        ("file", "change", "file.path", "ends_with", json!({"file":{"path":"/tmp/a.conf"}}), json!({"file":{"path":"/tmp/a.log"}}), Some(json!(".conf"))),
+        ("dns", "protocol", "dns.question.name", "regex", json!({"dns":{"question":{"name":"bad.test"}}}), json!({"dns":{"question":{"name":"good.test"}}}), Some(json!("^bad\\."))),
+        ("network", "connection", "network.bytes", "gt", json!({"network":{"bytes":42}}), json!({"network":{"bytes":10}}), Some(json!(20))),
+        ("network", "connection", "network.bytes", "gte", json!({"network":{"bytes":20}}), json!({"network":{"bytes":19}}), Some(json!(20))),
+        ("network", "connection", "network.bytes", "lt", json!({"network":{"bytes":10}}), json!({"network":{"bytes":30}}), Some(json!(20))),
+        ("network", "connection", "network.bytes", "lte", json!({"network":{"bytes":20}}), json!({"network":{"bytes":21}}), Some(json!(20))),
+        ("network", "connection", "destination.ip", "cidr", json!({"destination":{"ip":"203.0.113.8"}}), json!({"destination":{"ip":"192.0.2.8"}}), Some(json!("203.0.113.0/24"))),
+        ("dns", "protocol", "dns.question.name", "exists", json!({"dns":{"question":{"name":"exists.test"}}}), json!({"dns":{}}), None),
+        ("file", "change", "file.path", "missing", json!({"file":{}}), json!({"file":{"path":"/tmp/existing"}}), None),
+    ];
+    assert_eq!(cases.len(), 15);
+    let mut rules_json = Vec::new();
+    let normalizer = symbiotd::normalize::Normalizer::new("operator-agent", "test", "operator-host", 0);
+    let mut events = Vec::new();
+    let mut expected = Vec::new();
+    for (n, (category, kind, field, op, positive, negative, want)) in cases.iter().enumerate() {
+        let id = format!("operator.{op}");
+        let marker = format!("operator-{op}");
+        let mut condition = json!({"field":field,"op":op});
+        if let Some(value) = want { condition["value"] = value.clone(); }
+        rules_json.push(json!({
+            "id":id,"category":category,
+            "match":{"all":[{"field":"event.action","op":"eq","value":marker},condition]},
+            "output":{"severity":3,"category":"intrusion"}
+        }));
+        expected.push(id);
+        for (offset, payload) in [positive, negative].into_iter().enumerate() {
+            let mut event = json!({
+                "@timestamp":format!("2026-10-20T11:00:{:02}Z", n * 2 + offset),
+                "event":{"kind":"event","category":category,"type":kind,"action":marker,"module":"test"}
+            });
+            for (key, value) in payload.as_object().unwrap() { event[key] = value.clone(); }
+            events.push(normalizer.normalize(event, "2026-10-20T11:00:00Z").unwrap());
+        }
+    }
+    let yaml = serde_json::to_string(&rules_json).unwrap();
+    let (parsed, disabled) = symbiotd::rules::parse_rules(&yaml, "operators.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let mut live_ids = Vec::new();
+    for event in &events {
+        for alert in symbiotd::alert::detect_at(
+            &mut live, &rules, &lists, std::slice::from_ref(event), "operator-agent",
+            event["@timestamp"].as_str().unwrap(), None,
+        ) {
+            live_ids.push(alert["detector"]["id"].as_str().unwrap().to_owned());
+        }
+    }
+    live_ids.sort();
+    expected.sort();
+    assert_eq!(live_ids, expected);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:operator");
+    let first = call(&mut client, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut client, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], events.len());
+    assert_eq!(first["result"]["generated_alert_count"], cases.len());
+    assert_eq!(first["result"]["side_effects"], false);
+    let mut replay_ids: Vec<String> = first["result"]["alerts"].as_array().unwrap().iter()
+        .map(|alert| alert["rule_id"].as_str().unwrap().to_owned()).collect();
+    replay_ids.sort();
+    assert_eq!(replay_ids, live_ids);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
 fn rules_replay_includes_active_unverified_ioc_preview_without_alert_side_effects() {
     let r = start("ioc-preview");
     r.store.lock().unwrap().insert_batch(&[

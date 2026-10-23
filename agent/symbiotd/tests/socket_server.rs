@@ -2419,6 +2419,93 @@ fn correlated_replay_over_socket_is_deterministic_and_read_only() {
 }
 
 #[test]
+fn raw_dns_wire_decoder_replays_the_same_alerts_as_live_detection() {
+    let r = start("raw-dns-replay");
+    let wire_query = |label: &[u8; 3]| {
+        let mut packet = vec![0x12,0x34,0x01,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00];
+        packet.extend_from_slice(&[3]);
+        packet.extend_from_slice(label);
+        packet.extend_from_slice(&[4,b't',b'e',b's',b't',0,0,1,0,1]);
+        packet
+    };
+    let bad_wire = wire_query(b"bad");
+    let good_wire = wire_query(b"oky");
+    let mut response_wire = bad_wire.clone();
+    response_wire[2] = 0x81;
+    response_wire[3] = 0x80;
+    response_wire[7] = 1;
+    response_wire.extend_from_slice(&[
+        0xc0,0x0c, 0,1, 0,1, 0,0,0,60, 0,4, 203,0,113,9
+    ]);
+    assert!(symbiotd::dnsevent::parse(&bad_wire[..8]).is_err());
+    let bad = symbiotd::dnsevent::parse(&bad_wire).unwrap();
+    let good = symbiotd::dnsevent::parse(&good_wire).unwrap();
+    let response = symbiotd::dnsevent::parse(&response_wire).unwrap();
+    assert_eq!(bad.question.name, "bad.test");
+    assert_eq!(response.resolved[0].to_string(), "203.0.113.9");
+    let yaml = r#"
+- id: dns.raw.query
+  category: dns
+  match:
+    all:
+      - { field: event.action, op: eq, value: query }
+      - { field: dns.question.name, op: eq, value: bad.test }
+  output: { severity: 3, category: intrusion }
+- id: dns.raw.response
+  category: dns
+  match:
+    all:
+      - { field: event.action, op: eq, value: response }
+      - { field: dns.response_code, op: eq, value: NOERROR }
+      - { field: dns.resolved_ip, op: exists }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "raw-dns.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let normalizer = symbiotd::normalize::Normalizer::new("dns-wire-agent", "test", "dns-host", 0);
+    let raw = [
+        symbiotd::dnsevent::query_event(&bad, 314, "curl", "flow-1", false, "2026-10-20T12:00:00Z"),
+        symbiotd::dnsevent::query_event(&good, 314, "curl", "flow-2", false, "2026-10-20T12:00:01Z"),
+        symbiotd::dnsevent::response_event(&response, 314, "curl", "flow-1", "2026-10-20T12:00:02Z"),
+    ];
+    let events: Vec<_> = raw.into_iter().map(|e| normalizer.normalize(e, "2026-10-20T12:00:03Z").unwrap()).collect();
+    assert_eq!(events[2]["dns"]["response_code"], "NOERROR");
+    assert_eq!(events[2]["dns"]["resolved_ip"][0], "203.0.113.9");
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let mut live_ids = Vec::new();
+    for event in &events {
+        for alert in symbiotd::alert::detect_at(
+            &mut live, &rules, &lists, std::slice::from_ref(event), "dns-wire-agent",
+            event["@timestamp"].as_str().unwrap(), None,
+        ) {
+            live_ids.push(alert["detector"]["id"].as_str().unwrap().to_owned());
+        }
+    }
+    live_ids.sort();
+    assert_eq!(live_ids, ["dns.raw.query", "dns.raw.response"]);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:dns-wire");
+    let first = call(&mut client, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut client, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], 3);
+    assert_eq!(first["result"]["generated_alert_count"], 2);
+    assert_eq!(first["result"]["side_effects"], false);
+    let mut replay_ids: Vec<String> = first["result"]["alerts"].as_array().unwrap().iter()
+        .map(|a| a["rule_id"].as_str().unwrap().to_owned()).collect();
+    replay_ids.sort();
+    assert_eq!(replay_ids, live_ids);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
 fn normalized_event_categories_replay_the_same_rules_as_live_detection() {
     let r = start("normalized-replay-matrix");
     let yaml = r#"

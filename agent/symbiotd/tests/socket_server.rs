@@ -2419,6 +2419,52 @@ fn correlated_replay_over_socket_is_deterministic_and_read_only() {
 }
 
 #[test]
+fn socket_replay_marks_named_lookup_rules_unavailable() {
+    let r = start("list-rule-replay");
+    let yaml = r#"
+- id: list.only
+  category: process
+  match: { field: destination.ip, op: in_list, value: known_ips }
+  output: { severity: 3, category: intrusion }
+- id: list.suppressed
+  category: process
+  match: { field: process.name, op: eq, value: curl }
+  suppress:
+    - { field: destination.ip, op: in_list, value: allowed_ips }
+  output: { severity: 3, category: intrusion }
+- id: plain.match
+  category: process
+  match: { field: process.name, op: eq, value: curl }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "list-replay.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let normalizer = symbiotd::normalize::Normalizer::new("list-agent", "test", "list-host", 0);
+    let event = normalizer.normalize(json!({
+        "@timestamp":"2026-10-20T13:00:00Z",
+        "event":{"kind":"event","category":"process","type":"start","action":"exec","module":"test"},
+        "process":{"name":"curl"},"destination":{"ip":"203.0.113.9"}
+    }), "2026-10-20T13:00:00Z").unwrap();
+    r.store.lock().unwrap().insert_batch(&[event]).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:lists");
+    let first = call(&mut c, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut c, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["active_rule_count"], 3);
+    assert_eq!(first["result"]["evaluated_rule_count"], 1);
+    assert_eq!(first["result"]["list_rule_count"], 2);
+    assert_eq!(first["result"]["list_evaluation"], "unavailable");
+    assert_eq!(first["result"]["generated_alert_count"], 1);
+    assert_eq!(first["result"]["alerts"][0]["rule_id"], "plain.match");
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
 fn raw_dns_wire_decoder_replays_the_same_alerts_as_live_detection() {
     let r = start("raw-dns-replay");
     let wire_query = |label: &[u8; 3]| {

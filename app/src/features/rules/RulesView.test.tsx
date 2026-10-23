@@ -38,6 +38,20 @@ describe("RulesView replay", () => {
       .toContain("Verified IOC preview: 1 match"));
     expect(screen.getByTestId("ioc-preview").textContent).toContain("not an alert or assessment result");
   });
+  it("warns when list-backed rules could not be replayed", async () => {
+    const call = vi.fn(async () => ({ ok: true, output: {
+      run_id: "sha256:lists", event_count: 1, generated_alert_count: 0,
+      active_rule_count: 3, evaluated_rule_count: 1, list_rule_count: 2,
+      list_evaluation: "unavailable", input_truncated: false, output_truncated: false,
+      alerts: [],
+    } }));
+    render(<RulesView rules={[]} agent={{ call } as any} />);
+    fireEvent.click(screen.getByTestId("run-rules-replay"));
+    await waitFor(() => expect(screen.getByTestId("list-replay-unavailable").textContent)
+      .toContain("2 rules depend on named lookup lists"));
+    expect(screen.getByTestId("rules-replay-result").textContent)
+      .toContain("No evaluated rule matched this sample.");
+  });
   it.each([
     ["applied", 0, "2 timed rules checked within this sample."],
     ["partial", 1, "1 event had missing or out-of-order times"],

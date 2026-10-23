@@ -1,6 +1,6 @@
 //! Deterministic, bounded replay through the same alert evaluator used by live events.
 use crate::alert::{self, Alerts};
-use crate::rules::{Rule, RuleSet};
+use crate::rules::{Condition, Rule, RuleSet};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -80,6 +80,19 @@ fn bounded_rules(rules: &RuleSet) -> RuleSet {
     RuleSet::new(selected, Vec::new())
 }
 
+fn uses_lookup_condition(condition: &Condition) -> bool {
+    match condition {
+        Condition::All { all } => all.iter().any(uses_lookup_condition),
+        Condition::Any { any } => any.iter().any(uses_lookup_condition),
+        Condition::Not { not } => uses_lookup_condition(not),
+        Condition::Leaf(leaf) => leaf.op == "in_list",
+    }
+}
+
+fn uses_lookup(rule: &Rule) -> bool {
+    uses_lookup_condition(&rule.match_) || rule.suppress.iter().any(uses_lookup_condition)
+}
+
 pub fn replay(
     events_newest_first: &[Value],
     source_truncated: bool,
@@ -95,7 +108,15 @@ pub fn replay(
     events.reverse();
     let replay_rules = bounded_rules(rules);
     let active_rule_count = replay_rules.enabled_count();
-    let correlation_rule_count = replay_rules
+    let list_rule_count = replay_rules.rules.iter().filter(|r| uses_lookup(r)).count();
+    // The current Agent has no named lookup-list generation to replay. A rule
+    // that depends on one, including a suppression, cannot be evaluated with
+    // an empty map without producing a misleading positive or negative.
+    let evaluated_rules = RuleSet::new(
+        replay_rules.rules.iter().filter(|r| !uses_lookup(r)).cloned().collect(),
+        Vec::new(),
+    );
+    let correlation_rule_count = evaluated_rules
         .rules
         .iter()
         .filter(|r| r.enabled && r.correlate.is_some())
@@ -137,7 +158,7 @@ pub fn replay(
         }
         let created = alert::detect_at(
             &mut local,
-            &replay_rules,
+            &evaluated_rules,
             &lists,
             std::slice::from_ref(event),
             agent_id,
@@ -164,7 +185,9 @@ pub fn replay(
     }
     json!({
         "run_id":run_id, "event_count":processed, "candidate_event_count":candidate_event_count,
-        "active_rule_count":active_rule_count, "correlation_rule_count":correlation_rule_count, "correlation_evaluation":if correlation_skipped_event_count > 0 { "partial" } else { "applied" },
+        "active_rule_count":active_rule_count, "evaluated_rule_count":evaluated_rules.enabled_count(),
+        "list_rule_count":list_rule_count, "list_evaluation":if list_rule_count > 0 { "unavailable" } else { "not_needed" },
+        "correlation_rule_count":correlation_rule_count, "correlation_evaluation":if correlation_skipped_event_count > 0 { "partial" } else { "applied" },
         "correlation_skipped_event_count":correlation_skipped_event_count, "generated_alert_count":generated_count,
         "alerts":summaries, "input_truncated":source_truncated || events_newest_first.len() > MAX_EVENTS as usize || oversized_events > 0,
         "oversized_event_count":oversized_events, "output_truncated":output_truncated,
@@ -215,6 +238,42 @@ mod tests {
             "event":{"id":"e-1","category":"process"},"process":{"name":"curl"}})];
         assert_ne!(replay(&events, false, &baseline, "agent-test")["run_id"],
             replay(&events, false, &altered, "agent-test")["run_id"]);
+    }
+
+    #[test]
+    fn replay_does_not_guess_when_named_lists_are_unavailable() {
+        let yaml = r#"
+- id: list.match
+  category: process
+  match: { field: destination.ip, op: in_list, value: known_ips }
+  output: { severity: 3, category: intrusion }
+- id: list.suppress
+  category: process
+  match: { field: process.name, op: eq, value: curl }
+  suppress:
+    - { field: destination.ip, op: in_list, value: allowed_ips }
+  output: { severity: 3, category: intrusion }
+- id: plain.match
+  category: process
+  match: { field: process.name, op: eq, value: curl }
+  output: { severity: 3, category: intrusion }
+"#;
+        let (parsed, disabled) = crate::rules::parse_rules(yaml, "lists.yaml");
+        assert!(disabled.is_empty(), "{disabled:?}");
+        let rules = RuleSet::new(parsed, disabled);
+        let events = vec![json!({"@timestamp":"2026-10-20T10:00:00Z",
+            "event":{"id":"e-1","category":"process"},
+            "process":{"name":"curl"},"destination":{"ip":"203.0.113.9"}})];
+        let first = replay(&events, false, &rules, "agent-test");
+        let second = replay(&events, false, &rules, "agent-test");
+        assert_eq!(first, second);
+        assert_eq!(first["active_rule_count"], 3);
+        assert_eq!(first["evaluated_rule_count"], 1);
+        assert_eq!(first["list_rule_count"], 2);
+        assert_eq!(first["list_evaluation"], "unavailable");
+        assert_eq!(first["generated_alert_count"], 1);
+        assert_eq!(first["alerts"][0]["rule_id"], "plain.match");
+        assert_eq!(events[0]["process"]["name"], "curl");
     }
 
     #[test]

@@ -140,13 +140,14 @@ export function RulesView({ rules, error, agent }: RulesViewProps) {
         {replayError ? <p role="alert" className="t-meta" style={{ color: "var(--hot)" }}>{replayError}</p> : null}
         {replay ? <div data-testid="rules-replay-result" aria-live="polite" style={{ marginTop: "var(--sp-2)" }}>
           <p className="t-meta" style={{ color: "var(--mut)" }}>{replay.generated_alert_count} alerts from {replay.event_count} events · run {replay.run_id}</p>
+          {replay.list_rule_count && replay.list_evaluation === "unavailable" ? <p className="t-meta" data-testid="list-replay-unavailable" style={{ color: "var(--warn)" }}>{replay.list_rule_count} rule{replay.list_rule_count === 1 ? "" : "s"} depend on named lookup lists that this Agent cannot replay. Those rules were not evaluated; the alert count covers {replay.evaluated_rule_count ?? "the remaining"} other rules.</p> : null}
           {replay.input_truncated || replay.output_truncated ? <p className="t-meta" style={{ color: "var(--warn)" }}>This replay was bounded; review the run status before interpreting the sample.</p> : null}
           {replay.correlation_rule_count && replay.correlation_evaluation === "partial" ? <p className="t-meta" style={{ color: "var(--warn)" }}>{replay.correlation_skipped_event_count} event{replay.correlation_skipped_event_count === 1 ? "" : "s"} had missing or out-of-order times, so timed rules were only partly checked.</p> : null}
           {replay.correlation_rule_count && replay.correlation_evaluation === "applied" ? <p className="t-meta" style={{ color: "var(--mut)" }}>{replay.correlation_rule_count} timed rules checked within this sample.</p> : null}
           {replay.correlation_rule_count && replay.correlation_evaluation !== "applied" && replay.correlation_evaluation !== "partial" ? <p className="t-meta" style={{ color: "var(--warn)" }}>{replay.correlation_rule_count} timed rules were not checked by this Agent.</p> : null}
           {replay.content_matches?.available ? <p className="t-meta" data-testid="ioc-preview" style={{ color: "var(--warn)" }}>{replay.content_matches.trust === "verified" ? "Verified" : "Unverified"} IOC preview: {replay.content_matches.match_count} {replay.content_matches.match_count === 1 ? "match" : "matches"} across {replay.content_matches.matched_event_count} retained event{replay.content_matches.matched_event_count === 1 ? "" : "s"} · not an alert or assessment result.{replay.content_matches.truncated ? " Match details were capped." : ""}</p> : replay.content_matches?.reason ? <p className="t-meta" data-testid="ioc-preview-unavailable" style={{ color: "var(--mut)" }}>{replay.content_matches.reason}</p> : null}
           {replay.alerts?.map((a: any) => <p key={a.id} className="t-body" style={{ color: "var(--ink)" }}>{a.severity} · {a.what}</p>)}
-          {replay.alerts?.length === 0 ? <p className="t-meta" style={{ color: "var(--dim)" }}>No alerting rule matched this sample.</p> : null}
+          {replay.alerts?.length === 0 ? <p className="t-meta" style={{ color: "var(--dim)" }}>No evaluated rule matched this sample.</p> : null}
         </div> : null}
       </section>
 

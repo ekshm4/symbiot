@@ -117,6 +117,33 @@ export function makeModels(h: Host) {
     if (scr === 'rules') {
         const rows = snap.rules.value.filter(r => (r.id + ' ' + r.name + ' ' + JSON.stringify(r.summary ?? '')).toLowerCase().includes(s.ruleQ.toLowerCase()));
         tb = table('Rules', 'Enable or disable the rules actually used by this Agent. Changes require a plan.', s.ruleQ, (e: any) => h.setState({ ruleQ: e.target.value }), ['All'], 'All', () => { }, ['ID', 'Name', 'Mode', 'Rule', ...(pro ? ['Hits'] : []), 'State'], rows.map(r => ({ cells: [mono(r.id), txt(r.name ?? r.title ?? r.id), txt(r.mode ?? 'Detect'), mono(r.error ?? r.summary?.what ?? r.description ?? r.what ?? '—'), ...(pro ? [mono(fmt(r.hits))] : []), r.error ? txt('Failed') : {isToggle:true,on:!!r.enabled,trackBg:r.enabled?'var(--gray-12)':'var(--gray-5)',knob:r.enabled?'translateX(12px)':'none',toggle:(e:any)=>{e.stopPropagation();h.propose('Set rule '+r.id,[{tool:'rules.set_enabled',args:{id:r.id,enabled:!r.enabled}}]);}} ] })), '80px 200px 96px minmax(0,1fr) ' + (pro ? '56px ' : '') + '80px', snap.rules.value.length + ' rules reported · changes are saved by the Agent');
+        const replayKey=snap.agentId+':'+String(snap.connectionEpoch??'');
+        const replay=s.rulesReplayKey===replayKey?s.rulesReplay:null;
+        const replayError=s.rulesReplayKey===replayKey?s.rulesReplayError:'';
+        tb.hasNote=true;
+        tb.note={c:TONE.neutral,text:'Replay up to 100 retained events against the active rules. Results are temporary and do not create alerts.',cta:s.rulesReplayBusy?'Replaying…':'Replay recent events',act:async()=>{
+            if(h.state.rulesReplayBusy || snap.connection!=='connected')return;
+            h.setState({rulesReplayBusy:true,rulesReplayError:'',rulesReplayKey:replayKey});
+            try{
+                const reply=await h.props.runtime.rpc('tools.call',{tool:'rules.replay',args:{limit:100}});
+                if(reply?.ok===false)throw Error(reply.error?.message??'Replay failed');
+                const result=reply?.ok===true?reply.output:reply;
+                if(h.state.snapshot.agentId+':'+String(h.state.snapshot.connectionEpoch??'')===replayKey)
+                    h.setState({rulesReplay:result,rulesReplayError:''});
+            }catch(error){
+                if(h.state.snapshot.agentId+':'+String(h.state.snapshot.connectionEpoch??'')===replayKey)
+                    h.setState({rulesReplayError:error instanceof Error?error.message:String(error)});
+            }finally{h.setState({rulesReplayBusy:false});}
+        }};
+        if(replayError)tb.guidance='Replay failed: '+replayError;
+        else if(replay){
+            const matched=(replay.alerts??[]).slice(0,3).map((a:Row)=>a.rule_id+': '+(a.what??'matched')).join(' · ');
+            const skipped=replay.list_rule_count&&replay.list_evaluation==='unavailable'?' '+replay.list_rule_count+' named-list rules could not be evaluated; their alerts are excluded.':'';
+            const bounded=replay.input_truncated||replay.output_truncated?' This is a bounded, incomplete sample.':'';
+            const ioc=replay.content_matches?.available?' '+(replay.content_matches.trust==='verified'?'Verified':'Unverified')+' IOC preview: '+replay.content_matches.match_count+' matches; these are not alerts.':'';
+            tb.guidance='Replay checked '+(replay.evaluated_rule_count??replay.active_rule_count??'—')+' rules against '+replay.event_count+' retained events and found '+replay.generated_alert_count+' alert matches.'+skipped+bounded+ioc+(matched?' '+matched:' No evaluated rule matched this sample.');
+        }
+
     }
     if (scr === 'inspect') {
         const tab=s.insTab==='http'||s.insTab==='tls'?s.insTab:'observed';

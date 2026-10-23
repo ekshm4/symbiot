@@ -1,0 +1,40 @@
+[Unit]
+Description=Symbiot GPT standalone Agent
+After=network.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=root
+Group=symbiot-gpt
+ExecStart=/usr/lib/symbiot-gpt/symbiotd --gpt
+ExecReload=/bin/kill -HUP $MAINPID
+WorkingDirectory=/usr/share/symbiot-gpt
+Environment=SYMBIOT_WORKSPACE=/var/lib/symbiot-gpt/workspace
+Environment=SYMBIOT_GEO_DIR=/var/lib/symbiot-gpt/geo
+Restart=on-failure
+RestartSec=2
+WatchdogSec=30
+TimeoutStopSec=10
+RuntimeDirectory=symbiot-gpt
+RuntimeDirectoryMode=0750
+StateDirectory=symbiot-gpt
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_RESOURCE
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/symbiot-gpt /run/symbiot-gpt /etc/symbiot-gpt
+PrivateTmp=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

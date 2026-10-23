@@ -1,0 +1,40 @@
+{
+  "name": "capture.resume",
+  "title": "Resume capture",
+  "description": "Starts recording events again after a pause.",
+  "technical": "Opens the global capture gate and emits agent/change. No effect if capture is already running.",
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {},
+    "required": []
+  },
+  "output_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "paused": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "paused"
+    ]
+  },
+  "effect": "write",
+  "category": "capture_change",
+  "reversible": true,
+  "idempotent": true,
+  "timeout_ms": 30000,
+  "actors": [
+    "human",
+    "copilot",
+    "operator"
+  ],
+  "remote": true,
+  "dry_run": false,
+  "since": "0.1.0",
+  "undo_tool": "capture.pause"
+}

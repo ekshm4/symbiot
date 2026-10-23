@@ -1,0 +1,357 @@
+id: symbiot-linux-preview
+name: Symbiot Linux configuration preview
+description: A bounded preview of SSH base, kernel, network, account-file, temporary-folder, sudoers metadata, NOPASSWD-tag and !authenticate scanning, fixed system command directories, the Agent executable search path, exact /dev/shm and /tmp mount-option checks, and bounded Debian-family automatic-upgrade schedule evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, other users' PATH entries, and other mount contexts remain missing.
+checks:
+  - id: kernel-aslr
+    title: Kernel address randomization
+    why: Randomized memory locations make some attacks harder.
+    fix: Enable full address randomization.
+    fix_technical: Set kernel.randomize_va_space to 2.
+    severity: 4
+    condition: { type: sysctl, key: kernel.randomize_va_space, value: "2" }
+  - id: kernel-dmesg
+    title: Kernel messages limited
+    why: Kernel messages can reveal details useful to an attacker.
+    fix: Restrict unprivileged kernel message access.
+    fix_technical: Set kernel.dmesg_restrict to 1.
+    severity: 3
+    condition: { type: sysctl, key: kernel.dmesg_restrict, value: "1" }
+  - id: kernel-pointers
+    title: Kernel pointers hidden
+    why: Kernel addresses should not be exposed to ordinary users.
+    fix: Restrict kernel pointer disclosure.
+    fix_technical: Set kernel.kptr_restrict to 2.
+    severity: 3
+    condition: { type: sysctl, key: kernel.kptr_restrict, value: "2" }
+  - id: ptrace-scope
+    title: Process tracing restricted
+    why: Unrestricted tracing can expose another process's memory.
+    fix: Restrict which processes may be traced.
+    fix_technical: Set kernel.yama.ptrace_scope to 1 where supported.
+    severity: 4
+    condition: { type: sysctl_minimum, key: kernel.yama.ptrace_scope, minimum: 1 }
+  - id: core-dumps
+    title: Privileged core dumps disabled
+    why: Core dumps from privileged programs can hold sensitive data.
+    fix: Disable privileged core dumps.
+    fix_technical: Set fs.suid_dumpable to 0.
+    severity: 4
+    condition: { type: sysctl, key: fs.suid_dumpable, value: "0" }
+  - id: protected-hardlinks
+    title: Hardlink protections enabled
+    why: Hardlink restrictions reduce attacks against files owned by other users.
+    fix: Enable protected hardlinks.
+    fix_technical: Set fs.protected_hardlinks to 1.
+    severity: 3
+    condition: { type: sysctl, key: fs.protected_hardlinks, value: "1" }
+  - id: protected-symlinks
+    title: Symlink protections enabled
+    why: Symlink restrictions reduce attacks in shared folders.
+    fix: Enable protected symlinks.
+    fix_technical: Set fs.protected_symlinks to 1.
+    severity: 3
+    condition: { type: sysctl, key: fs.protected_symlinks, value: "1" }
+  - id: tcp-syncookies
+    title: TCP SYN cookies enabled
+    why: SYN cookies help the machine handle some connection floods.
+    fix: Enable TCP SYN cookies.
+    fix_technical: Set net.ipv4.tcp_syncookies to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.tcp_syncookies, value: "1" }
+  - id: ipv4-all-redirects
+    title: IPv4 redirects ignored on existing interfaces
+    why: Network redirects can change where this machine sends traffic.
+    fix: Disable acceptance of IPv4 redirects.
+    fix_technical: Set net.ipv4.conf.all.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.all.accept_redirects, value: "0" }
+  - id: ipv4-default-redirects
+    title: IPv4 redirects ignored on new interfaces
+    why: New interfaces should not accept route changes from redirects.
+    fix: Disable IPv4 redirects for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.default.accept_redirects, value: "0" }
+  - id: ipv4-all-source-route
+    title: IPv4 source routing disabled on existing interfaces
+    why: Source-routed packets bypass normal routing decisions.
+    fix: Disable IPv4 source routing.
+    fix_technical: Set net.ipv4.conf.all.accept_source_route to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.all.accept_source_route, value: "0" }
+  - id: ipv4-default-source-route
+    title: IPv4 source routing disabled on new interfaces
+    why: New interfaces should not accept source-routed packets.
+    fix: Disable IPv4 source routing for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.accept_source_route to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.default.accept_source_route, value: "0" }
+  - id: passwd-mode
+    title: Account names file is not writable by everyone
+    why: Changes to the account list could create unauthorized users.
+    fix: Restrict permissions on the account names file.
+    fix_technical: Remove group and world write permission from /etc/passwd.
+    severity: 4
+    condition: { type: file_mode, path: /etc/passwd, kind: regular, mode: 0, mask: 18 }
+  - id: group-mode
+    title: Group names file is not writable by everyone
+    why: Changes to group membership can grant access.
+    fix: Restrict permissions on the group names file.
+    fix_technical: Remove group and world write permission from /etc/group.
+    severity: 4
+    condition: { type: file_mode, path: /etc/group, kind: regular, mode: 0, mask: 18 }
+  - id: shadow-mode
+    title: Password hashes are not world-readable
+    why: Password hashes should be available only to privileged processes.
+    fix: Restrict permissions on the password hash file.
+    fix_technical: Remove all world permissions from /etc/shadow.
+    severity: 5
+    condition: { type: file_mode, path: /etc/shadow, kind: regular, mode: 0, mask: 7 }
+  - id: ipv4-all-send-redirects
+    title: IPv4 route redirects not sent on existing interfaces
+    why: Sending route redirects can alter another machine's traffic path.
+    fix: Disable sending IPv4 redirects.
+    fix_technical: Set net.ipv4.conf.all.send_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.all.send_redirects, value: "0" }
+  - id: ipv4-default-send-redirects
+    title: IPv4 route redirects not sent on new interfaces
+    why: New interfaces should not send route redirects.
+    fix: Disable sending IPv4 redirects on new interfaces.
+    fix_technical: Set net.ipv4.conf.default.send_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv4.conf.default.send_redirects, value: "0" }
+  - id: ipv4-all-secure-redirects
+    title: Trusted-gateway redirects not accepted on existing interfaces
+    why: Even redirects from listed gateways can change traffic routing.
+    fix: Disable secure IPv4 redirects.
+    fix_technical: Set net.ipv4.conf.all.secure_redirects to 0.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.all.secure_redirects, value: "0" }
+  - id: ipv4-default-secure-redirects
+    title: Trusted-gateway redirects not accepted on new interfaces
+    why: New interfaces should not trust gateway redirects.
+    fix: Disable secure IPv4 redirects for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.secure_redirects to 0.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.default.secure_redirects, value: "0" }
+  - id: ipv4-all-rp-filter
+    title: IPv4 source validation on existing interfaces
+    why: Source validation can reject packets with forged source routes.
+    fix: Enable IPv4 reverse-path filtering.
+    fix_technical: Set net.ipv4.conf.all.rp_filter to 1 (strict) or 2 (loose, for asymmetric routing).
+    severity: 3
+    condition: { type: sysctl_minimum, key: net.ipv4.conf.all.rp_filter, minimum: 1 }
+  - id: ipv4-default-rp-filter
+    title: IPv4 source validation on new interfaces
+    why: New interfaces should validate the source of incoming packets.
+    fix: Enable reverse-path filtering for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.rp_filter to 1 or 2.
+    severity: 3
+    condition: { type: sysctl_minimum, key: net.ipv4.conf.default.rp_filter, minimum: 1 }
+  - id: ipv4-ignore-broadcast-pings
+    title: Broadcast ICMP requests ignored
+    why: Broadcast ping replies can amplify network floods.
+    fix: Ignore broadcast ICMP echo requests.
+    fix_technical: Set net.ipv4.icmp_echo_ignore_broadcasts to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.icmp_echo_ignore_broadcasts, value: "1" }
+  - id: ipv4-ignore-bogus-errors
+    title: Bogus ICMP errors ignored
+    why: Malformed ICMP errors can cause noisy logs and confuse diagnosis.
+    fix: Ignore bogus ICMP errors.
+    fix_technical: Set net.ipv4.icmp_ignore_bogus_error_responses to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.icmp_ignore_bogus_error_responses, value: "1" }
+  - id: ipv4-all-log-martians
+    title: Impossible IPv4 sources logged on existing interfaces
+    why: Logs help reveal packets carrying impossible source addresses.
+    fix: Enable logging of impossible IPv4 sources.
+    fix_technical: Set net.ipv4.conf.all.log_martians to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.all.log_martians, value: "1" }
+  - id: ipv4-default-log-martians
+    title: Impossible IPv4 sources logged on new interfaces
+    why: New interfaces should log impossible source addresses.
+    fix: Enable martian-source logging for new interfaces.
+    fix_technical: Set net.ipv4.conf.default.log_martians to 1.
+    severity: 2
+    condition: { type: sysctl, key: net.ipv4.conf.default.log_martians, value: "1" }
+  - id: ipv6-all-redirects
+    title: IPv6 redirects disabled on existing interfaces
+    why: IPv6 redirects can change the route used by this machine.
+    fix: Disable IPv6 redirects.
+    fix_technical: Set net.ipv6.conf.all.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.all.accept_redirects, value: "0" }
+  - id: ipv6-default-redirects
+    title: IPv6 redirects disabled on new interfaces
+    why: New interfaces should not accept IPv6 route redirects.
+    fix: Disable IPv6 redirects for new interfaces.
+    fix_technical: Set net.ipv6.conf.default.accept_redirects to 0.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.default.accept_redirects, value: "0" }
+  - id: ipv6-all-source-route
+    title: IPv6 source routing disabled on existing interfaces
+    why: IPv6 routing headers can bypass expected paths.
+    fix: Disable IPv6 source routing.
+    fix_technical: Set net.ipv6.conf.all.accept_source_route to -1.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.all.accept_source_route, value: "-1" }
+  - id: ipv6-default-source-route
+    title: IPv6 source routing disabled on new interfaces
+    why: New interfaces should not accept source-routing headers.
+    fix: Disable IPv6 source routing for new interfaces.
+    fix_technical: Set net.ipv6.conf.default.accept_source_route to -1.
+    severity: 3
+    condition: { type: sysctl, key: net.ipv6.conf.default.accept_source_route, value: "-1" }
+  - id: protected-fifos
+    title: Sticky-directory FIFOs protected
+    why: A shared folder can contain attacker-owned pipes that receive unexpected writes.
+    fix: Enable FIFO protection.
+    fix_technical: Set fs.protected_fifos to 1 or 2.
+    severity: 3
+    condition: { type: sysctl_minimum, key: fs.protected_fifos, minimum: 1 }
+  - id: protected-regular
+    title: Sticky-directory regular files protected
+    why: A shared folder can contain attacker-owned files that receive unexpected writes.
+    fix: Enable regular-file protection.
+    fix_technical: Set fs.protected_regular to 1 or 2.
+    severity: 3
+    condition: { type: sysctl_minimum, key: fs.protected_regular, minimum: 1 }
+  - id: ssh-base-root-login
+    title: SSH root login disabled in the base configuration
+    why: Direct root login removes a separate account boundary. Match rules may override this base value.
+    fix: Disable root login in SSH and review any Match rules.
+    fix_technical: Set PermitRootLogin no in sshd_config and validate relevant Match contexts.
+    severity: 5
+    condition: { type: sshd_effective, setting: permitrootlogin, value: "no" }
+  - id: ssh-base-password-auth
+    title: SSH password login disabled in the base configuration
+    why: Password logins are exposed to guessing. Match rules may override this base value.
+    fix: Use SSH keys and disable password login after confirming key access.
+    fix_technical: Set PasswordAuthentication no in sshd_config and validate relevant Match contexts.
+    severity: 5
+    condition: { type: sshd_effective, setting: passwordauthentication, value: "no" }
+  - id: ssh-base-interactive-auth
+    title: SSH keyboard-interactive login disabled in the base configuration
+    why: Keyboard-interactive authentication can still prompt for a password. Match rules may override this base value.
+    fix: Disable keyboard-interactive login after confirming key access.
+    fix_technical: Set KbdInteractiveAuthentication no in sshd_config and validate relevant Match contexts.
+    severity: 5
+    condition: { type: sshd_effective, setting: kbdinteractiveauthentication, value: "no" }
+  - id: tmp-sticky-bit
+    title: Shared temporary folder has the sticky bit
+    why: The sticky bit prevents other users from removing files they do not own in a shared folder.
+    fix: Restore the sticky bit on the shared temporary folder.
+    fix_technical: Set mode 1777 or a stricter mode that retains the sticky bit on /tmp.
+    severity: 4
+    condition: { type: file_mode, path: /tmp, kind: directory, mode: 512, mask: 512 }
+  - id: passwd-owner
+    title: Account names file is owned by root
+    why: A non-root owner could change the list of system accounts.
+    fix: Restore root ownership of the account names file.
+    fix_technical: Set the owner UID of /etc/passwd to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/passwd, kind: regular, uid: 0 }
+  - id: group-owner
+    title: Group names file is owned by root
+    why: A non-root owner could change group membership.
+    fix: Restore root ownership of the group names file.
+    fix_technical: Set the owner UID of /etc/group to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/group, kind: regular, uid: 0 }
+  - id: shadow-owner
+    title: Password hash file is owned by root
+    why: A non-root owner could replace stored password hashes.
+    fix: Restore root ownership of the password hash file.
+    fix_technical: Set the owner UID of /etc/shadow to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/shadow, kind: regular, uid: 0 }
+  - id: sudoers-owner
+    title: Sudo policy file is owned by root
+    why: A non-root owner could change who may run privileged commands.
+    fix: Restore root ownership of the sudo policy file.
+    fix_technical: Set the owner UID of /etc/sudoers to 0.
+    severity: 5
+    condition: { type: file_owner, path: /etc/sudoers, kind: regular, uid: 0 }
+  - id: sudoers-mode
+    title: Sudo policy file is not writable by other users
+    why: Group or world write access could change privileged command rules.
+    fix: Remove group and world write permission from the sudo policy file.
+    fix_technical: Remove group and world write bits from /etc/sudoers.
+    severity: 5
+    condition: { type: file_mode, path: /etc/sudoers, kind: regular, mode: 0, mask: 18 }
+  - id: sudo-nopasswd
+    title: No passwordless sudo rule found in inspected policy files
+    why: A NOPASSWD rule or Defaults !authenticate can let an account run privileged commands without confirming its password.
+    fix: Review the rule and require a password when appropriate.
+    fix_technical: Review NOPASSWD tags and Defaults !authenticate in /etc/sudoers and supported include files; remove or narrow the rule only after checking operational needs.
+    severity: 5
+    condition: { type: sudo_nopasswd_absent }
+  - id: command-dir-usr-bin
+    title: /usr/bin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/bin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/bin, uid: 0 }
+  - id: command-dir-usr-sbin
+    title: /usr/sbin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/sbin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/sbin, uid: 0 }
+  - id: command-dir-usr-local-bin
+    title: /usr/local/bin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/local/bin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/local/bin, uid: 0 }
+  - id: command-dir-usr-local-sbin
+    title: /usr/local/sbin is controlled by root
+    why: A writable command path can let another account replace a program that an administrator runs.
+    fix: Review ownership and write permissions in this system command directory.
+    fix_technical: Ensure /usr/local/sbin and its direct entries are root-owned and not group- or world-writable; resolve any symlinks before treating this check as complete.
+    severity: 4
+    condition: { type: path_directory_integrity, path: /usr/local/sbin, uid: 0 }
+  - id: shared-memory-mount
+    title: Shared memory mount restricts device, privilege, and execution access
+    why: Programs and special files in a shared temporary mount can widen local attack paths.
+    fix: Review the shared memory mount options.
+    fix_technical: Inspect the exact /dev/shm mount and configure nodev,nosuid,noexec where supported.
+    severity: 4
+    condition: { type: mount_options, mountpoint: /dev/shm, options: [nodev, nosuid, noexec] }
+  - id: tmp-mount-noexec
+    title: Temporary folder mount blocks direct execution
+    why: Blocking direct execution adds a layer of protection to a dedicated temporary mount.
+    fix: Review the temporary folder mount options if it has its own mount.
+    fix_technical: Inspect an exact /tmp mount and configure noexec if compatible; the separate sticky-bit check remains valid when /tmp is not separately mounted.
+    severity: 3
+    condition: { type: mount_options, mountpoint: /tmp, options: [noexec] }
+
+  - id: apt-automatic-upgrades
+    title: Debian-family automatic package upgrades scheduled
+    why: Without a configured unattended-upgrade schedule, installed packages can miss fixes. This check does not prove that security origins are enabled or updates succeeded.
+    fix: Review the machine's unattended-upgrade package, APT periodic setting, and upgrade timer.
+    fix_technical: On Debian or Ubuntu, inspect unattended-upgrades, APT::Periodic::Unattended-Upgrade, and apt-daily-upgrade.timer; confirm the configured origins separately.
+    severity: 3
+    condition: { type: apt_automatic_updates }
+
+  - id: apt-security-origin
+    title: A security package origin is allowed for unattended upgrades
+    why: A scheduled updater may install no security fixes if its permitted package origins exclude security updates. This check only reviews a recognized effective origin pattern.
+    fix: Review which package origins unattended upgrades may use.
+    fix_technical: On Debian or Ubuntu, inspect apt-config dump and the effective Unattended-Upgrade::Allowed-Origins and Origins-Pattern entries. Confirm an active security repository and successful upgrades separately.
+    severity: 3
+    condition: { type: apt_security_origin_allowed }
+
+  - id: agent-path-integrity
+    title: The Agent executable search path is controlled by root
+    why: A writable directory in the Agent service PATH can allow another account to replace a command the Agent launches. This check covers the Agent process only, not users or sudo.
+    fix: Review the Agent service PATH and remove writable or untrusted directories.
+    fix_technical: Inspect the Agent service environment and the owner and write permissions of each PATH directory and its direct entries. Resolve symlinks before treating the result as complete.
+    severity: 4
+    condition: { type: agent_path_integrity, uid: 0 }

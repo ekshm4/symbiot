@@ -1,0 +1,50 @@
+{
+  "name": "config.get",
+  "title": "Read configuration",
+  "description": "Reads one section of the Agent's configuration.",
+  "technical": "Returns the effective merged config for the named section, after defaults and file overrides.",
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "section": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "section"
+    ]
+  },
+  "output_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "section": {
+        "type": "string"
+      },
+      "values": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "section",
+      "values"
+    ]
+  },
+  "effect": "read",
+  "category": "read",
+  "reversible": false,
+  "idempotent": true,
+  "timeout_ms": 30000,
+  "actors": [
+    "human",
+    "copilot",
+    "operator"
+  ],
+  "remote": true,
+  "dry_run": false,
+  "since": "0.1.0"
+}

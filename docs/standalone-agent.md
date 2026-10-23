@@ -6,16 +6,27 @@ computer. Every Agent keeps its own encrypted data and persistent identity.
 
 ## Build and install
 
+Clone only the Agent branch when building on a computer that does not need the desktop source:
+
+~~~sh
+git clone --single-branch --branch gpt/standalone-agent https://github.com/ekshm4/symbiot.git symbiot-gpt-agent
+cd symbiot-gpt-agent
+~~~
+
+This branch is a copy of the Agent from `gpt/frontend-replacement`; it does not move or remove the Agent from that branch. Its package includes the Agent and CLI, not the desktop App.
+
 Build the probes and Agent in this GPT checkout:
 
 ~~~sh
 cd agent/symbiotd-ebpf
-cargo +nightly build --offline --release
+cargo +nightly build --release
 cd ../symbiotd
-cargo build --offline --release --features ebpf
+cargo build --release --features ebpf
 cd ../..
 python3 packaging/gpt/build.py
 ~~~
+
+Use --offline on the Cargo commands only when dependencies are already cached.
 
 The packaging machine needs Rust build tools, the nightly eBPF toolchain, Debian
 package tools including `dpkg-shlibdeps` (`dpkg-dev`), and the eBPF build
@@ -102,7 +113,7 @@ Each monitored Linux PC runs its own Agent and keeps its own encrypted data. The
    ~~~
 
    Replace 22 if needed. You should see symbiot-gpt among the groups and socket-ok. The app ignores custom SSH configuration and aliases (-F /dev/null); use a default OpenSSH key or load your chosen key into ssh-agent. Resolve password or host-key prompts in OpenSSH first.
-2. In **Settings → General → Monitoring → Monitored machines**, add the remote PC's name, actual hostname or IP, SSH account and port. Save, then choose **Connect**. Saving alone does not connect. Use the machine menu to switch between that PC and This PC.
+2. In **Settings → General → Monitoring → Computers & connection → Add a computer**, add the remote PC's name, actual hostname or IP, SSH account and port. Save, then choose **Connect**. Saving alone does not connect. Use the machine menu to switch between that PC and This PC.
 3. Check the selected machine's name and SSH identity before reviewing data or confirming an action. Each Agent owns its events, plans and audit records. The desktop keeps the assistant conversation locally for each machine.
 
 The app runs only /usr/lib/symbiot-gpt/symbiotd --relay remotely. That relay opens /run/symbiot-gpt/symbiotd.sock; it does not start another Agent. The SSH account's Unix-socket permissions still apply. The main PC's private temporary socket is removed when the connection closes.

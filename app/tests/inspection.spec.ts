@@ -15,9 +15,10 @@ test('inspection separates observed traffic from opt-in proxy captures',async({p
  await page.goto('/');await nav(page,'Deep inspection');
  await expect(page.getByText('firefox',{exact:true}).first()).toBeVisible();
  await expect(page.getByText('example.test',{exact:true}).first()).toBeVisible();
+ await expect(page.getByText('Observed destinations: 1; identified apps: 1; domains: 1; marked for review: 1',{exact:false})).toBeVisible();
  await page.getByRole('tab',{name:'Proxy HTTP'}).click();
  await expect(page.getByText('Listening on http://127.0.0.1:45678',{exact:false})).toBeVisible();
  await expect(page.getByText('GET',{exact:true}).first()).toBeVisible();
  await page.getByRole('tab',{name:'TLS tunnels'}).click();
- await expect(page.getByText('configure the app or browser on this Agent machine',{exact:false})).toBeVisible();
+ await expect(page.getByText('keep the app or browser on this Agent machine configured with proxy 127.0.0.1:45678',{exact:false})).toBeVisible();
 });

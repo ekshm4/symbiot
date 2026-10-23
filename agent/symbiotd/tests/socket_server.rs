@@ -2462,6 +2462,75 @@ fn normalized_event_categories_replay_the_same_rules_as_live_detection() {
 }
 
 #[test]
+fn every_normalized_category_type_replays_the_same_rule_as_live_detection() {
+    let r = start("all-normalized-types-replay");
+    let categories = [
+        "process", "network", "dns", "file", "syscall", "device", "authentication",
+        "iam", "package", "configuration", "vulnerability", "secret", "malware",
+        "host", "container", "log", "web", "ml", "action", "ai", "agent", "cloud",
+    ];
+    let mut yaml = String::new();
+    let mut cases = Vec::new();
+    for category in categories {
+        let types = symbiotd::normalize::allowed_types(category).unwrap();
+        assert!(!types.is_empty());
+        for etype in types {
+            let id = format!("matrix.{category}.{etype}");
+            yaml.push_str(&format!("- id: {id}\n  category: {category}\n  match: {{ field: event.type, op: eq, value: {etype} }}\n  output: {{ severity: 3, category: intrusion }}\n"));
+            cases.push((category, *etype, id));
+        }
+    }
+    assert_eq!(cases.len(), 61, "review the matrix when normalized types change");
+    assert!(cases.len() <= symbiotd::replay::MAX_EVENTS as usize);
+    assert!(cases.len() <= symbiotd::replay::MAX_RULES);
+    let (parsed, disabled) = symbiotd::rules::parse_rules(&yaml, "all-types.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let normalizer = symbiotd::normalize::Normalizer::new("all-types-agent", "test", "matrix-host", 0);
+    let mut events = Vec::new();
+    for (index, (category, etype, _)) in cases.iter().enumerate() {
+        let event = json!({
+            "@timestamp":format!("2026-10-20T10:{:02}:{:02}Z", index / 60, index % 60),
+            "event":{"kind":"event","category":category,"type":etype,"action":"matrix","module":"test"}
+        });
+        events.push(normalizer.normalize(event, "2026-10-20T10:00:00Z").unwrap());
+    }
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let mut live_ids = Vec::new();
+    for event in &events {
+        for alert in symbiotd::alert::detect_at(
+            &mut live, &rules, &lists, std::slice::from_ref(event), "all-types-agent",
+            event["@timestamp"].as_str().unwrap(), None,
+        ) {
+            live_ids.push(alert["detector"]["id"].as_str().unwrap().to_owned());
+        }
+    }
+    live_ids.sort();
+    let mut expected: Vec<String> = cases.iter().map(|(_, _, id)| id.clone()).collect();
+    expected.sort();
+    assert_eq!(live_ids, expected);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:matrix");
+    let first = call(&mut client, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut client, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], cases.len());
+    assert_eq!(first["result"]["generated_alert_count"], cases.len());
+    assert_eq!(first["result"]["side_effects"], false);
+    let mut replay_ids: Vec<String> = first["result"]["alerts"].as_array().unwrap().iter()
+        .map(|alert| alert["rule_id"].as_str().unwrap().to_owned()).collect();
+    replay_ids.sort();
+    assert_eq!(replay_ids, live_ids);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
 fn rules_replay_includes_active_unverified_ioc_preview_without_alert_side_effects() {
     let r = start("ioc-preview");
     r.store.lock().unwrap().insert_batch(&[

@@ -5,8 +5,7 @@ export default function MachinesPanel({machines,target,snapshot,onSave,onConnect
  const[draft,setDraft]=useState({name:'',host:'',user:'',port:'22'}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const connect=async(next:MachineTarget)=>{setError('');setBusy(true);try{await onConnect(next)}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}};
  const save=(e:React.FormEvent)=>{e.preventDefault();try{const machine=validateMachine({id:crypto.randomUUID(),name:draft.name,target:{kind:'ssh',host:draft.host.trim(),user:draft.user.trim(),port:Number(draft.port)}});onSave([...machines,machine]);setDraft({name:'',host:'',user:'',port:'22'});setError('')}catch(e){setError(e instanceof Error?e.message:String(e))}};
- return <div className="settings-help" aria-label="Monitored machines"><h3>Monitored machines</h3><p>Install the standalone symbiot-gpt-agent package on each Linux computer. This desktop connects through SSH; the Agent needs no public API port.</p>
- <p role="status">Selected: <strong>{target.kind==='local'?'This PC':target.user+'@'+target.host+':'+target.port}</strong> · {snapshot.connection}</p>
+ return <div className="monitor-machines" aria-label="Monitored machines"><h3>Saved computers</h3><p>Connect to this PC or a Linux computer running the standalone Agent over SSH.</p>
  {error&&<p role="alert" className="settings-notice error">{error}</p>}
  {target.kind==='ssh'&&isHostKeyVerificationFailure(snapshot.error)&&<div role="alert" className="settings-notice error"><strong>Verify this computer's SSH identity</strong><p>The saved SSH host key is new or changed, so Symbiot stopped reconnecting. Confirm the computer's current host fingerprint through a trusted route to that computer or its administrator. Update this PC's OpenSSH trusted host key only after it matches, then choose Connect again. Symbiot will never accept a changed key for you.</p></div>}
  <div className="settings-actions"><button className="ek-btn" data-variant="secondary" disabled={busy||target.kind==='local'&&snapshot.connection==='connected'} onClick={()=>void connect(LOCAL)}>Connect to this PC</button></div>
@@ -18,6 +17,5 @@ export default function MachinesPanel({machines,target,snapshot,onSave,onConnect
  <label className="settings-field"><span>SSH port</span><input aria-label="SSH port" type="number" min={1} max={65535} required value={draft.port} onChange={e=>setDraft({...draft,port:e.target.value})}/></label>
  <p>Verify the host fingerprint and key login with SSH in your normal terminal first. Use a standard SSH key or a key loaded into your SSH agent. Passwords and private keys are never saved here. Custom SSH aliases and jump hosts are not used.</p><p>The remote account must belong to the symbiot-gpt group, and allow the installed Agent relay command.</p>
  <button className="ek-btn" data-variant="primary" type="submit">Save computer</button></form></details>
- <p>Forget removes a saved entry. To revoke remote access, remove the SSH key or Agent group access on that computer.</p>
- <p>Changing machines clears the displayed observations and AI conversation. Finish or close any terminal command first. The terminal itself belongs to this PC.</p></div>
+ <p className="settings-footnote">Changing computers clears the displayed observations and AI conversation. Close any terminal command first; the terminal belongs to this PC. Forget only removes the saved entry. To revoke access, remove SSH key or Agent group access on that computer.</p></div>
 }

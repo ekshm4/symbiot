@@ -40,3 +40,56 @@
 .settings-empty{text-align:center;padding:40px 20px;color:var(--text-tertiary);border:1px dashed var(--gray-6);border-radius:var(--sym-r)}
 .settings-footnote{font-size:11px!important;line-height:1.6!important;margin-top:20px!important;color:var(--text-tertiary)!important}
 @media(max-width:900px){.settings-page{padding:24px 20px 60px}.settings-field{gap:16px}.settings-heading{gap:12px}}
+
+/* Monitoring keeps the current Agent visible while related tools stay in focused sections. */
+.monitor-settings{padding:0 20px 20px}
+.monitor-overview{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:19px 0 17px}
+.monitor-overview-main{min-width:0}
+.monitor-overline{display:block;color:var(--text-tertiary);font:11px var(--sym-lab);text-transform:uppercase;letter-spacing:.06em}
+.monitor-overview-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:5px 0}
+.monitor-overview-title h3{font-size:17px;margin:0;overflow-wrap:anywhere}
+.monitor-overview p{font-size:12px;margin:0;overflow-wrap:anywhere}
+.monitor-connection-error{color:var(--error-text)!important;margin-top:7px!important}
+.monitor-status{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 9px;background:var(--gray-3);color:var(--text-secondary);font-size:11px;white-space:nowrap}
+.monitor-status::before{content:"";height:6px;width:6px;border-radius:50%;background:currentColor}
+.monitor-status[data-state="connected"]{background:var(--success-bg);color:var(--success-text)}
+.monitor-status[data-state="offline"]{background:var(--error-bg);color:var(--error-text)}
+.monitor-profile{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--black-a8)}
+.monitor-profile strong{display:block;font-size:12px;font-weight:500}
+.monitor-profile small{display:block;color:var(--text-tertiary);font-size:11px;line-height:1.45;margin-top:3px}
+.monitor-profile select,.monitor-geo-field input{font:inherit;font-size:12px;color:var(--text-primary);background:var(--sym-bg);border:0;box-shadow:0 0 0 1px var(--black-a8);border-radius:6px;padding:8px 10px;min-height:34px}
+.monitor-profile select{width:220px;max-width:48%}
+.monitor-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:5px;align-items:start}
+.monitor-detail{min-width:0;border-radius:var(--sym-r);box-shadow:0 0 0 1px var(--black-a8);background:var(--sym-bg)}
+.monitor-detail[open]{grid-column:1/-1}
+.monitor-detail>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 16px;cursor:pointer}
+.monitor-detail>summary::-webkit-details-marker{display:none}
+.monitor-detail>summary:hover{background:var(--black-a4)}
+.monitor-detail-copy{min-width:0}
+.monitor-detail-copy strong{display:block;font-size:12px;font-weight:500}
+.monitor-detail-copy small{display:block;font-size:11px;color:var(--text-tertiary);line-height:1.45;margin-top:3px}
+.monitor-chevron{flex:none;color:var(--text-tertiary);font-size:18px;line-height:1;transition:transform 160ms var(--ease-out)}
+.monitor-detail[open] .monitor-chevron{transform:rotate(180deg)}
+.monitor-detail-body{padding:4px 16px 16px;border-top:1px solid var(--black-a8)}
+.monitor-detail-body>section{padding:14px 0;border-bottom:1px solid var(--black-a8)}
+.monitor-detail-body>section:last-child{border-bottom:0}
+.monitor-detail-body h3{margin:0 0 7px}
+.monitor-detail-body h4{font-size:12px;font-weight:500;margin:0 0 8px}
+.monitor-subsection{padding:15px 0;border-top:1px solid var(--black-a8)}
+.monitor-facts{margin:8px 0}
+.monitor-facts>div{display:grid;grid-template-columns:minmax(100px,25%) 1fr;gap:12px;padding:6px 0;font-size:12px}
+.monitor-facts dt{color:var(--text-tertiary)}
+.monitor-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.monitor-facts code{font:11px var(--font-mono);overflow-wrap:anywhere}
+.monitor-count{font-size:11px;font-weight:400;color:var(--text-tertiary)}
+.monitor-client{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;font-size:12px}
+.monitor-geo-field{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:15px 0 10px;font-size:12px}
+.monitor-geo-field input{width:min(340px,65%);min-width:0}
+.monitor-machines{padding:12px 0}
+.monitor-machines h3{margin:0}
+.monitor-machines .settings-endpoint{box-shadow:0 0 0 1px var(--black-a8);background:var(--sym-panel);margin-top:10px}
+.monitor-machines .settings-editor{margin:10px 0;box-shadow:0 0 0 1px var(--black-a8)}
+.monitor-machines>details{margin-top:12px}
+.monitor-machines>details>summary{cursor:pointer;font-size:12px;font-weight:500}
+.monitor-machines .settings-field{padding:10px 16px;min-height:56px}
+@media(max-width:700px){.monitor-sections{grid-template-columns:1fr}.monitor-detail[open]{grid-column:auto}.monitor-overview{align-items:flex-start;flex-direction:column}.monitor-profile{align-items:flex-start;flex-direction:column}.monitor-profile select{width:100%;max-width:100%}.monitor-geo-field{align-items:flex-start;flex-direction:column}.monitor-geo-field input{width:100%}}

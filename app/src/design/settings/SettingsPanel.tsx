@@ -150,7 +150,7 @@ export default function SettingsPanel({ monitoring, settings, onChange, onClearC
         <Field label="Experience" description="Pro reveals more technical detail."><select value={settings.appearance.mode} onChange={e => appearance({ mode: e.target.value as 'Simple' | 'Pro' })}><option value="Simple">Simple</option><option value="Pro">Expert</option></select></Field>
         <Field label="Expanded sidebar"><input type="checkbox" checked={settings.appearance.sidebar} onChange={e => appearance({ sidebar: e.target.checked })} /></Field>
       </Group>
-      <Group title="Monitoring" description="Monitoring follows the connected Agent. Start symbiotd to capture real activity; offline mode shows only the last received snapshot.">{monitoring}</Group>
+      <Group title="Monitoring" description="Manage the connected computer, capture, and Agent tools.">{monitoring}</Group>
       <Group title="Keyboard & accessibility"><div className="settings-help"><p><kbd>Ctrl / ⌘ K</kbd> Search screens and actions</p><p><kbd>Ctrl / ⌘ ,</kbd> Open Settings</p><p><kbd>Esc</kbd> Dismiss overlays</p><p>Reduced motion follows your operating system. Globe rotation and animated counters respect that preference.</p></div></Group>
     </>}
     {tab === 'endpoints' && <>

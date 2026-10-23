@@ -112,6 +112,7 @@ pub enum Leaf {
     },
     SudoNopasswdAbsent,
     AptAutomaticUpdates,
+    AptSecurityOriginAllowed,
     AgentPathIntegrity {
         uid: u32,
     },
@@ -224,6 +225,7 @@ fn validate_condition(condition: &Condition, depth: usize) -> Result<(), String>
             }
             Leaf::SudoNopasswdAbsent
             | Leaf::AptAutomaticUpdates
+            | Leaf::AptSecurityOriginAllowed
             | Leaf::AgentPathIntegrity { .. } => {}
             Leaf::MountOptions {
                 mountpoint,
@@ -521,9 +523,12 @@ impl Probe for HostProbe {
                 Self::run("/usr/bin/systemctl", &["is-system-running"])?
             }
             "sshd -T" => Self::run("/usr/sbin/sshd", &["-T"])?,
+            "apt-config dump" => Self::run("/usr/bin/apt-config", &["dump"])?,
             _ => return Err("Command is not in the read-only allowlist".into()),
         };
-        if output.is_empty() || (!success && matches!(command, "uname -r" | "sshd -T")) {
+        if output.is_empty()
+            || (!success && matches!(command, "uname -r" | "sshd -T" | "apt-config dump"))
+        {
             Err("Command output is unavailable".into())
         } else {
             Ok(output)
@@ -900,6 +905,88 @@ fn apt_automatic_updates(root: &Path, probe: &dyn Probe) -> (Outcome, Option<Str
             }
             (Outcome::Passed, None)
         }
+    }
+}
+
+/// Reviews only the effective unattended-upgrades origin allowlist. A matching
+/// pattern is configuration evidence, not proof a matching repository exists or
+/// that an upgrade has succeeded.
+fn apt_security_origin_allowed(root: &Path, probe: &dyn Probe) -> (Outcome, Option<String>) {
+    if std::env::var_os("APT_CONFIG").is_some() {
+        return (
+            Outcome::Unknown,
+            Some("APT_CONFIG may override the default configuration".into()),
+        );
+    }
+    let (distro, _) = match release_identity(root) {
+        Ok(identity) => identity,
+        Err(reason) => return (Outcome::Unknown, Some(reason)),
+    };
+    if !matches!(distro.as_str(), "debian" | "ubuntu") {
+        return (
+            Outcome::Unknown,
+            Some("Security APT origins are only checked on Debian-family systems".into()),
+        );
+    }
+    let output = match probe.command("apt-config dump") {
+        Ok(output) => output,
+        Err(reason) => return (Outcome::Unknown, Some(reason)),
+    };
+    if output.len() > MAX_READ_BYTES as usize || output.lines().count() > 4_096 {
+        return (
+            Outcome::Unknown,
+            Some("Effective APT configuration exceeds the review limit".into()),
+        );
+    }
+    let assignment = regex::Regex::new(
+        r#"(?i)^Unattended-Upgrade::(Allowed-Origins|Origins-Pattern)::\s+"([^"]{0,512})";\s*$"#,
+    )
+    .expect("fixed unattended-upgrades origin pattern");
+    let mut seen = false;
+    let mut allowed = false;
+    for line in output.lines() {
+        let line = line.trim();
+        if !line
+            .to_ascii_lowercase()
+            .starts_with("unattended-upgrade::allowed-origins::")
+            && !line
+                .to_ascii_lowercase()
+                .starts_with("unattended-upgrade::origins-pattern::")
+        {
+            continue;
+        }
+        let Some(fields) = assignment.captures(line) else {
+            return (
+                Outcome::Unknown,
+                Some("Effective APT security origin entry is unsupported".into()),
+            );
+        };
+        seen = true;
+        let value = fields[2].trim();
+        allowed |= if distro == "ubuntu" && fields[1].eq_ignore_ascii_case("Allowed-Origins") {
+            value.eq_ignore_ascii_case("${distro_id}:${distro_codename}-security")
+        } else if distro == "debian" && fields[1].eq_ignore_ascii_case("Origins-Pattern") {
+            value.eq_ignore_ascii_case(
+                "origin=Debian,codename=${distro_codename},label=Debian-Security",
+            ) || value.eq_ignore_ascii_case(
+                "origin=Debian,codename=${distro_codename}-security,label=Debian-Security",
+            )
+        } else {
+            false
+        };
+    }
+    if allowed {
+        (Outcome::Passed, Some("A standard security origin is allowed in effective unattended-upgrades configuration; repository availability and successful upgrades are not verified".into()))
+    } else if seen {
+        (
+            Outcome::Unknown,
+            Some("No supported Debian or Ubuntu security origin pattern was found".into()),
+        )
+    } else {
+        (
+            Outcome::Unknown,
+            Some("Effective unattended-upgrades origin entries are unavailable".into()),
+        )
     }
 }
 
@@ -1301,6 +1388,7 @@ fn evaluate_leaf(leaf: &Leaf, root: &Path, probe: &dyn Probe) -> (Outcome, Optio
         }
         Leaf::SudoNopasswdAbsent => sudo_nopasswd_result(root),
         Leaf::AptAutomaticUpdates => apt_automatic_updates(root, probe),
+        Leaf::AptSecurityOriginAllowed => apt_security_origin_allowed(root, probe),
         Leaf::AgentPathIntegrity { uid } => match std::env::var("PATH") {
             Ok(path) => agent_path_integrity(root, &path, *uid),
             Err(_) => (Outcome::Unknown, Some("Agent PATH is unavailable".into())),
@@ -1501,7 +1589,7 @@ pub fn preview(policy: &Policy, root: &Path) -> Value {
 
 pub const BUILTIN_PREVIEW_YAML: &str = include_str!("../policies/builtin/linux-preview.yml");
 
-/// A deliberately incomplete built-in preview. Its 49 checks cover SSH base, sudoers metadata, kernel,
+/// A deliberately incomplete built-in preview. Its 50 checks cover SSH base, sudoers metadata, kernel,
 /// network, and account files, but not the other required baseline domains.
 pub fn preview_builtin() -> Result<Value, String> {
     let policy = parse(BUILTIN_PREVIEW_YAML)?;
@@ -1509,7 +1597,7 @@ pub fn preview_builtin() -> Result<Value, String> {
     result["coverage"] = json!("partial_baseline");
     result["minimum_full_baseline_checks"] = json!(30);
     result["observed_at"] = json!(crate::normalize::now_rfc3339());
-    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag and !authenticate scanning, four fixed system command directories, the Agent service PATH, exact /dev/shm and /tmp mount options, and Debian-family automatic-upgrade scheduling evidence. Connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, other users' PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
+    result["reason"] = json!("This preview covers SSH base settings, /tmp, kernel, network, account-file ownership, sudoers file metadata, bounded NOPASSWD-tag and !authenticate scanning, four fixed system command directories, the Agent service PATH, exact /dev/shm and /tmp mount options, and Debian-family automatic-upgrade scheduling and recognized security-origin configuration evidence. Repository availability, successful upgrades, connection-specific SSH Match rules, firewall, other update mechanisms, unsupported sudo policy syntax, other users' PATH entries, and other mount contexts are still missing, so saved previews remain partial and cannot establish a full Config Check score or passing assessment.");
     result["counts_as_pass"] = json!(false);
     Ok(result)
 }
@@ -1901,7 +1989,7 @@ checks:
             assert!(rows.iter().all(|row| row["status"] == "partial"
                 && row["coverage"] == "partial_baseline"
                 && row["counts_as_pass"] == false));
-            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 49);
+            assert_eq!(rows[0]["result"]["checks"].as_array().unwrap().len(), 50);
             assert_eq!(rows[0]["policy_digest"].as_str().unwrap().len(), 64);
             module
                 .put("history", &json!({"next_id":"invalid","runs":[]}))
@@ -2188,8 +2276,72 @@ checks:
         assert!(matches!(result(), Outcome::Unknown));
         std::os::unix::fs::symlink("/etc/passwd", &setting).unwrap();
         assert!(matches!(result(), Outcome::Unknown));
+        let debian_next = "Unattended-Upgrade::Origins-Pattern:: \"origin=Debian,codename=${distro_codename}-security,label=Debian-Security\";";
+        assert!(matches!(
+            apt_security_origin_allowed(&root, &OriginProbe(debian_next)).0,
+            Outcome::Passed
+        ));
+        let wrong_key = "Unattended-Upgrade::Allowed-Origins:: \"origin=Debian,codename=${distro_codename},label=Debian-Security\";";
+        assert!(matches!(
+            apt_security_origin_allowed(&root, &OriginProbe(wrong_key)).0,
+            Outcome::Unknown
+        ));
         fs::write(root.join("etc/os-release"), "ID=fedora\nVERSION_ID=41\n").unwrap();
         assert!(matches!(result(), Outcome::Unknown));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    struct OriginProbe(&'static str);
+    impl Probe for OriginProbe {
+        fn service(&self, _: &str, _: &str) -> Result<bool, String> {
+            Err("No service probe".into())
+        }
+        fn package(&self, _: &str) -> Result<bool, String> {
+            Err("No package probe".into())
+        }
+        fn command(&self, command: &str) -> Result<String, String> {
+            assert_eq!(command, "apt-config dump");
+            Ok(self.0.into())
+        }
+    }
+
+    #[test]
+    fn apt_security_origin_requires_a_recognized_effective_pattern() {
+        let root =
+            std::env::temp_dir().join(format!("symbiot-config-apt-origin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        fs::write(root.join("etc/os-release"), "ID=ubuntu\nVERSION_ID=24.04\n").unwrap();
+        let ordinary = "Unattended-Upgrade::Allowed-Origins \"\";\nUnattended-Upgrade::Allowed-Origins:: \"${distro_id}:${distro_codename}\";";
+        let security =
+            "Unattended-Upgrade::Allowed-Origins:: \"${distro_id}:${distro_codename}-security\";";
+        assert!(matches!(
+            apt_security_origin_allowed(&root, &OriginProbe(ordinary)).0,
+            Outcome::Unknown
+        ));
+        assert!(matches!(
+            apt_security_origin_allowed(&root, &OriginProbe(security)).0,
+            Outcome::Passed
+        ));
+        assert!(matches!(
+            apt_security_origin_allowed(
+                &root,
+                &OriginProbe("Unattended-Upgrade::Allowed-Origins:: broken;")
+            )
+            .0,
+            Outcome::Unknown
+        ));
+        fs::write(root.join("etc/os-release"), "ID=debian\nVERSION_ID=12\n").unwrap();
+        let debian = "Unattended-Upgrade::Origins-Pattern:: \"origin=Debian,codename=${distro_codename},label=Debian-Security\";";
+        assert!(matches!(
+            apt_security_origin_allowed(&root, &OriginProbe(debian)).0,
+            Outcome::Passed
+        ));
+        fs::write(root.join("etc/os-release"), "ID=fedora\nVERSION_ID=41\n").unwrap();
+        assert!(matches!(
+            apt_security_origin_allowed(&root, &OriginProbe(security)).0,
+            Outcome::Unknown
+        ));
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2259,9 +2411,9 @@ checks:
     #[test]
     fn builtin_subset_is_valid_and_never_reports_a_full_score() {
         let policy = parse(BUILTIN_PREVIEW_YAML).unwrap();
-        assert_eq!(policy.checks.len(), 49);
+        assert_eq!(policy.checks.len(), 50);
         let result = preview_builtin().unwrap();
-        assert_eq!(result["checks"].as_array().unwrap().len(), 49);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 50);
         assert_eq!(result["coverage"], "partial_baseline");
         assert_eq!(result["counts_as_pass"], false);
         assert_eq!(result["minimum_full_baseline_checks"], 30);

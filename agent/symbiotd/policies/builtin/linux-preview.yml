@@ -340,6 +340,14 @@ checks:
     severity: 3
     condition: { type: apt_automatic_updates }
 
+  - id: apt-security-origin
+    title: A security package origin is allowed for unattended upgrades
+    why: A scheduled updater may install no security fixes if its permitted package origins exclude security updates. This check only reviews a recognized effective origin pattern.
+    fix: Review which package origins unattended upgrades may use.
+    fix_technical: On Debian or Ubuntu, inspect apt-config dump and the effective Unattended-Upgrade::Allowed-Origins and Origins-Pattern entries. Confirm an active security repository and successful upgrades separately.
+    severity: 3
+    condition: { type: apt_security_origin_allowed }
+
   - id: agent-path-integrity
     title: The Agent executable search path is controlled by root
     why: A writable directory in the Agent service PATH can allow another account to replace a command the Agent launches. This check covers the Agent process only, not users or sudo.

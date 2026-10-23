@@ -96,7 +96,7 @@ def main(deb):
                       'NOT_AUTHENTICATED', 'not_admitted', 'never')
                 probe.hello()
                 preview = probe.call('tools.call', {'tool': 'config_check.preview', 'args': {}})
-                assert len(preview['result']['checks']) == 49 and preview['result']['counts_as_pass'] is False, preview
+                assert len(preview['result']['checks']) == 50 and preview['result']['counts_as_pass'] is False, preview
                 print('packaged pre-handshake refusal and bounded preview: passed', flush=True)
             finally:
                 probe.close()

@@ -561,14 +561,29 @@ pub fn preview(section: &str, current: &Value, expected_generation: &str, change
     let allowed: &[&str]=match section { "capture"=>&["queue_capacity","rate_limit_eps","burst","include_loopback","network","device","limits"], "storage"=>&["path","events_max_days","events_max_gb"], "api"=>&["socket","max_clients"], _=>return Err("Only capture, storage, and api sections can be previewed".into()) };
     for (key,value) in patch {
         if !allowed.contains(&key.as_str()) { return Err(format!("Unknown {section} setting: {key}")); }
-        if key=="network" || key=="device" || key=="limits" {
-            let nested=value.as_object().ok_or_else(||format!("{key} changes must be an object"))?;
-            let valid=match key.as_str(){"network"=>nested.iter().all(|(k,v)| (k=="enabled"||k=="include_loopback")&&v.is_boolean()),"device"=>nested.iter().all(|(k,v)| k=="enabled"&&v.is_boolean()),_=>nested.iter().all(|(k,v)| crate::budget::ALL_SOURCES.iter().any(|s|s.config_key()==k.as_str())&&v.as_u64().is_some())};
-            if !valid { return Err(format!("Invalid values in {key} changes")); }
-        } else {
-            let old=&candidate[key];
-            let kind=if old.is_boolean(){value.is_boolean()}else if old.is_string(){value.as_str().is_some_and(|s|s.len()<=4096)}else if key=="max_clients"{value.as_u64().is_some_and(|n|(1..=1000).contains(&n))}else{value.as_u64().is_some()};
-            if !kind { return Err(format!("Invalid value type or range for {key}")); }
+        let valid=match key.as_str() {
+            "network" => value.as_object().is_some_and(|nested| nested.iter().all(|(k,v)| (k=="enabled"||k=="include_loopback")&&v.is_boolean())),
+            "device" => value.as_object().is_some_and(|nested| nested.iter().all(|(k,v)| k=="enabled"&&v.is_boolean())),
+            "limits" => value.as_object().is_some_and(|nested| nested.iter().all(|(k,v)| {
+                crate::budget::ALL_SOURCES.iter().any(|s|s.config_key()==k.as_str())
+                    && v.as_u64().is_some_and(|n|(crate::budget::EPS_MIN..=crate::budget::EPS_MAX).contains(&n))
+            })),
+            "queue_capacity" | "rate_limit_eps" | "burst" =>
+                value.as_u64().is_some_and(|n|n>0 && n<=i64::MAX as u64 && usize::try_from(n).is_ok()),
+            "events_max_days" | "events_max_gb" =>
+                value.as_u64().is_some_and(|n|u32::try_from(n).is_ok()),
+            "max_clients" => value.as_u64().is_some_and(|n|(1..=1000).contains(&n)),
+            "path" | "socket" => value.as_str().is_some_and(|s|!s.is_empty() && s.len()<=4096),
+            "include_loopback" => value.is_boolean(),
+            _ => false,
+        };
+        if !valid { return Err(format!("Invalid value type or range for {key}")); }
+    }
+    if section=="capture" {
+        let top=patch.get("include_loopback");
+        let nested=patch.get("network").and_then(|v|v.get("include_loopback"));
+        if top.is_some() && nested.is_some() && top!=nested {
+            return Err("Conflicting include_loopback values in capture and capture.network".into());
         }
     }
     if let Some(obj)=candidate.as_object_mut() {
@@ -578,13 +593,18 @@ pub fn preview(section: &str, current: &Value, expected_generation: &str, change
             } else { obj.insert(key.clone(),value.clone()); }
         }
     }
+    if section=="capture" {
+        if let Some(loopback)=patch.get("include_loopback").or_else(||patch.get("network").and_then(|v|v.get("include_loopback"))) {
+            candidate["include_loopback"]=loopback.clone();
+            candidate["network"]["include_loopback"]=loopback.clone();
+        }
+    }
     fn redact(v:&Value,key:&str)->Value {
         if ["password","secret","token","private_key","credential"].iter().any(|needle|key.to_lowercase().contains(needle)) { return json!("<redacted>"); }
         match v { Value::Object(o)=>Value::Object(o.iter().map(|(k,v)|(k.clone(),redact(v,k))).collect()), Value::Array(a)=>Value::Array(a.iter().map(|v|redact(v,"")).collect()), _=>v.clone() }
     }
     Ok(json!({"section":section,"generation":generation,"changes":redact(changes,""),"before":redact(current_values,""),"after":redact(&candidate,""),"origins":current["origins"][section],"writes":false,"applies":false}))
 }
-
 
 #[cfg(test)]
 mod reliability_preview_tests {
@@ -606,6 +626,40 @@ mod reliability_preview_tests {
   let result=preview("capture",&snapshot,generation,&serde_json::json!({"queue_capacity":2048})).unwrap();
   assert_eq!(result["before"]["queue_capacity"],original); assert_eq!(result["after"]["queue_capacity"],2048); assert_eq!(result["writes"],false); assert_eq!(result["applies"],false); assert_eq!(snapshot["capture"]["queue_capacity"],original);
   assert!(preview("capture",&snapshot,"sha256:stale",&serde_json::json!({"queue_capacity":2048})).is_err());
+ }
+ #[test]
+ fn preview_rejects_values_that_runtime_clamps_or_truncates() {
+  let snapshot=snapshot(&Config::default());
+  let generation=snapshot["generation"].as_str().unwrap();
+  for (section, changes) in [
+   ("capture", json!({"queue_capacity":0})),
+   ("capture", json!({"rate_limit_eps":0})),
+   ("capture", json!({"burst":0})),
+   ("capture", json!({"queue_capacity":9223372036854775808u64})),
+   ("capture", json!({"limits":{"network_eps":99}})),
+   ("capture", json!({"limits":{"network_eps":100001}})),
+   ("storage", json!({"events_max_days":4294967296u64})),
+   ("storage", json!({"events_max_gb":4294967296u64})),
+   ("storage", json!({"path":""})),
+   ("api", json!({"socket":""})),
+  ] {
+   assert!(preview(section,&snapshot,generation,&changes).is_err(),"{section}: {changes}");
+  }
+  assert_eq!(snapshot["capture"]["queue_capacity"],50_000);
+ }
+ #[test]
+ fn preview_keeps_loopback_aliases_consistent() {
+  let snapshot=snapshot(&Config::default());
+  let generation=snapshot["generation"].as_str().unwrap();
+  for changes in [json!({"include_loopback":true}),json!({"network":{"include_loopback":true}})] {
+   let result=preview("capture",&snapshot,generation,&changes).unwrap();
+   assert_eq!(result["after"]["include_loopback"],true);
+   assert_eq!(result["after"]["network"]["include_loopback"],true);
+   assert_eq!(result["writes"],false);
+   assert_eq!(result["applies"],false);
+  }
+  assert!(preview("capture",&snapshot,generation,&json!({"include_loopback":true,"network":{"include_loopback":false}})).is_err());
+  assert_eq!(snapshot["capture"]["include_loopback"],false);
  }
  #[test]
  fn preview_rejects_unknown_and_invalid_changes() {

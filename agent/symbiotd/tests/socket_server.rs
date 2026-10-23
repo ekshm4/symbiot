@@ -2337,6 +2337,39 @@ fn built_in_config_preview_is_bounded_read_only_and_non_passing_over_socket() {
 }
 
 #[test]
+fn effective_config_preview_rejects_clamped_values_and_leaves_agent_unchanged() {
+    let r = start("effective-config-preview");
+    r.write.lock().unwrap().effective_config = symbiotd::config::snapshot(&symbiotd::config::Config::default());
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut c = connect(&r);
+    hello_as(&mut c, "human:ek");
+    let before = call(&mut c, 1, "config.get", json!({"section":"capture"}));
+    let generation = before["result"]["generation"].as_str().unwrap();
+    let good = call(&mut c, 2, "config.preview",
+        json!({"section":"capture","generation":generation,"changes":{"network":{"include_loopback":true}}}));
+    assert_eq!(good["result"]["before"]["include_loopback"], false);
+    assert_eq!(good["result"]["after"]["include_loopback"], true);
+    assert_eq!(good["result"]["after"]["network"]["include_loopback"], true);
+    assert_eq!(good["result"]["writes"], false);
+    assert_eq!(good["result"]["applies"], false);
+    for (id, changes) in [
+        (3, json!({"queue_capacity":0})),
+        (4, json!({"limits":{"network_eps":99}})),
+        (5, json!({"include_loopback":true,"network":{"include_loopback":false}})),
+    ] {
+        let denied = call(&mut c, id, "config.preview",
+            json!({"section":"capture","generation":generation,"changes":changes}));
+        assert_eq!(denied["error"]["data"]["code"], "INVALID_ARGS", "{denied}");
+    }
+    let stale = call(&mut c, 6, "config.preview",
+        json!({"section":"capture","generation":"sha256:stale","changes":{}}));
+    assert_eq!(stale["error"]["data"]["code"], "INVALID_ARGS");
+    let after = call(&mut c, 7, "config.get", json!({"section":"capture"}));
+    assert_eq!(after["result"], before["result"]);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
 fn retained_event_replay_is_read_only_and_bounded() {
     let r = start("rules-replay");
     let mut c = connect(&r);

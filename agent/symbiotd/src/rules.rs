@@ -203,9 +203,12 @@ fn check_condition(c: &Condition) -> Result<(), String> {
         Condition::Not { not } => check_condition(not),
         Condition::Leaf(l) => {
             if l.op == "in_list" {
-                // Resolved by enrichment's lookup lists, which this engine
-                // does not own. Accepted here, refused at evaluation if the
-                // list is unknown.
+                // The source must be named explicitly. Availability is checked
+                // for the whole rule before live or replay evaluation.
+                let name = l.value.as_ref().and_then(Value::as_str).unwrap_or("");
+                if name.is_empty() || name.len() > 80 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+                    return Err("in_list needs a valid named lookup list".into());
+                }
                 return Ok(());
             }
             if !OPS.contains(&l.op.as_str()) {
@@ -355,8 +358,46 @@ impl RuleSet {
     }
 }
 
+/// A lookup generation used by both live detection and replay. A missing
+/// list is distinct from a present empty list.
+pub trait ListLookup {
+    fn has(&self, name: &str) -> bool;
+    fn contains(&self, name: &str, value: &str) -> bool;
+}
+
+impl ListLookup for HashMap<String, Vec<String>> {
+    fn has(&self, name: &str) -> bool { self.contains_key(name) }
+    fn contains(&self, name: &str, value: &str) -> bool {
+        self.get(name).is_some_and(|values| values.iter().any(|item| item == value))
+    }
+}
+
+/// A missing named list makes the result of the whole rule unknown, including
+/// lists inside negations and suppressions. Treating the leaf as false would
+/// let those rules raise alerts that a complete list might have suppressed.
+pub fn lookup_lists_available(rule: &Rule, lists: &dyn ListLookup) -> bool {
+    fn available(condition: &Condition, lists: &dyn ListLookup) -> bool {
+        match condition {
+            Condition::All { all } => all.iter().all(|item| available(item, lists)),
+            Condition::Any { any } => any.iter().all(|item| available(item, lists)),
+            Condition::Not { not } => available(not, lists),
+            Condition::Leaf(leaf) if leaf.op == "in_list" => leaf
+                .value
+                .as_ref()
+                .and_then(Value::as_str)
+                .is_some_and(|name| lists.has(name)),
+            Condition::Leaf(_) => true,
+        }
+    }
+    available(&rule.match_, lists)
+        && rule
+            .suppress
+            .iter()
+            .all(|condition| available(condition, lists))
+}
+
 /// Does this condition match the event?
-pub fn matches(c: &Condition, event: &Value, lists: &HashMap<String, Vec<String>>) -> bool {
+pub fn matches(c: &Condition, event: &Value, lists: &dyn ListLookup) -> bool {
     match c {
         Condition::All { all } => all.iter().all(|x| matches(x, event, lists)),
         Condition::Any { any } => any.iter().any(|x| matches(x, event, lists)),
@@ -365,7 +406,7 @@ pub fn matches(c: &Condition, event: &Value, lists: &HashMap<String, Vec<String>
     }
 }
 
-fn leaf_matches(l: &Leaf, event: &Value, lists: &HashMap<String, Vec<String>>) -> bool {
+fn leaf_matches(l: &Leaf, event: &Value, lists: &dyn ListLookup) -> bool {
     let got = get_path(event, &l.field);
     match l.op.as_str() {
         "exists" => return got.is_some_and(|v| !v.is_null()),
@@ -434,7 +475,7 @@ fn leaf_matches(l: &Leaf, event: &Value, lists: &HashMap<String, Vec<String>>) -
         // An unknown list is NOT a match. A rule referring to a list nobody
         // defined must not quietly match everything.
         "in_list" => match (as_s(got), want.and_then(|v| v.as_str())) {
-            (Some(v), Some(name)) => lists.get(name).is_some_and(|l| l.contains(&v)),
+            (Some(v), Some(name)) => lists.contains(name, &v),
             _ => false,
         },
         _ => false,

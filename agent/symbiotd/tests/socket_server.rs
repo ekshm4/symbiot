@@ -2463,6 +2463,39 @@ fn socket_replay_marks_named_lookup_rules_unavailable() {
     assert_eq!(first["result"]["alerts"][0]["rule_id"], "plain.match");
     assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
     assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    let bad = call(&mut c, 3, "lookups.update", json!({"name":"known_ips","kind":"ip","values":["not-an-ip"]}));
+    assert_eq!(bad["error"]["data"]["code"], "INVALID_ARGS");
+    let malformed = call(&mut c, 30, "lookups.update", json!({"name":"known_ips","kind":"ip","values":["203.0.113.9",7]}));
+    assert_eq!(malformed["error"]["data"]["code"], "INVALID_ARGS");
+    let known = call(&mut c, 4, "lookups.update", json!({"name":"known_ips","kind":"ip","values":["203.0.113.9"]}));
+    assert_eq!(known["result"]["revision"], 1);
+    let partial = call(&mut c, 5, "rules.replay", json!({"limit":100}));
+    assert_eq!(partial["result"]["list_evaluation"], "partial");
+    assert_eq!(partial["result"]["evaluated_rule_count"], 2);
+    assert_eq!(partial["result"]["generated_alert_count"], 2);
+    let empty_allow = call(&mut c, 6, "lookups.update", json!({"name":"allowed_ips","kind":"ip","values":[]}));
+    assert_eq!(empty_allow["result"]["revision"], 2);
+    let applied = call(&mut c, 7, "rules.replay", json!({"limit":100}));
+    assert_eq!(applied["result"]["list_evaluation"], "applied");
+    assert_eq!(applied["result"]["evaluated_rule_count"], 3);
+    assert_eq!(applied["result"]["generated_alert_count"], 3);
+    let allowed = call(&mut c, 8, "lookups.update", json!({"name":"allowed_ips","kind":"ip","values":["203.0.113.9"]}));
+    assert_eq!(allowed["result"]["revision"], 3);
+    let lists = call(&mut c, 9, "lookups.list", json!({}));
+    assert_eq!(lists["result"]["available"], true);
+    assert_eq!(lists["result"]["lists"].as_array().unwrap().len(), 2);
+    let audit_after_updates = r.store.lock().unwrap().audit_count().unwrap();
+    assert_eq!(audit_after_updates, before_audit + 3);
+    let suppressed = call(&mut c, 10, "rules.replay", json!({"limit":100}));
+    assert_eq!(suppressed["result"]["generated_alert_count"], 2);
+    assert_ne!(suppressed["result"]["run_id"], applied["result"]["run_id"]);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), audit_after_updates);
+    let key = store::load_or_create_key(&r.dir.join("key")).unwrap();
+    let reopened = EventStore::open(&r.dir.join("events.db"), &key).unwrap();
+    let restored = symbiotd::lookup_catalog::Catalog::load(&reopened.module("lookups")).unwrap();
+    assert_eq!(restored.revision, 3);
+    assert!(restored.service().contains("allowed_ips", "203.0.113.9"));
 }
 
 #[test]

@@ -152,7 +152,6 @@ pub fn is_authorised(cred: Ucred, symbiot_gid: Option<u32>, supplementary: &[u32
 pub struct PipelineState {
     pub destinations: crate::destinations::Table,
     pub rollup: crate::rollup::Rollup,
-    pub lookups: crate::enrich::LookupService,
 }
 
 impl Default for PipelineState {
@@ -162,7 +161,6 @@ impl Default for PipelineState {
             // The spec's defaults: rollup.keep_exited_min 30,
             // rollup.max_processes 5000.
             rollup: crate::rollup::Rollup::new(30, 5_000),
-            lookups: crate::enrich::LookupService::default(),
         }
     }
 }
@@ -275,6 +273,7 @@ where
                     || name == "file.baseline.stop_watching"
                     || name == "docker.stop_watching"
                     || name == "config_check.runs.start"
+                    || name == "lookups.update"
                 {
                     return err(id,-32602,"Local inventory and saved configuration controls must be operated directly by a local human from Modules","INVALID_ARGS");
                 }
@@ -300,6 +299,63 @@ where
     let mut dests = std::mem::take(&mut p.destinations);
 
     let r = match method {
+        "lookups.update" => {
+            if actor_kind(actor) != "human" {
+                Err(crate::writeapi::WriteError {
+                    message: "Only a human may update named lookup lists".into(),
+                    code: "DENIED_BY_ACTOR",
+                    step: None,
+                })
+            } else {
+                let name = params["name"].as_str().unwrap_or("");
+                let kind = params["kind"].as_str().unwrap_or("");
+                let values = params["values"].as_array().and_then(|rows|
+                    rows.iter().map(Value::as_str).map(|value| value.map(str::to_owned)).collect::<Option<Vec<_>>>());
+                let append = params["append"].as_bool().unwrap_or(false);
+                let next = values.ok_or_else(|| crate::writeapi::WriteError {
+                    message: "Lookup values must be an array of strings".into(),
+                    code: "INVALID_ARGS", step: None,
+                }).and_then(|values| st.lookup_catalog.updated(name, kind, &values, append).map_err(|message| crate::writeapi::WriteError {
+                    message, code: "INVALID_ARGS", step: None,
+                }));
+                match next {
+                    Err(error) => Err(error),
+                    Ok(next) => {
+                        let saved = {
+                            let guard = svc.store.lock().expect("store");
+                            next.save(&guard.module("lookups"))
+                        };
+                        match saved {
+                            Err(message) => Err(crate::writeapi::WriteError {
+                                message, code: "SERVICE_ERROR", step: None,
+                            }),
+                            Ok(()) => {
+                                st.lookups = next.service();
+                                st.lookup_catalog = next;
+                                st.lookup_error = None;
+                                let output = json!({
+                                    "revision":st.lookup_catalog.revision,
+                                    "digest":st.lookup_catalog.digest(),
+                                    "name":name,
+                                    "count":st.lookup_catalog.lists[name].values.len()
+                                });
+                                let rec = st.audit.append("lookups.update", name, actor, &now,
+                                    json!({"kind":kind,"count":output["count"],"append":append,"revision":output["revision"]}));
+                                match svc.store.lock().expect("store").insert_audit(
+                                    rec["id"].as_str().unwrap_or(""), &now, &rec
+                                ) {
+                                    Ok(()) => Ok(output),
+                                    Err(error) => Err(crate::writeapi::WriteError {
+                                        message: format!("Lookup revision may be active but its audit record could not be persisted: {error}. Inspect lookups.list before retrying."),
+                                        code: "OUTCOME_UNKNOWN", step: None,
+                                    }),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         "content.import" => {
             if actor_kind(actor) != "human" {
                 Err(crate::writeapi::WriteError {
@@ -1359,7 +1415,8 @@ fn dispatch(
                         || name == "assessment.jobs.start"
                         || name == "vulnerability.evaluations.start"
                         || name == "config_check.runs.start"
-                        || name == "content.import" =>
+                        || name == "content.import"
+                        || name == "lookups.update" =>
                 {
                     write_call(svc, actor, name, &args, id)
                 }
@@ -1536,6 +1593,14 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
     use crate::destinations::{to_json, Table, Verdict};
     match name {
         "system.modules" => ok(id, json!({"modules": svc.health.status()["modules"]})),
+        "lookups.list" => {
+            let write = svc.write.lock().expect("write");
+            let mut summary = write.lookup_catalog.summary();
+            summary["available"] = json!(write.lookup_error.is_none());
+            summary["error"] = json!(write.lookup_error);
+            ok(id, summary)
+        }
+
         "rules.replay" => {
             let limit = args["limit"]
                 .as_u64()
@@ -1565,7 +1630,7 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                         "RESOURCE_LIMIT",
                     );
                 }
-                crate::replay::replay(&source.0, source.1, &write.rules, &svc.agent_id)
+                crate::replay::replay_with_lists(&source.0, source.1, &write.rules, &write.lookups, Some(&write.lookup_catalog.digest()), &svc.agent_id)
             };
             let content_matches = match crate::content_generations::preview_ioc_matches(
                 &svc.store

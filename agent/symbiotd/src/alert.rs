@@ -478,7 +478,7 @@ pub fn retain(
 pub fn detect(
     alerts: &mut Alerts,
     rules: &crate::rules::RuleSet,
-    lists: &HashMap<String, Vec<String>>,
+    lists: &dyn crate::rules::ListLookup,
     batch: &[Value],
     agent_id: &str,
     now: &str,
@@ -491,7 +491,7 @@ pub fn detect(
 pub fn detect_at(
     alerts: &mut Alerts,
     rules: &crate::rules::RuleSet,
-    lists: &HashMap<String, Vec<String>>,
+    lists: &dyn crate::rules::ListLookup,
     batch: &[Value],
     agent_id: &str,
     now: &str,
@@ -506,6 +506,9 @@ pub fn detect_at(
             // `label_candidate` rules store a suggestion and never alert
             // (rules-engine behaviour 6).
             if rule.mode != crate::rules::Mode::Alert {
+                continue;
+            }
+            if !crate::rules::lookup_lists_available(rule, lists) {
                 continue;
             }
             if !crate::rules::matches(&rule.match_, event, lists) {

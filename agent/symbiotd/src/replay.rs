@@ -99,6 +99,18 @@ pub fn replay(
     rules: &RuleSet,
     agent_id: &str,
 ) -> Value {
+    let empty = HashMap::<String, Vec<String>>::new();
+    replay_with_lists(events_newest_first, source_truncated, rules, &empty, None, agent_id)
+}
+
+pub fn replay_with_lists(
+    events_newest_first: &[Value],
+    source_truncated: bool,
+    rules: &RuleSet,
+    lists: &dyn crate::rules::ListLookup,
+    list_digest: Option<&str>,
+    agent_id: &str,
+) -> Value {
     let candidate_event_count = events_newest_first.len().min(MAX_EVENTS as usize);
     let mut events: Vec<Value> = events_newest_first
         .iter()
@@ -108,24 +120,21 @@ pub fn replay(
     events.reverse();
     let replay_rules = bounded_rules(rules);
     let active_rule_count = replay_rules.enabled_count();
-    let list_rule_count = replay_rules.rules.iter().filter(|r| uses_lookup(r)).count();
-    // The current Agent has no named lookup-list generation to replay. A rule
-    // that depends on one, including a suppression, cannot be evaluated with
-    // an empty map without producing a misleading positive or negative.
+    let list_rule_count = replay_rules.rules.iter().filter(|r| r.enabled && uses_lookup(r)).count();
     let evaluated_rules = RuleSet::new(
-        replay_rules.rules.iter().filter(|r| !uses_lookup(r)).cloned().collect(),
+        replay_rules.rules.iter().filter(|rule| crate::rules::lookup_lists_available(rule, lists)).cloned().collect(),
         Vec::new(),
     );
+    let evaluated_list_rule_count = evaluated_rules.rules.iter().filter(|rule| rule.enabled && uses_lookup(rule)).count();
     let correlation_rule_count = evaluated_rules
         .rules
         .iter()
         .filter(|r| r.enabled && r.correlate.is_some())
         .count();
-    let fingerprint = json!({"events":events.iter().map(|e| e["event"]["id"].clone()).collect::<Vec<_>>(),"rules":replay_rules.rules});
+    let fingerprint = json!({"events":events.iter().map(|e| e["event"]["id"].clone()).collect::<Vec<_>>(),"rules":replay_rules.rules,"list_digest":if list_rule_count > 0 { list_digest } else { None }});
     let fingerprint_bytes = serde_json::to_vec(&fingerprint).unwrap_or_default();
     let run_id = format!("sha256:{:x}", Sha256::digest(fingerprint_bytes));
     let mut local = Alerts::default();
-    let lists = HashMap::new();
     let mut processed = 0usize;
     let mut generated_count = 0usize;
     let mut oversized_events = 0usize;
@@ -159,7 +168,7 @@ pub fn replay(
         let created = alert::detect_at(
             &mut local,
             &evaluated_rules,
-            &lists,
+            lists,
             std::slice::from_ref(event),
             agent_id,
             at,
@@ -186,7 +195,7 @@ pub fn replay(
     json!({
         "run_id":run_id, "event_count":processed, "candidate_event_count":candidate_event_count,
         "active_rule_count":active_rule_count, "evaluated_rule_count":evaluated_rules.enabled_count(),
-        "list_rule_count":list_rule_count, "list_evaluation":if list_rule_count > 0 { "unavailable" } else { "not_needed" },
+        "list_rule_count":list_rule_count, "list_generation_digest":if list_rule_count > 0 { list_digest } else { None }, "list_evaluation":if list_rule_count == 0 { "not_needed" } else if evaluated_list_rule_count == list_rule_count { "applied" } else if evaluated_list_rule_count > 0 { "partial" } else { "unavailable" },
         "correlation_rule_count":correlation_rule_count, "correlation_evaluation":if correlation_skipped_event_count > 0 { "partial" } else { "applied" },
         "correlation_skipped_event_count":correlation_skipped_event_count, "generated_alert_count":generated_count,
         "alerts":summaries, "input_truncated":source_truncated || events_newest_first.len() > MAX_EVENTS as usize || oversized_events > 0,
@@ -274,6 +283,19 @@ mod tests {
         assert_eq!(first["generated_alert_count"], 1);
         assert_eq!(first["alerts"][0]["rule_id"], "plain.match");
         assert_eq!(events[0]["process"]["name"], "curl");
+        let catalog = crate::lookup_catalog::Catalog::default()
+            .updated("known_ips", "ip", &["203.0.113.9".into()], false).unwrap()
+            .updated("allowed_ips", "ip", &[], false).unwrap();
+        let service = catalog.service();
+        let applied = replay_with_lists(&events, false, &rules, &service, Some(&catalog.digest()), "agent-test");
+        assert_eq!(applied["list_evaluation"], "applied");
+        assert_eq!(applied["evaluated_rule_count"], 3);
+        assert_eq!(applied["generated_alert_count"], 3);
+        assert_ne!(applied["run_id"], first["run_id"]);
+        let allowed = catalog.updated("allowed_ips", "ip", &["203.0.113.9".into()], false).unwrap();
+        let suppressed = replay_with_lists(&events, false, &rules, &allowed.service(), Some(&allowed.digest()), "agent-test");
+        assert_eq!(suppressed["generated_alert_count"], 2);
+        assert_ne!(suppressed["run_id"], applied["run_id"]);
     }
 
     #[test]

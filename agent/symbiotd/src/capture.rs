@@ -23,9 +23,10 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::Read;
+use std::path::{Path, PathBuf};
 
 /// Bounded read, for the same reason `health::read_proc` is bounded.
-fn read_proc(path: &str, limit: u64) -> std::io::Result<String> {
+fn read_proc(path: &Path, limit: u64) -> std::io::Result<String> {
     let f = std::fs::File::open(path)?;
     let mut s = String::new();
     f.take(limit).read_to_string(&mut s)?;
@@ -45,7 +46,11 @@ pub struct Proc {
 /// Read one process, or None if it vanished mid-read — which is the common case
 /// and not an error.
 pub fn read_one(pid: i64) -> Option<Proc> {
-    let stat = read_proc(&format!("/proc/{pid}/stat"), 8192).ok()?;
+    read_one_at(Path::new("/proc"), pid)
+}
+
+fn read_one_at(root: &Path, pid: i64) -> Option<Proc> {
+    let stat = read_proc(&root.join(pid.to_string()).join("stat"), 8192).ok()?;
     let open = stat.find('(')?;
     let close = stat.rfind(')')?;
     let name = stat[open + 1..close].to_string();
@@ -54,18 +59,18 @@ pub fn read_one(pid: i64) -> Option<Proc> {
 
     // cmdline is NUL-separated. Capped: a command line can be enormous, and
     // normalization truncates at 64 KB anyway.
-    let raw = read_proc(&format!("/proc/{pid}/cmdline"), 64 * 1024).unwrap_or_default();
+    let raw = read_proc(&root.join(pid.to_string()).join("cmdline"), 64 * 1024).unwrap_or_default();
     let args: Vec<String> = raw
         .split('\0')
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .collect();
 
-    let executable = std::fs::read_link(format!("/proc/{pid}/exe"))
+    let executable = std::fs::read_link(root.join(pid.to_string()).join("exe"))
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
 
-    let uid = read_proc(&format!("/proc/{pid}/status"), 8192)
+    let uid = read_proc(&root.join(pid.to_string()).join("status"), 8192)
         .ok()
         .and_then(|s| {
             s.lines()
@@ -79,12 +84,16 @@ pub fn read_one(pid: i64) -> Option<Proc> {
 
 /// Every pid currently in `/proc`.
 pub fn scan() -> HashMap<i64, Proc> {
+    scan_at(Path::new("/proc"))
+}
+
+fn scan_at(root: &Path) -> HashMap<i64, Proc> {
     let mut out = HashMap::new();
-    let Ok(rd) = std::fs::read_dir("/proc") else { return out };
+    let Ok(rd) = std::fs::read_dir(root) else { return out };
     for e in rd.flatten() {
         let Some(nm) = e.file_name().to_str().map(str::to_owned) else { continue };
         let Ok(pid) = nm.parse::<i64>() else { continue };
-        if let Some(p) = read_one(pid) {
+        if let Some(p) = read_one_at(root, pid) {
             out.insert(pid, p);
         }
     }
@@ -102,6 +111,7 @@ pub struct ProcessCapture {
     /// Emitting one `process/start` per already-running process would tell the
     /// user a hundred programs just launched, which is false.
     primed: bool,
+    proc_root: PathBuf,
 }
 
 impl Default for ProcessCapture {
@@ -112,7 +122,11 @@ impl Default for ProcessCapture {
 
 impl ProcessCapture {
     pub fn new() -> Self {
-        Self { seen: HashMap::new(), primed: false }
+        Self::with_root("/proc")
+    }
+
+    pub fn with_root(root: impl Into<PathBuf>) -> Self {
+        Self { seen: HashMap::new(), primed: false, proc_root: root.into() }
     }
 
     pub fn known(&self) -> usize {
@@ -121,13 +135,13 @@ impl ProcessCapture {
 
     /// Prime from the current process table without emitting anything.
     pub fn prime(&mut self) {
-        self.seen = scan();
+        self.seen = scan_at(&self.proc_root);
         self.primed = true;
     }
 
     /// Diff against a fresh scan and return producer events.
     pub fn poll(&mut self, now_rfc3339: &str) -> Vec<Value> {
-        let current = scan();
+        let current = scan_at(&self.proc_root);
         if !self.primed {
             self.seen = current;
             self.primed = true;

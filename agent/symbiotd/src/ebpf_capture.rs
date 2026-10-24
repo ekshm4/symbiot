@@ -83,80 +83,82 @@ impl EbpfCapture {
                 });
             }
         }
-        raw.iter().map(|ev| self.to_event(ev, now_rfc3339)).collect()
+        raw.iter().map(|ev| convert(ev, now_rfc3339, &mut self.table)).collect()
     }
 
-    fn to_event(&mut self, ev: &ProcEvent, now: &str) -> Value {
-        let comm = cstr(&ev.comm);
-        let exe = cstr(&ev.exe);
-        match ev.kind {
-            EV_START => {
-                self.table.insert(ev.pid, (ev.ppid, comm.clone()));
-                let args = argv(&ev.args, ev.args_len);
-                let mut v = json!({
-                    "@timestamp": now,
-                    "event": {"kind": "event", "category": "process", "type": "start",
-                              "action": "exec", "outcome": "success", "module": MODULE},
-                    "process": {
-                        "pid": ev.pid, "ppid": ev.ppid,
-                        "name": if comm.is_empty() { exe.clone() } else { comm.clone() },
-                        "executable": exe,
-                        "args": args,
-                        // Behaviour 4: oldest ancestor first.
-                        "lineage": lineage(&self.table, ev.pid),
-                    },
-                    "user": {"id": ev.uid},
-                });
-                if ev.args_truncated != 0 {
-                    // Behaviour 5: truncation is stated, never silent. A
-                    // consumer that cannot tell a complete argv from a clipped
-                    // one will draw conclusions from the missing part.
-                    v["process"]["args_truncated"] = json!(true);
-                }
-                if ev.cgroup_id != 0 {
-                    v["process"]["cgroup_id"] = json!(ev.cgroup_id);
-                }
-                v
-            }
-            EV_END => {
-                let lin = lineage(&self.table, ev.pid);
-                self.table.remove(&ev.pid);
-                // Behaviour 3. A signal means the process did not exit on its
-                // own terms; a non-zero status means it chose to fail. Both
-                // come from the probe's exit_group and signal_generate
-                // programs, so they are real values rather than placeholders.
-                let outcome = if ev.signal != 0 || ev.exit_code != 0 {
-                    "failure"
-                } else {
-                    "success"
-                };
-                let mut v = json!({
-                    "@timestamp": now,
-                    "event": {"kind": "event", "category": "process", "type": "end",
-                              "action": "exit", "outcome": outcome, "module": MODULE},
-                    "process": {
-                        "pid": ev.pid, "ppid": ev.ppid,
-                        "name": if comm.is_empty() { exe.clone() } else { comm.clone() },
-                        "executable": exe,
-                        "lineage": lin,
-                    },
-                    "user": {"id": ev.uid},
-                });
-                if ev.signal != 0 {
-                    v["process"]["signal"] = json!(ev.signal);
-                } else {
-                    // Only when no signal killed it: an exit code of 0 beside
-                    // a fatal signal would read as a clean exit.
-                    v["process"]["exit_code"] = json!(ev.exit_code);
-                }
-                v
-            }
-            _ => json!({
+}
+
+/// Convert a kernel record using the same lineage table as the live ring reader.
+pub fn convert(ev: &ProcEvent, now: &str, table: &mut HashMap<u32, (u32, String)>) -> Value {
+    let comm = cstr(&ev.comm);
+    let exe = cstr(&ev.exe);
+    match ev.kind {
+        EV_START => {
+            table.insert(ev.pid, (ev.ppid, comm.clone()));
+            let args = argv(&ev.args, ev.args_len);
+            let mut v = json!({
                 "@timestamp": now,
-                "event": {"kind": "event", "category": "process", "type": "info",
-                          "action": "unknown", "outcome": "unknown", "module": MODULE},
-                "process": {"pid": ev.pid},
-            }),
+                "event": {"kind": "event", "category": "process", "type": "start",
+                          "action": "exec", "outcome": "success", "module": MODULE},
+                "process": {
+                    "pid": ev.pid, "ppid": ev.ppid,
+                    "name": if comm.is_empty() { exe.clone() } else { comm.clone() },
+                    "executable": exe,
+                    "args": args,
+                    // Behaviour 4: oldest ancestor first.
+                    "lineage": lineage(table, ev.pid),
+                },
+                "user": {"id": ev.uid},
+            });
+            if ev.args_truncated != 0 {
+                // Behaviour 5: truncation is stated, never silent. A
+                // consumer that cannot tell a complete argv from a clipped
+                // one will draw conclusions from the missing part.
+                v["process"]["args_truncated"] = json!(true);
+            }
+            if ev.cgroup_id != 0 {
+                v["process"]["cgroup_id"] = json!(ev.cgroup_id);
+            }
+            v
         }
+        EV_END => {
+            let lin = lineage(table, ev.pid);
+            table.remove(&ev.pid);
+            // Behaviour 3. A signal means the process did not exit on its
+            // own terms; a non-zero status means it chose to fail. Both
+            // come from the probe's exit_group and signal_generate
+            // programs, so they are real values rather than placeholders.
+            let outcome = if ev.signal != 0 || ev.exit_code != 0 {
+                "failure"
+            } else {
+                "success"
+            };
+            let mut v = json!({
+                "@timestamp": now,
+                "event": {"kind": "event", "category": "process", "type": "end",
+                          "action": "exit", "outcome": outcome, "module": MODULE},
+                "process": {
+                    "pid": ev.pid, "ppid": ev.ppid,
+                    "name": if comm.is_empty() { exe.clone() } else { comm.clone() },
+                    "executable": exe,
+                    "lineage": lin,
+                },
+                "user": {"id": ev.uid},
+            });
+            if ev.signal != 0 {
+                v["process"]["signal"] = json!(ev.signal);
+            } else {
+                // Only when no signal killed it: an exit code of 0 beside
+                // a fatal signal would read as a clean exit.
+                v["process"]["exit_code"] = json!(ev.exit_code);
+            }
+            v
+        }
+        _ => json!({
+            "@timestamp": now,
+            "event": {"kind": "event", "category": "process", "type": "info",
+                      "action": "unknown", "outcome": "unknown", "module": MODULE},
+            "process": {"pid": ev.pid},
+        }),
     }
 }

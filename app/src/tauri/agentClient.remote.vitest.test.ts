@@ -71,12 +71,12 @@ it('classifies lost replies for every reliability tool and refuses later calls b
  mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office'},connection:{id:'generation-2'}}:args?.method==='system.status'?{capture:'capturing'}:new Promise(resolve=>{pending.push(resolve)}));
  const client=await connectTauriAgent();await vi.advanceTimersByTimeAsync(0);
  const cases:[string,object][]=[
-  ['rules.replay',{limit:1}],['content.status',{}],['docker.status',{}],['file.baseline.status',{}],
+  ['rules.replay',{limit:1}],['content.status',{}],['lookups.list',{}],['docker.status',{}],['file.baseline.status',{}],
   ['assessment.status',{}],['assessment.jobs.list',{}],['assessment.jobs.get',{id:'missing'}],
   ['vulnerability.preview',{}],['config_check.preview',{}],['config_check.runs.list',{}],['vulnerability.evaluations.list',{}],
   ['vulnerability.evaluations.get',{id:'missing'}],['config.preview',{section:'capture',generation:'missing',changes:{}}],
   ['content.import',{trust:'unverified',content:{}}],['assessment.jobs.start',{}],
-  ['vulnerability.evaluations.start',{}],['config_check.runs.start',{}],['file.baseline.reconcile',{roots:['/tmp'],gap_detected:false}],
+  ['vulnerability.evaluations.start',{}],['config_check.runs.start',{}],['lookups.update',{name:'probe',kind:'ip',values:['203.0.113.9']}],['file.baseline.reconcile',{roots:['/tmp'],gap_detected:false}],
   ['file.baseline.stop_watching',{}],['docker.reconcile',{gap_detected:false}],['docker.stop_watching',{}],
  ];
  const results=cases.map(([tool,args])=>client!.call(tool,args));

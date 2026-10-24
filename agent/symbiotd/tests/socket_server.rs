@@ -2593,6 +2593,245 @@ fn raw_dns_wire_decoder_replays_the_same_alerts_as_live_detection() {
 }
 
 #[test]
+fn raw_proc_net_tcp_row_replays_the_same_alert_as_live_detection() {
+    let r = start("raw-proc-net-replay");
+    let proc_root = r.dir.join("proc-fixture");
+    std::fs::create_dir_all(proc_root.join("net")).unwrap();
+    let header = "sl local_address rem_address st tx_queue rx_queue tr tm_when retrnsmt uid timeout inode ref pointer drops\n";
+    let row = "0: 010200C0:C350 087100CB:01BB 01 00000000:00000000 00:00000000 00000000 1000 0 4242 1 0 0\n";
+    std::fs::write(proc_root.join("net/tcp"), format!("{header}{row}bad row\n")).unwrap();
+    let mut source = symbiotd::netsource::NetSource::new(&proc_root, false);
+    let raw_start = source.poll("2026-10-20T11:00:00Z");
+    assert_eq!(raw_start.len(), 1);
+    assert_eq!(raw_start[0]["destination"]["ip"], "203.0.113.8");
+    assert_eq!(raw_start[0]["symbiot"]["capture_method"], "proc_poll");
+    std::fs::write(proc_root.join("net/tcp"), header).unwrap();
+    let raw_end = source.poll("2026-10-20T11:00:01Z");
+    assert_eq!(raw_end.len(), 1);
+    assert_eq!(raw_end[0]["event"]["type"], "end");
+    let normalizer = symbiotd::normalize::Normalizer::new("raw-net-agent", "test", "raw-net-host", 0);
+    let events: Vec<_> = raw_start.into_iter().chain(raw_end).map(|event|
+        normalizer.normalize(event, "2026-10-20T11:00:02Z").unwrap()).collect();
+    let yaml = r#"
+- id: network.raw.destination
+  category: network
+  match:
+    all:
+      - { field: event.type, op: eq, value: connection }
+      - { field: destination.ip, op: eq, value: "203.0.113.8" }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "raw-network.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let live_ids: Vec<_> = events.iter().flat_map(|event| symbiotd::alert::detect_at(
+        &mut live, &rules, &lists, std::slice::from_ref(event), "raw-net-agent",
+        event["@timestamp"].as_str().unwrap(), None,
+    )).map(|alert| alert["detector"]["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(live_ids, ["network.raw.destination"]);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:raw-network");
+    let first = call(&mut client, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut client, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], 2);
+    assert_eq!(first["result"]["generated_alert_count"], 1);
+    assert_eq!(first["result"]["alerts"][0]["rule_id"], live_ids[0]);
+    assert_eq!(first["result"]["side_effects"], false);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
+fn raw_proc_process_record_replays_the_same_alert_as_live_detection() {
+    let r = start("raw-proc-process-replay");
+    let proc_root = r.dir.join("process-fixture");
+    std::fs::create_dir_all(&proc_root).unwrap();
+    let mut source = symbiotd::capture::ProcessCapture::with_root(&proc_root);
+    source.prime();
+    let pid_dir = proc_root.join("314");
+    std::fs::create_dir(&pid_dir).unwrap();
+    std::fs::write(pid_dir.join("stat"), "314 (curl) S 1 0 0 0\n").unwrap();
+    std::fs::write(pid_dir.join("cmdline"), b"curl\0https://example.test\0").unwrap();
+    std::fs::write(pid_dir.join("status"), "Name:\tcurl\nUid:\t1000 1000 1000 1000\n").unwrap();
+    std::os::unix::fs::symlink("/usr/bin/curl", pid_dir.join("exe")).unwrap();
+    let raw_start = source.poll("2026-10-20T11:10:00Z");
+    assert_eq!(raw_start.len(), 1);
+    assert_eq!(raw_start[0]["process"]["executable"], "/usr/bin/curl");
+    assert_eq!(raw_start[0]["user"]["id"], 1000);
+    std::fs::remove_dir_all(&pid_dir).unwrap();
+    let raw_end = source.poll("2026-10-20T11:10:01Z");
+    assert_eq!(raw_end.len(), 1);
+    assert_eq!(raw_end[0]["event"]["type"], "end");
+    let normalizer = symbiotd::normalize::Normalizer::new("raw-proc-agent", "test", "raw-proc-host", 0);
+    let events: Vec<_> = raw_start.into_iter().chain(raw_end).map(|event|
+        normalizer.normalize(event, "2026-10-20T11:10:02Z").unwrap()).collect();
+    let yaml = r#"
+- id: process.raw.exec
+  category: process
+  match:
+    all:
+      - { field: event.type, op: eq, value: start }
+      - { field: process.executable, op: eq, value: /usr/bin/curl }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "raw-process.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let live_ids: Vec<_> = events.iter().flat_map(|event| symbiotd::alert::detect_at(
+        &mut live, &rules, &lists, std::slice::from_ref(event), "raw-proc-agent",
+        event["@timestamp"].as_str().unwrap(), None,
+    )).map(|alert| alert["detector"]["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(live_ids, ["process.raw.exec"]);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:raw-process");
+    let first = call(&mut client, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut client, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], 2);
+    assert_eq!(first["result"]["generated_alert_count"], 1);
+    assert_eq!(first["result"]["alerts"][0]["rule_id"], live_ids[0]);
+    assert_eq!(first["result"]["side_effects"], false);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[cfg(feature = "ebpf")]
+#[test]
+fn raw_ebpf_tcp_record_replays_the_same_alert_as_live_detection() {
+    use symbiotd_common::network::{TcpEvent, TCP_CONNECT, TCP_END};
+    let r = start("raw-ebpf-tcp-replay");
+    let mut record = TcpEvent {
+        kind: TCP_CONNECT, pid: 4_000_000, uid: 1000, family: 2,
+        sport: 50_000, dport: 443, direction: 1, start_ticks: 12_345,
+        ..Default::default()
+    };
+    record.saddr[..4].copy_from_slice(&[192, 0, 2, 1]);
+    record.daddr[..4].copy_from_slice(&[203, 0, 113, 8]);
+    record.comm[..4].copy_from_slice(b"curl");
+    let start = symbiotd::tcp_capture::convert(&record, "2026-10-20T11:20:00Z", false).unwrap();
+    assert_eq!(start["symbiot"]["capture_method"], "ebpf_tcp");
+    assert_eq!(start["destination"]["ip"], "203.0.113.8");
+    record.kind = TCP_END;
+    record.bytes_out = 123;
+    record.bytes_in = 456;
+    record.duration_ns = 123_456_789;
+    let end = symbiotd::tcp_capture::convert(&record, "2026-10-20T11:20:01Z", false).unwrap();
+    assert_eq!(end["network"]["bytes"], 579);
+    let normalizer = symbiotd::normalize::Normalizer::new("raw-tcp-agent", "test", "raw-tcp-host", 0);
+    let events: Vec<_> = [start, end].into_iter().map(|event|
+        normalizer.normalize(event, "2026-10-20T11:20:02Z").unwrap()).collect();
+    let yaml = r#"
+- id: network.raw.ebpf.destination
+  category: network
+  match:
+    all:
+      - { field: event.type, op: eq, value: connection }
+      - { field: destination.ip, op: eq, value: "203.0.113.8" }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "raw-ebpf-tcp.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let live_ids: Vec<_> = events.iter().flat_map(|event| symbiotd::alert::detect_at(
+        &mut live, &rules, &lists, std::slice::from_ref(event), "raw-tcp-agent",
+        event["@timestamp"].as_str().unwrap(), None,
+    )).map(|alert| alert["detector"]["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(live_ids, ["network.raw.ebpf.destination"]);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:raw-ebpf-tcp");
+    let first = call(&mut client, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut client, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], 2);
+    assert_eq!(first["result"]["generated_alert_count"], 1);
+    assert_eq!(first["result"]["alerts"][0]["rule_id"], live_ids[0]);
+    assert_eq!(first["result"]["side_effects"], false);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[cfg(feature = "ebpf")]
+#[test]
+fn raw_ebpf_process_record_replays_the_same_alert_as_live_detection() {
+    use symbiotd_common::{ProcEvent, ARG_SLOT, ARG_SLOTS, COMM_LEN, EV_END, EV_START, EXE_LEN};
+    let r = start("raw-ebpf-process-replay");
+    let mut record = ProcEvent {
+        kind: EV_START, pid: 314, ppid: 1, uid: 1000, ts_ns: 123_456,
+        cgroup_id: 0, exit_code: 0, signal: 0, args_len: 1, args_truncated: 0,
+        comm: [0; COMM_LEN], exe: [0; EXE_LEN], args: [[0; ARG_SLOT]; ARG_SLOTS],
+    };
+    record.comm[..4].copy_from_slice(b"curl");
+    record.exe[..13].copy_from_slice(b"/usr/bin/curl");
+    record.args[0][..4].copy_from_slice(b"curl");
+    let mut lineage = std::collections::HashMap::new();
+    let start = symbiotd::ebpf_capture::convert(&record, "2026-10-20T11:30:00Z", &mut lineage);
+    assert_eq!(start["event"]["module"], "capture.ebpf_process");
+    assert_eq!(start["process"]["executable"], "/usr/bin/curl");
+    assert_eq!(start["process"]["args"][0], "curl");
+    record.kind = EV_END;
+    record.exit_code = 7;
+    let end = symbiotd::ebpf_capture::convert(&record, "2026-10-20T11:30:01Z", &mut lineage);
+    assert_eq!(end["event"]["outcome"], "failure");
+    assert_eq!(end["process"]["exit_code"], 7);
+    let normalizer = symbiotd::normalize::Normalizer::new("raw-ebpf-agent", "test", "raw-ebpf-host", 0);
+    let events: Vec<_> = [start, end].into_iter().map(|event|
+        normalizer.normalize(event, "2026-10-20T11:30:02Z").unwrap()).collect();
+    let yaml = r#"
+- id: process.raw.ebpf.exec
+  category: process
+  match:
+    all:
+      - { field: event.type, op: eq, value: start }
+      - { field: process.executable, op: eq, value: /usr/bin/curl }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = symbiotd::rules::parse_rules(yaml, "raw-ebpf-process.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let rules = symbiotd::rules::RuleSet::new(parsed.clone(), disabled.clone());
+    r.write.lock().unwrap().rules = symbiotd::rules::RuleSet::new(parsed, disabled);
+    let mut live = symbiotd::alert::Alerts::default();
+    let lists = std::collections::HashMap::new();
+    let live_ids: Vec<_> = events.iter().flat_map(|event| symbiotd::alert::detect_at(
+        &mut live, &rules, &lists, std::slice::from_ref(event), "raw-ebpf-agent",
+        event["@timestamp"].as_str().unwrap(), None,
+    )).map(|alert| alert["detector"]["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(live_ids, ["process.raw.ebpf.exec"]);
+    r.store.lock().unwrap().insert_batch(&events).unwrap();
+    let before_events = r.store.lock().unwrap().count().unwrap();
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    let mut client = connect(&r);
+    hello_as(&mut client, "human:raw-ebpf-process");
+    let first = call(&mut client, 1, "rules.replay", json!({"limit":100}));
+    let second = call(&mut client, 2, "rules.replay", json!({"limit":100}));
+    assert_eq!(first["result"], second["result"]);
+    assert_eq!(first["result"]["event_count"], 2);
+    assert_eq!(first["result"]["generated_alert_count"], 1);
+    assert_eq!(first["result"]["alerts"][0]["rule_id"], live_ids[0]);
+    assert_eq!(first["result"]["side_effects"], false);
+    assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+}
+
+#[test]
 fn normalized_event_categories_replay_the_same_rules_as_live_detection() {
     let r = start("normalized-replay-matrix");
     let yaml = r#"

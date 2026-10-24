@@ -25,3 +25,18 @@ it('permits a manifest-only export when the selected source is genuinely empty',
   expect(result.data.manifest.items.events).toBe(0);
   expect(result.data.manifest.omitted.events).toBe(0);
 });
+
+it('redacts compressed, mapped, bracketed, and scoped IPv6 without changing timestamps', () => {
+  expect(scrubEvidence('loopback ::1; mapped ::ffff:192.0.2.1; url [2001:db8::1]:443; scoped fe80::1%eth0; time 12:34:56')).toBe('loopback [ip-address]; mapped [ip-address]; url [ip-address]:443; scoped [ip-address]; time 12:34:56');
+});
+
+it('fits a bounded prefix and preserves omission counts across selected sources', () => {
+  const events = Array.from({ length: 250 }, (_, index) => ({ index, detail: 'x'.repeat(100) }));
+  const result = buildEvidenceExport({ audit: { state: 'ready', value: [{ action: 'reviewed' }] }, events: { state: 'ready', value: events } }, ['audit', 'events'], 2000);
+  if ('error' in result) throw new Error(result.error);
+  expect(result.byteLength).toBeLessThanOrEqual(2000);
+  expect(result.data.audit).toEqual([{ action: 'reviewed' }]);
+  expect(result.data.events.length).toBeGreaterThan(0);
+  expect(result.data.events.length).toBeLessThan(250);
+  expect(result.data.manifest.items.events + result.data.manifest.omitted.events).toBe(250);
+});

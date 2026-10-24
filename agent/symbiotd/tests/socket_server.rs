@@ -42,6 +42,11 @@ impl Drop for Running {
     }
 }
 
+fn lookup_revision(r: &Running) -> u64 {
+    let store = r.store.lock().unwrap();
+    symbiotd::lookup_catalog::Catalog::load(&store.module("lookups")).unwrap().revision
+}
+
 /// Start a real server on a temp socket. The test connects over it exactly as
 /// the App does, so nothing here mocks the thing being tested.
 fn start(tag: &str) -> Running {
@@ -407,6 +412,7 @@ fn overloaded_socket_cannot_admit_new_reliability_writes() {
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
         ("config_check.runs.start", json!({})),
+        ("lookups.update", json!({"name":"probe","kind":"ip","values":["203.0.113.9"]})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -426,6 +432,7 @@ fn overloaded_socket_cannot_admit_new_reliability_writes() {
         assert_eq!(refused["error"]["data"]["retry"], "after_backoff");
     }
     assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert_eq!(lookup_revision(&r), 0, "overloaded_socket_cannot_admit_new_reliability_writes must not save lookups");
     assert!(symbiotd::assessment_jobs::list(
         &r.store.lock().unwrap().module("assessment.jobs")).unwrap().is_empty());
     assert_eq!(symbiotd::content_generations::status(
@@ -779,8 +786,9 @@ fn the_shipped_read_tools_answer_over_the_socket() {
     // path around the confirm gate.
     let mut c = connect(&r);
     hello(&mut c);
-    let no_tool = call(&mut c, 12, "lookups.update", json!({}));
-    assert_eq!(no_tool["error"]["data"]["code"], "NOT_FOUND", "{no_tool}");
+    let no_plan = call(&mut c, 12, "destinations.set_verdict",
+        json!({"ip":"9.9.9.9","verdict":"watch"}));
+    assert_eq!(no_plan["error"]["data"]["code"], "NEEDS_PLAN", "{no_plan}");
 }
 
 // ---------------------------------- event-subscriptions 5: resume_by_sequence
@@ -1570,6 +1578,7 @@ fn new_write_tools_reject_malformed_arguments_before_any_side_effect() {
         ("assessment.jobs.start", json!({"unexpected":true})),
         ("vulnerability.evaluations.start", json!({"unexpected":true})),
         ("config_check.runs.start", json!({"unexpected":true})),
+        ("lookups.update", json!({"unexpected":true})),
         ("file.baseline.reconcile", json!({"unexpected":true})),
         ("file.baseline.stop_watching", json!({"unexpected":true})),
         ("docker.reconcile", json!({"unexpected":true})),
@@ -1588,6 +1597,7 @@ fn new_write_tools_reject_malformed_arguments_before_any_side_effect() {
         );
     }
     assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert_eq!(lookup_revision(&r), 0, "new_write_tools_reject_malformed_arguments_before_any_side_effect must not save lookups");
     assert_eq!(
         symbiotd::assessment_jobs::list(&r.store.lock().unwrap().module("assessment.jobs"))
             .unwrap()
@@ -1623,6 +1633,7 @@ fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
         ("config_check.runs.start", json!({})),
+        ("lookups.update", json!({"name":"probe","kind":"ip","values":["203.0.113.9"]})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -1649,6 +1660,7 @@ fn new_write_tools_refuse_nonhuman_actors_without_side_effects() {
     }
     assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
     assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert_eq!(lookup_revision(&r), 0, "new_write_tools_refuse_nonhuman_actors_without_side_effects must not save lookups");
     assert!(
         symbiotd::assessment_jobs::list(&r.store.lock().unwrap().module("assessment.jobs"))
             .unwrap()
@@ -1689,6 +1701,28 @@ fn wait_for_durable_state(mut ready: impl FnMut() -> bool) {
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("a disconnected complete request did not reach a durable state");
+}
+
+#[test]
+fn completed_lookup_update_survives_lost_reply_with_encrypted_state() {
+    let r = start("lookup-lost-reply");
+    let before_audit = r.store.lock().unwrap().audit_count().unwrap();
+    complete_write_then_lose_reply(&r, "lookups.update",
+        json!({"name":"trusted_ips","kind":"ip","values":["203.0.113.9"]}));
+    wait_for_durable_state(|| lookup_revision(&r) == 1
+        && r.store.lock().unwrap().audit_count().unwrap() > before_audit);
+    let mut fresh = connect(&r);
+    hello_as(&mut fresh, "human:local");
+    let summary = call(&mut fresh, 2, "lookups.list", json!({}));
+    assert_eq!(summary["result"]["revision"], 1);
+    assert_eq!(summary["result"]["lists"][0]["name"], "trusted_ips");
+    assert_eq!(summary["result"]["lists"][0]["count"], 1);
+    let key = store::load_or_create_key(&r.dir.join("key")).unwrap();
+    let reopened = EventStore::open(&r.dir.join("events.db"), &key).unwrap();
+    let catalog = symbiotd::lookup_catalog::Catalog::load(&reopened.module("lookups")).unwrap();
+    assert_eq!(catalog.revision, 1);
+    assert!(catalog.service().contains("trusted_ips", "203.0.113.9"));
+    assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit + 1);
 }
 
 #[test]
@@ -1863,6 +1897,7 @@ fn reliability_reads_have_framed_authorized_replies() {
     let cases = [
         ("rules.replay", json!({"limit":1})),
         ("content.status", json!({})),
+        ("lookups.list", json!({})),
         ("docker.status", json!({})),
         ("file.baseline.status", json!({})),
         ("assessment.status", json!({})),
@@ -1893,6 +1928,7 @@ fn completed_reliability_reads_can_lose_replies_without_state_changes() {
     let cases = [
         ("rules.replay", json!({"limit":1})),
         ("content.status", json!({})),
+        ("lookups.list", json!({})),
         ("docker.status", json!({})),
         ("file.baseline.status", json!({})),
         ("assessment.status", json!({})),
@@ -1935,6 +1971,7 @@ fn disconnected_unterminated_reliability_writes_are_never_admitted() {
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
         ("config_check.runs.start", json!({})),
+        ("lookups.update", json!({"name":"probe","kind":"ip","values":["203.0.113.9"]})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -1951,6 +1988,7 @@ fn disconnected_unterminated_reliability_writes_are_never_admitted() {
         assert!(read_line(&client).is_none(), "{tool} must not get a reply or execute");
     }
     assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert_eq!(lookup_revision(&r), 0, "disconnected_unterminated_reliability_writes_are_never_admitted must not save lookups");
     assert!(symbiotd::assessment_jobs::list(
         &r.store.lock().unwrap().module("assessment.jobs")).unwrap().is_empty());
     assert_eq!(symbiotd::content_generations::status(
@@ -1975,6 +2013,7 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
     let cases = [
         ("rules.replay", json!({"limit": 1})),
         ("content.status", json!({})),
+        ("lookups.list", json!({})),
         ("docker.status", json!({})),
         ("file.baseline.status", json!({})),
         ("assessment.status", json!({})),
@@ -1992,6 +2031,7 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
         ("assessment.jobs.start", json!({})),
         ("vulnerability.evaluations.start", json!({})),
         ("config_check.runs.start", json!({})),
+        ("lookups.update", json!({"name":"probe","kind":"ip","values":["203.0.113.9"]})),
         ("file.baseline.reconcile", json!({"roots":["/tmp"],"gap_detected":false})),
         ("file.baseline.stop_watching", json!({})),
         ("docker.reconcile", json!({"gap_detected":false})),
@@ -2008,6 +2048,7 @@ fn new_tools_require_hello_before_dispatch_without_side_effects() {
     }
     assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
     assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), before_audit);
+    assert_eq!(lookup_revision(&r), 0, "new_tools_require_hello_before_dispatch_without_side_effects must not save lookups");
     assert!(symbiotd::assessment_jobs::list(
         &r.store.lock().unwrap().module("assessment.jobs")).unwrap().is_empty());
     assert_eq!(symbiotd::content_generations::status(

@@ -94,6 +94,8 @@ def main(deb):
             try:
                 error(probe.call('tools.call', {'tool': 'config_check.preview', 'args': {}}),
                       'NOT_AUTHENTICATED', 'not_admitted', 'never')
+                error(probe.call('tools.call', {'tool': 'lookups.list', 'args': {}}),
+                      'NOT_AUTHENTICATED', 'not_admitted', 'never')
                 probe.hello()
                 preview = probe.call('tools.call', {'tool': 'config_check.preview', 'args': {}})
                 assert len(preview['result']['checks']) == 50 and preview['result']['counts_as_pass'] is False, preview
@@ -106,6 +108,9 @@ def main(deb):
                 operator.hello('operator:package-fixture')
                 error(operator.call('tools.call', {'tool': 'config_check.runs.start', 'args': {}}),
                       'DENIED_BY_ACTOR', 'not_admitted', 'never')
+                error(operator.call('tools.call', {'tool': 'lookups.update', 'args':
+                      {'name': 'trusted_ips', 'kind': 'ip', 'values': ['203.0.113.9']}}),
+                      'DENIED_BY_ACTOR', 'not_admitted', 'never')
             finally:
                 operator.close()
             human = Client(path)
@@ -114,8 +119,13 @@ def main(deb):
                 error(human.call('tools.call', {'tool': 'config_check.runs.start',
                                                 'args': {'unexpected': True}}),
                       'INVALID_ARGS', 'not_admitted', 'never')
+                error(human.call('tools.call', {'tool': 'lookups.update', 'args':
+                      {'name': 'trusted_ips', 'kind': 'ip', 'values': ['203.0.113.9'],
+                       'unexpected': True}}), 'INVALID_ARGS', 'not_admitted', 'never')
                 runs = human.call('tools.call', {'tool': 'config_check.runs.list', 'args': {}})
                 assert runs['result']['runs'] == [], runs
+                lookups = human.call('tools.call', {'tool': 'lookups.list', 'args': {}})
+                assert lookups['result']['revision'] == 0, lookups
             finally:
                 human.close()
             print('packaged actor and malformed-write refusals: passed', flush=True)
@@ -168,6 +178,33 @@ def main(deb):
             finally:
                 fresh.close()
             print('packaged truncated-reply write is durable and non-passing: passed', flush=True)
+
+            truncated_lookup = Client(path)
+            try:
+                truncated_lookup.hello()
+                truncated_lookup.ident += 1
+                payload = {'jsonrpc': '2.0', 'id': truncated_lookup.ident, 'method': 'tools.call',
+                           'params': {'tool': 'lookups.update', 'args':
+                                      {'name': 'trusted_ips', 'kind': 'ip',
+                                       'values': ['203.0.113.9']}}}
+                truncated_lookup.sock.sendall((json.dumps(payload) + '\n').encode())
+                assert truncated_lookup.sock.recv(1), 'Agent did not begin the lookup write reply'
+            finally:
+                truncated_lookup.close()
+            fresh = Client(path)
+            try:
+                fresh.hello()
+                lookups = fresh.call('tools.call', {'tool': 'lookups.list', 'args': {}})
+                assert lookups['result']['revision'] == 1, lookups
+                assert lookups['result']['lists'] == [{'name': 'trusted_ips', 'kind': 'ip', 'count': 1}], lookups
+                audit = fresh.call('audit.query', {'limit': 100})
+                items = audit.get('result', {}).get('items', [])
+                assert any(item.get('kind') == 'lookups.update'
+                           and item.get('subject') == 'trusted_ips' for item in items), audit
+            finally:
+                fresh.close()
+            print('packaged lookup write survives truncated reply: passed', flush=True)
+
         finally:
             if agent.poll() is None:
                 os.killpg(agent.pid, signal.SIGTERM)

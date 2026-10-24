@@ -11,10 +11,21 @@ const MAX_LISTS: usize = 64;
 const MAX_VALUES_PER_LIST: usize = 2_048;
 const MAX_TOTAL_VALUES: usize = 8_192;
 const MAX_CATALOG_BYTES: usize = 256 * 1024;
+const MAX_HISTORY: usize = 8;
+const MAX_STORED_BYTES: usize = 3 * 1024 * 1024;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
+    pub revision: u64,
+    pub lists: BTreeMap<String, Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<Snapshot>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
     pub revision: u64,
     pub lists: BTreeMap<String, Entry>,
 }
@@ -81,29 +92,48 @@ impl Catalog {
         Ok(catalog)
     }
 
-    fn validate(&self) -> Result<(), String> {
-        if self.lists.len() > MAX_LISTS {
-            return Err("Lookup list count exceeds the limit".into());
-        }
+    fn validate_entries(lists: &BTreeMap<String, Entry>) -> Result<(), String> {
+        if lists.len() > MAX_LISTS { return Err("Lookup list count exceeds the limit".into()); }
         let mut total = 0usize;
-        for (name, entry) in &self.lists {
+        for (name, entry) in lists {
             if !valid_name(name) || !valid_kind(&entry.kind) || entry.values.len() > MAX_VALUES_PER_LIST {
                 return Err("Saved lookup list name or size is invalid".into());
             }
             total += entry.values.len();
-            if total > MAX_TOTAL_VALUES {
-                return Err("Lookup value count exceeds the limit".into());
-            }
+            if total > MAX_TOTAL_VALUES { return Err("Lookup value count exceeds the limit".into()); }
             for value in &entry.values {
                 if normalize(&entry.kind, value)? != *value {
                     return Err("Saved lookup value is not normalized".into());
                 }
             }
         }
-        if serde_json::to_vec(self).map_err(|error| error.to_string())?.len() > MAX_CATALOG_BYTES {
-            return Err("Lookup catalog exceeds the byte limit".into());
+        let bytes = serde_json::to_vec(lists).map_err(|error| error.to_string())?;
+        if bytes.len() > MAX_CATALOG_BYTES { return Err("Lookup catalog exceeds the byte limit".into()); }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        Self::validate_entries(&self.lists)?;
+        if self.history.len() > MAX_HISTORY { return Err("Lookup history exceeds the limit".into()); }
+        let mut previous = None;
+        for snapshot in &self.history {
+            if snapshot.revision >= self.revision || previous.is_some_and(|last| snapshot.revision <= last) {
+                return Err("Lookup history revisions are invalid".into());
+            }
+            Self::validate_entries(&snapshot.lists)?;
+            previous = Some(snapshot.revision);
+        }
+        if serde_json::to_vec(self).map_err(|error| error.to_string())?.len() > MAX_STORED_BYTES {
+            return Err("Lookup history exceeds the byte limit".into());
         }
         Ok(())
+    }
+
+    pub fn at_revision(&self, revision: u64) -> Option<Self> {
+        if revision == self.revision { return Some(self.clone()); }
+        self.history.iter().find(|entry| entry.revision == revision).map(|entry| Self {
+            revision: entry.revision, lists: entry.lists.clone(), history: Vec::new(),
+        })
     }
 
     pub fn updated(&self, name: &str, kind: &str, values: &[String], append: bool) -> Result<Self, String> {
@@ -118,6 +148,8 @@ impl Catalog {
             return Err("Cannot append a different lookup kind to an existing list".into());
         }
         let mut next = self.clone();
+        next.history.push(Snapshot { revision: self.revision, lists: self.lists.clone() });
+        if next.history.len() > MAX_HISTORY { next.history.remove(0); }
         let mut normalized = if append {
             next.lists.get(name).map(|entry| entry.values.clone()).unwrap_or_default()
         } else { Vec::new() };
@@ -150,12 +182,12 @@ impl Catalog {
     }
 
     pub fn digest(&self) -> String {
-        let bytes = serde_json::to_vec(self).unwrap_or_default();
+        let bytes = serde_json::to_vec(&Snapshot { revision: self.revision, lists: self.lists.clone() }).unwrap_or_default();
         format!("sha256:{:x}", Sha256::digest(bytes))
     }
 
     pub fn summary(&self) -> Value {
-        json!({"revision":self.revision,"digest":self.digest(),"lists":self.lists.iter().map(|(name,entry)|
+        json!({"revision":self.revision,"digest":self.digest(),"revisions":self.history.iter().map(|entry| entry.revision).chain(std::iter::once(self.revision)).collect::<Vec<_>>(),"lists":self.lists.iter().map(|(name,entry)|
             json!({"name":name,"kind":entry.kind,"count":entry.values.len()})).collect::<Vec<_>>()})
     }
 }
@@ -167,6 +199,9 @@ mod tests {
 
     #[test]
     fn saved_generation_preserves_typed_matching_and_refuses_invalid_updates() {
+        let legacy: Catalog = serde_json::from_value(json!({"revision":0,"lists":{}})).unwrap();
+        assert_eq!(legacy.digest(), Catalog::default().digest());
+        assert!(legacy.history.is_empty());
         let base = Catalog::default();
         let first = base.updated("bad_domains", "domain", &[".Evil.example".into()], false).unwrap();
         let next = first.updated("corp", "cidr", &["10.8.0.0/24".into()], false).unwrap();
@@ -198,7 +233,18 @@ mod tests {
             assert_eq!(restored.digest(), next.digest());
             assert_eq!(restored.revision, 4);
             assert!(restored.service().contains("corp", "10.8.0.17"));
+            assert_eq!(restored.at_revision(0).unwrap().lists.len(), 0);
+            assert!(restored.at_revision(2).unwrap().service().contains("corp", "10.8.0.17"));
+            assert!(!restored.at_revision(2).unwrap().service().has("known_ips"));
         }
+        let mut rotating = next;
+        for index in 0..9 {
+            rotating = rotating.updated("recent", "string", &[index.to_string()], false).unwrap();
+        }
+        assert_eq!(rotating.history.len(), MAX_HISTORY);
+        assert!(rotating.at_revision(4).is_none());
+        assert!(rotating.at_revision(5).is_some());
+        assert_eq!(rotating.summary()["revisions"].as_array().unwrap().len(), MAX_HISTORY + 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

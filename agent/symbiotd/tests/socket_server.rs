@@ -2484,11 +2484,18 @@ fn socket_replay_marks_named_lookup_rules_unavailable() {
     let lists = call(&mut c, 9, "lookups.list", json!({}));
     assert_eq!(lists["result"]["available"], true);
     assert_eq!(lists["result"]["lists"].as_array().unwrap().len(), 2);
+    assert_eq!(lists["result"]["revisions"], json!([0,1,2,3]));
     let audit_after_updates = r.store.lock().unwrap().audit_count().unwrap();
     assert_eq!(audit_after_updates, before_audit + 3);
     let suppressed = call(&mut c, 10, "rules.replay", json!({"limit":100}));
     assert_eq!(suppressed["result"]["generated_alert_count"], 2);
     assert_ne!(suppressed["result"]["run_id"], applied["result"]["run_id"]);
+    let prior = call(&mut c, 31, "rules.replay", json!({"limit":100,"list_revision":1}));
+    assert_eq!(prior["result"]["run_id"], partial["result"]["run_id"]);
+    assert_eq!(prior["result"]["generated_alert_count"], 2);
+    assert_eq!(prior["result"]["list_revision"], 1);
+    let missing = call(&mut c, 32, "rules.replay", json!({"list_revision":999}));
+    assert_eq!(missing["error"]["data"]["code"], "INVALID_ARGS");
     assert_eq!(r.store.lock().unwrap().count().unwrap(), before_events);
     assert_eq!(r.store.lock().unwrap().audit_count().unwrap(), audit_after_updates);
     let key = store::load_or_create_key(&r.dir.join("key")).unwrap();

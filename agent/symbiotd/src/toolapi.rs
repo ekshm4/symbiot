@@ -1630,7 +1630,20 @@ fn call_read(svc: &Arc<Services>, name: &str, args: &Value, id: Value) -> Value 
                         "RESOURCE_LIMIT",
                     );
                 }
-                crate::replay::replay_with_lists(&source.0, source.1, &write.rules, &write.lookups, Some(&write.lookup_catalog.digest()), &svc.agent_id)
+                let requested_revision = if args.get("list_revision").is_some() {
+                    match args["list_revision"].as_u64() {
+                        Some(value) => value,
+                        None => return err(id, -32602, "List revision must be a non-negative integer", "INVALID_ARGS"),
+                    }
+                } else { write.lookup_catalog.revision };
+                let Some(catalog) = write.lookup_catalog.at_revision(requested_revision) else {
+                    return err(id, -32602, "Requested lookup revision is no longer retained", "INVALID_ARGS");
+                };
+                let lists = if requested_revision == write.lookup_catalog.revision { None } else { Some(catalog.service()) };
+                let lookup = lists.as_ref().map_or(&write.lookups, |service| service);
+                let mut result = crate::replay::replay_with_lists(&source.0, source.1, &write.rules, lookup, Some(&catalog.digest()), &svc.agent_id);
+                result["list_revision"] = json!(requested_revision);
+                result
             };
             let content_matches = match crate::content_generations::preview_ioc_matches(
                 &svc.store

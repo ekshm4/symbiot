@@ -346,6 +346,10 @@ fn main() {
         {
             let guard = store.lock().expect("store");
             w.alerts = symbiotd::alert::Alerts::load(&guard.module("alerts"));
+            match symbiotd::lookup_catalog::Catalog::load(&guard.module("lookups")) {
+                Ok(catalog) => { w.lookups = catalog.service(); w.lookup_catalog = catalog; }
+                Err(reason) => { eprintln!("symbiotd: lookup lists unavailable: {reason}"); w.lookup_error = Some(reason); }
+            }
             // The audit chain, read back and CHECKED. A chain that no longer
             // verifies is the one thing this Agent must not keep quiet
             // about: the log exists to be evidence, and evidence nobody
@@ -633,10 +637,9 @@ fn main() {
                 let now = normalize::now_rfc3339();
                 let st = {
                     let mut w = write_for_rules.lock().expect("write");
-                    // No lists are loaded in this process yet, so the map is
-                    // empty — and no rule that ships uses a `lists.*` field,
-                    // which is checked by a test rather than assumed.
-                    let lists = std::collections::HashMap::new();
+                    // Use the same loaded catalog generation as replay. Keep it
+                    // out while alerts mutably borrows the write state.
+                    let lists = std::mem::take(&mut w.lookups);
                     // Taken out for the turn and put back, like the other
                     // fields: `w` is borrowed mutably for `w.alerts`, so the
                     // ruleset cannot also be borrowed from it.
@@ -660,6 +663,7 @@ fn main() {
                     // would match against an empty ruleset and `rules.list`
                     // would answer "none" — on an Agent that loaded three.
                     w.rules = rules;
+                    w.lookups = lists;
                     st
                 };
                 // Published outside the lock: a subscriber's filter is its

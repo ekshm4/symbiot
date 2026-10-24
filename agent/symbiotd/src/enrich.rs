@@ -73,6 +73,7 @@ pub struct LookupService {
     /// lookup, and mixing them would make every `in_list` pay for it.
     domains: HashMap<String, Vec<String>>,
     cidrs: HashMap<String, Vec<String>>,
+    hashes: HashSet<String>,
 }
 
 impl LookupService {
@@ -80,6 +81,7 @@ impl LookupService {
     /// list that matches neither the old nor the new contents, and nothing
     /// would say which.
     pub fn update(&mut self, name: &str, kind: &str, values: Vec<String>, append: bool) {
+        if kind == "hash" { self.hashes.insert(name.to_string()); } else { self.hashes.remove(name); }
         match kind {
             "domain" => {
                 let e = self.domains.entry(name.to_string()).or_default();
@@ -107,6 +109,10 @@ impl LookupService {
         }
     }
 
+    pub fn has(&self, name: &str) -> bool {
+        self.exact.contains_key(name) || self.domains.contains_key(name) || self.cidrs.contains_key(name)
+    }
+
     pub fn len(&self, name: &str) -> usize {
         self.exact.get(name).map(|s| s.len()).unwrap_or(0)
             + self.domains.get(name).map(|v| v.len()).unwrap_or(0)
@@ -129,7 +135,8 @@ impl LookupService {
     /// Behaviour 4. A list that does not exist is NOT a match — a rule naming
     /// a list nobody defined must not quietly match everything.
     pub fn contains(&self, name: &str, value: &str) -> bool {
-        if self.exact.get(name).is_some_and(|s| s.contains(value)) {
+        if self.exact.get(name).is_some_and(|s| s.contains(value) ||
+            (self.hashes.contains(name) && s.contains(&value.to_ascii_lowercase()))) {
             return true;
         }
         if let Some(sufs) = self.domains.get(name) {
@@ -157,6 +164,11 @@ impl LookupService {
         }
         m
     }
+}
+
+impl crate::rules::ListLookup for LookupService {
+    fn has(&self, name: &str) -> bool { LookupService::has(self, name) }
+    fn contains(&self, name: &str, value: &str) -> bool { LookupService::contains(self, name, value) }
 }
 
 /// Behaviour 5's first-seen sets, with the decay the spec asks for.

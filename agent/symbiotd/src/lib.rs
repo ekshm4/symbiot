@@ -22,6 +22,7 @@ pub mod registry;
 pub mod subs;
 pub mod destinations;
 pub mod enrich;
+pub mod lookup_catalog;
 pub mod exehash;
 pub mod health;
 pub mod audit;

@@ -102,7 +102,7 @@ pub fn write_facts(name: &str) -> Option<ToolFacts> {
             ("config_change", Effect::Write, false, false)
         }
         "assessment.jobs.start" | "vulnerability.evaluations.start" | "config_check.runs.start" => ("config_change", Effect::Write, false, false),
-        "content.import" => ("config_change", Effect::Write, false, false),
+        "content.import" | "lookups.update" => ("config_change", Effect::Write, false, false),
         "ml.train" | "ml.cancel_training" | "ml.activate_model" => {
             ("model_change", Effect::Write, false, true)
         }
@@ -253,6 +253,9 @@ pub struct WriteState {
     /// it over the socket. Two copies would be two answers to "which rules
     /// are running".
     pub rules: crate::rules::RuleSet,
+    pub lookup_catalog: crate::lookup_catalog::Catalog,
+    pub lookups: crate::enrich::LookupService,
+    pub lookup_error: Option<String>,
     pub workspace: crate::workspace::Shared,
     pub base_rules: Option<Vec<crate::rules::Rule>>,
     pub effective_config: Value,
@@ -273,6 +276,9 @@ impl Default for WriteState {
             alerts: crate::alert::Alerts::default(),
             alert_store: None,
             rules: crate::rules::RuleSet::new(Vec::new(), Vec::new()),
+            lookup_catalog: crate::lookup_catalog::Catalog::default(),
+            lookups: crate::enrich::LookupService::default(),
+            lookup_error: None,
             base_rules: None,
             effective_config: json!({}),
             content_trust_keys: std::collections::BTreeMap::new(),

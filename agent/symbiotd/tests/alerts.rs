@@ -704,3 +704,60 @@ fn an_empty_ruleset_answers_none_rather_than_panicking() {
     assert_eq!(v["enabled"], 0);
     assert_eq!(v["items"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn missing_named_lists_never_turn_negation_or_suppression_into_a_live_alert() {
+    use std::collections::HashMap;
+    use symbiotd::alert::detect;
+    use symbiotd::rules::RuleSet;
+
+    let yaml = r#"
+- id: list.negated
+  category: process
+  match:
+    not: { field: destination.ip, op: in_list, value: known_ips }
+  output: { severity: 3, category: intrusion }
+- id: list.suppressed
+  category: process
+  match: { field: process.name, op: eq, value: curl }
+  suppress:
+    - { field: destination.ip, op: in_list, value: allowed_ips }
+  output: { severity: 3, category: intrusion }
+"#;
+    let (parsed, disabled) = parse_rules(yaml, "list-coverage.yaml");
+    assert!(disabled.is_empty(), "{disabled:?}");
+    let malformed = yaml.replace("value: known_ips", "value: []");
+    let (_, rejected) = parse_rules(&malformed, "list-coverage.yaml");
+    assert!(rejected.iter().any(|rule| rule.id == "list.negated"));
+    let rules = RuleSet::new(parsed, disabled);
+    let mut event = exec_event("list-event", "curl", "/usr/bin/curl");
+    event["destination"] = json!({"ip":"203.0.113.9"});
+
+    let mut alerts = Alerts::default();
+    assert!(detect(
+        &mut alerts,
+        &rules,
+        &HashMap::new(),
+        &[event.clone()],
+        AGENT,
+        NOW
+    )
+    .is_empty());
+
+    // A present but empty list is available evidence. The negated rule and
+    // the unsuppressed rule can now make their ordinary decisions.
+    let lists = HashMap::from([
+        ("known_ips".to_string(), Vec::<String>::new()),
+        ("allowed_ips".to_string(), Vec::<String>::new()),
+    ]);
+    let mut alerts = Alerts::default();
+    let generated = detect(&mut alerts, &rules, &lists, &[event.clone()], AGENT, NOW);
+    assert_eq!(generated.len(), 2);
+
+    let lists = HashMap::from([
+        ("known_ips".to_string(), vec!["203.0.113.9".to_string()]),
+        ("allowed_ips".to_string(), vec!["203.0.113.9".to_string()]),
+    ]);
+    let mut alerts = Alerts::default();
+    assert!(detect(&mut alerts, &rules, &lists, &[event], AGENT, NOW).is_empty());
+}

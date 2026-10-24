@@ -2,6 +2,7 @@ import { IC, TONE, ST, STL, NAV, SCREENS, EV_TYPE_ICON, EV_TABS, AUD_TABS } from
 import type { Row, Snapshot } from './runtime';
 import type { Alert } from '../features/user-layer/types';
 import {serviceModels} from './serviceModels';
+import LookupListsPanel from './rules/LookupListsPanel';
 import {devicePresentation} from './devicePresentation';
 import { visibleDestinations } from './globeFilters';
 import { homeLocation, connectionDetails } from './globeConnections';
@@ -120,6 +121,7 @@ export function makeModels(h: Host) {
         const replayKey=snap.agentId+':'+String(snap.connectionEpoch??'');
         const replay=s.rulesReplayKey===replayKey?s.rulesReplay:null;
         const replayError=s.rulesReplayKey===replayKey?s.rulesReplayError:'';
+        tb.lookupPanel=<LookupListsPanel key={replayKey} rpc={h.props.runtime.rpc} connected={snap.connection==='connected'}/>;
         tb.hasNote=true;
         tb.note={c:TONE.neutral,text:'Replay up to 100 retained events against the active rules. Results are temporary and do not create alerts.',cta:s.rulesReplayBusy?'Replaying…':'Replay recent events',act:async()=>{
             if(h.state.rulesReplayBusy || snap.connection!=='connected')return;
@@ -138,7 +140,7 @@ export function makeModels(h: Host) {
         if(replayError)tb.guidance='Replay failed: '+replayError;
         else if(replay){
             const matched=(replay.alerts??[]).slice(0,3).map((a:Row)=>a.rule_id+': '+(a.what??'matched')).join(' · ');
-            const skipped=replay.list_rule_count&&replay.list_evaluation==='unavailable'?' '+replay.list_rule_count+' named-list rules could not be evaluated; their alerts are excluded.':'';
+            const skipped=replay.list_rule_count&&replay.list_evaluation==='unavailable'?' '+replay.list_rule_count+' named-list rules could not be evaluated; their alerts are excluded.':replay.list_evaluation==='partial'?' Some named-list rules were skipped because their lists are missing.':'';
             const bounded=replay.input_truncated||replay.output_truncated?' This is a bounded, incomplete sample.':'';
             const ioc=replay.content_matches?.available?' '+(replay.content_matches.trust==='verified'?'Verified':'Unverified')+' IOC preview: '+replay.content_matches.match_count+' matches; these are not alerts.':'';
             tb.guidance='Replay checked '+(replay.evaluated_rule_count??replay.active_rule_count??'—')+' rules against '+replay.event_count+' retained events and found '+replay.generated_alert_count+' alert matches.'+skipped+bounded+ioc+(matched?' '+matched:' No evaluated rule matched this sample.');

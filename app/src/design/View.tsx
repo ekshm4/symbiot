@@ -574,6 +574,8 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             </div>
             </div>
 
+            {!!vals.tb.lookupPanel && vals.tb.lookupPanel}
+
             {!!vals.tb.guidance && <div role="note" style={{padding:'12px 14px',borderRadius:8,background:'var(--sym-panel)',boxShadow:'var(--sym-shadow)',color:'var(--text-secondary)',fontSize:13,lineHeight:1.5}}>{renderText(vals.tb.guidance)}</div>}
 
             <div style={{ "display": "flex", "flexWrap": "wrap", "gap": "16px", "alignItems": "flex-start" } as React.CSSProperties}>

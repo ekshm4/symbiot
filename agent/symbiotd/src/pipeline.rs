@@ -50,7 +50,7 @@ pub struct PumpStats {
 /// what every caller that only cares about the event path passes.
 pub struct Detection<'a> {
     pub rules: &'a crate::rules::RuleSet,
-    pub lists: &'a std::collections::HashMap<String, Vec<String>>,
+    pub lists: &'a dyn crate::rules::ListLookup,
     pub alerts: &'a mut crate::alert::Alerts,
     pub agent_id: &'a str,
 }

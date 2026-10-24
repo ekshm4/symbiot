@@ -28,12 +28,14 @@ export type EvidenceSnapshot = {
 };
 
 export function buildEvidenceExport(snapshot: EvidenceSnapshot, selected: string[], maxBytes = 2 * 1024 * 1024): { error: string } | { data: any; encoded: string; byteLength: number } {
+  let selectedRecordCount = 0;
   const manifest: any = { schema: 'symbiot-evidence-v1', created_at: new Date().toISOString(), agent_id: snapshot.agentId, items: {}, omitted: {}, unavailable: [] };
   const data: any = { manifest };
   for (const name of selected) {
     const resource = (snapshot as any)[name];
     if (!resource || resource.state !== 'ready') { manifest.unavailable.push(name); continue; }
     const rows = (resource.value ?? []) as unknown[];
+    selectedRecordCount += rows.length;
     data[name] = rows.slice(0, 250).map(row => scrubEvidence(row));
     manifest.items[name] = data[name].length;
     manifest.omitted[name] = Math.max(0, rows.length - data[name].length);
@@ -47,6 +49,6 @@ export function buildEvidenceExport(snapshot: EvidenceSnapshot, selected: string
     manifest.items[name] = data[name].length;
     encoded = JSON.stringify(data, null, 2);
   }
-  if (new Blob([encoded]).size > maxBytes) return { error: 'A selected record is too large to export within the 2 MiB limit. Narrow the selection.' };
+  if (new Blob([encoded]).size > maxBytes || (selectedRecordCount > 0 && selected.every(name => !data[name]?.length))) return { error: 'Selected evidence does not fit within the export limit. Narrow the selection.' };
   return { data, encoded, byteLength: new Blob([encoded]).size };
 }

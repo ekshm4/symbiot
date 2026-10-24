@@ -5,7 +5,7 @@ const permission = vi.hoisted(() => ({ request: vi.fn(), granted: vi.fn() }));
 vi.mock('../desktopNotifications', () => ({ requestDesktopNoticePermission: permission.request, hasDesktopNoticePermission: permission.granted }));
 beforeEach(() => { localStorage.clear(); permission.request.mockReset().mockResolvedValue(false); permission.granted.mockReset().mockResolvedValue(true); });
 it('starts with notices off and builds a digest from retained alerts only', () => {
-  const snapshot: any = { alerts: { state: 'ready', value: [{ alert: { created: new Date().toISOString(), status: 'open', severity: 'act_now' } }, { alert: { created: new Date().toISOString(), status: 'resolved', severity: 'watch' } }] } };
+  const snapshot: any = { alerts: { state: 'ready', value: [{ alert: { created: new Date().toISOString(), status: 'open', severity: 4 } }, { alert: { created: new Date().toISOString(), status: 'resolved', severity: 5 } }] } };
   render(<NoticePreferences snapshot={snapshot} />);
   expect(localStorage.getItem('symbiot.desktop-notices-enabled')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Build 24-hour digest' }));

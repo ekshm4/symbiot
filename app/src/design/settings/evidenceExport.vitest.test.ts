@@ -15,6 +15,13 @@ it('drops whole records until the serialized byte cap is met and reports every o
 });
 
 it('refuses one oversized record that cannot fit with the manifest', () => {
-  const result = buildEvidenceExport({ events: { state: 'ready', value: [{ detail: 'x'.repeat(1000) }] } }, ['events'], 200);
-  expect('error' in result ? result.error : '').toMatch(/too large/);
+  const result = buildEvidenceExport({ events: { state: 'ready', value: [{ detail: 'x'.repeat(5000) }] } }, ['events'], 1024);
+  expect('error' in result ? result.error : '').toMatch(/does not fit/);
+});
+
+it('permits a manifest-only export when the selected source is genuinely empty', () => {
+  const result = buildEvidenceExport({ events: { state: 'ready', value: [] } }, ['events'], 1024);
+  if ('error' in result) throw new Error(result.error);
+  expect(result.data.manifest.items.events).toBe(0);
+  expect(result.data.manifest.omitted.events).toBe(0);
 });

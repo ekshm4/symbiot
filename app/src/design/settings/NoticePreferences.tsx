@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Snapshot } from '../runtime';
 import { hasDesktopNoticePermission, requestDesktopNoticePermission } from '../desktopNotifications';
+import { isUrgentAlert } from '../desktopNoticeTracker';
 const KEY = 'symbiot.desktop-notices-enabled';
 
 export default function NoticePreferences({ snapshot }: { snapshot: Snapshot }) {
@@ -48,7 +49,7 @@ export default function NoticePreferences({ snapshot }: { snapshot: Snapshot }) 
     const since = Date.now() - 86400000;
     const recent = rows.filter((row: any) => Date.parse(row.alert?.created ?? '') >= since);
     const open = recent.filter((row: any) => row.alert?.status === 'open').length;
-    const urgent = recent.filter((row: any) => row.alert?.severity === 'act_now').length;
+    const urgent = recent.filter((row: any) => ['open', 'acknowledged'].includes(row.alert?.status) && isUrgentAlert(row)).length;
     setDigest(snapshot.alerts.state === 'ready'
       ? 'Last 24 hours · ' + recent.length + ' retained alerts · ' + open + ' still open · ' + urgent + ' need attention.'
       : 'Alert history is unavailable; no digest was generated.');

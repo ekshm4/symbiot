@@ -120,14 +120,15 @@ export function makeModels(h: Host) {
         tb = table('Rules', 'Enable or disable the rules actually used by this Agent. Changes require a plan.', s.ruleQ, (e: any) => h.setState({ ruleQ: e.target.value }), ['All'], 'All', () => { }, ['ID', 'Name', 'Mode', 'Rule', ...(pro ? ['Hits'] : []), 'State'], rows.map(r => ({ cells: [mono(r.id), txt(r.name ?? r.title ?? r.id), txt(r.mode ?? 'Detect'), mono(r.error ?? r.summary?.what ?? r.description ?? r.what ?? '—'), ...(pro ? [mono(fmt(r.hits))] : []), r.error ? txt('Failed') : {isToggle:true,on:!!r.enabled,trackBg:r.enabled?'var(--gray-12)':'var(--gray-5)',knob:r.enabled?'translateX(12px)':'none',toggle:(e:any)=>{e.stopPropagation();h.propose('Set rule '+r.id,[{tool:'rules.set_enabled',args:{id:r.id,enabled:!r.enabled}}]);}} ] })), '80px 200px 96px minmax(0,1fr) ' + (pro ? '56px ' : '') + '80px', snap.rules.value.length + ' rules reported · changes are saved by the Agent');
         const replayKey=snap.agentId+':'+String(snap.connectionEpoch??'');
         const replay=s.rulesReplayKey===replayKey?s.rulesReplay:null;
+        const replayRevision=s.rulesReplaySelectionKey===replayKey?s.rulesReplayRevision??null:null;
         const replayError=s.rulesReplayKey===replayKey?s.rulesReplayError:'';
-        tb.lookupPanel=<LookupListsPanel key={replayKey} rpc={h.props.runtime.rpc} connected={snap.connection==='connected'}/>;
+        tb.lookupPanel=<LookupListsPanel key={replayKey} rpc={h.props.runtime.rpc} connected={snap.connection==='connected'} replayRevision={replayRevision} onReplayRevisionChange={revision=>h.setState({rulesReplaySelectionKey:replayKey,rulesReplayRevision:revision,rulesReplay:null,rulesReplayError:''})}/>;
         tb.hasNote=true;
-        tb.note={c:TONE.neutral,text:'Replay up to 100 retained events against the active rules. Results are temporary and do not create alerts.',cta:s.rulesReplayBusy?'Replaying…':'Replay recent events',act:async()=>{
+        tb.note={c:TONE.neutral,text:'Replay up to 100 retained events against the active rules using '+(replayRevision===null?'the latest list revision':'list revision '+replayRevision)+'. Results are temporary and do not create alerts.',cta:s.rulesReplayBusy?'Replaying…':'Replay recent events',act:async()=>{
             if(h.state.rulesReplayBusy || snap.connection!=='connected')return;
             h.setState({rulesReplayBusy:true,rulesReplayError:'',rulesReplayKey:replayKey});
             try{
-                const reply=await h.props.runtime.rpc('tools.call',{tool:'rules.replay',args:{limit:100}});
+                const reply=await h.props.runtime.rpc('tools.call',{tool:'rules.replay',args:replayRevision===null?{limit:100}:{limit:100,list_revision:replayRevision}});
                 if(reply?.ok===false)throw Error(reply.error?.message??'Replay failed');
                 const result=reply?.ok===true?reply.output:reply;
                 if(h.state.snapshot.agentId+':'+String(h.state.snapshot.connectionEpoch??'')===replayKey)
@@ -143,7 +144,7 @@ export function makeModels(h: Host) {
             const skipped=replay.list_rule_count&&replay.list_evaluation==='unavailable'?' '+replay.list_rule_count+' named-list rules could not be evaluated; their alerts are excluded.':replay.list_evaluation==='partial'?' Some named-list rules were skipped because their lists are missing.':'';
             const bounded=replay.input_truncated||replay.output_truncated?' This is a bounded, incomplete sample.':'';
             const ioc=replay.content_matches?.available?' '+(replay.content_matches.trust==='verified'?'Verified':'Unverified')+' IOC preview: '+replay.content_matches.match_count+' matches; these are not alerts.':'';
-            tb.guidance='Replay checked '+(replay.evaluated_rule_count??replay.active_rule_count??'—')+' rules against '+replay.event_count+' retained events and found '+replay.generated_alert_count+' alert matches.'+skipped+bounded+ioc+(matched?' '+matched:' No evaluated rule matched this sample.');
+            tb.guidance='Replay used list revision '+(replay.list_revision??'unknown')+'. Replay checked '+(replay.evaluated_rule_count??replay.active_rule_count??'—')+' rules against '+replay.event_count+' retained events and found '+replay.generated_alert_count+' alert matches.'+skipped+bounded+ioc+(matched?' '+matched:' No evaluated rule matched this sample.');
         }
 
     }

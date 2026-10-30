@@ -1,0 +1,28 @@
+Package: symbiot
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: @ARCH@
+# @GLIBC@ is computed from the built binaries by build-deb.sh. Without the
+# version, apt installs happily onto an older distribution and every binary then
+# dies with "weak version GLIBC_2.xx not found" — the increment 0 acceptance test
+# hit exactly that on Debian 12. A refusal at install time is the correct
+# failure; a successful install of something that cannot run is not.
+Depends: libc6 (>= @GLIBC@)
+# nftables is NOT a hard dependency. Nothing in this version invokes nft: the
+# response module that needs it (S4, D-075) is a later increment, and declaring
+# it now makes the package refuse to install on a machine that lacks it — for a
+# capability the shipped code does not have. The increment 0 acceptance test
+# found exactly that: a guest with no reachable apt mirror could not satisfy it,
+# so a package whose binaries were already self-sufficient would not install.
+# Promote it to Depends in the increment that ships the response module.
+Recommends: nftables, linux-base
+Maintainer: Symbiot <noreply@example.invalid>
+Installed-Size: @SIZE@
+Description: See everything. Share nothing.
+ A local-first security and observability cockpit for Linux. A light agent
+ (symbiotd) watches what every program on this machine does, and a desktop app
+ shows it, explains anything unusual in one plain sentence, and lets you act
+ safely.
+ .
+ Nothing leaves this machine by default.

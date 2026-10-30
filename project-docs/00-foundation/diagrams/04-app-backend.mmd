@@ -1,0 +1,31 @@
+flowchart TB
+  UI["01 Frontend · webview (React)<br/>views · palette · PlanView · holds no keys or secrets"]
+
+  subgraph RS["02 Backend · App Rust side · your user privileges"]
+    TERM["Terminal PTY · command blocks · redaction<br/>(spec: 01-frontend/06 terminal-blocks)"]
+    SB["03 Coding runtime<br/>bubblewrap sandbox · workspace deny paths<br/>cannot reach the symbiotd socket"]
+    AI["02 AI engine<br/>runtime loop · router · privacy guard"]
+    AC["01 Agent connections<br/>AgentDirectory · AgentClient<br/>pairing keys in OS keyring"]
+    PR["LLM provider adapters<br/>API keys in OS keyring"]
+    LD[("04 Local app data<br/>settings · cache · checkpoints · saved commands")]:::new
+  end
+
+  LOCAL["symbiotd · this machine"]
+  REMOTE["symbiotd · Pi or VPS"]
+  LLML["Local model"]
+  LLMC["Cloud model<br/>opt-in · labeled CLOUD"]
+
+  UI <-->|Tauri IPC| TERM
+  UI <-->|Tauri IPC| AI
+  UI <-->|Tauri IPC| AC
+  AI -->|coding agent commands| SB
+  SB -->|runs as blocks| TERM
+  TERM --> LD
+  AI -->|read tools · plan drafts| AC
+  AI --> PR
+  AC -->|Unix socket · JSON-RPC| LOCAL
+  AC -->|mTLS · pinned cert| REMOTE
+  PR -->|localhost| LLML
+  PR -.->|HTTPS · redacted first| LLMC
+
+  classDef new stroke:#17A398,stroke-width:2px,stroke-dasharray:6 4

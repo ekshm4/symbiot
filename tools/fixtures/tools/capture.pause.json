@@ -1,0 +1,49 @@
+{
+  "name": "capture.pause",
+  "title": "Pause capture",
+  "description": "Stops recording events on this machine until capture is resumed. Nothing is recorded while it is paused.",
+  "technical": "Sets the global capture gate closed. Probes stay attached; the pipeline drops at the ingest boundary and emits agent/change.",
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "reason": {
+        "type": "string",
+        "maxLength": 200
+      }
+    },
+    "required": []
+  },
+  "output_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "paused": {
+        "type": "boolean"
+      },
+      "since": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "paused",
+      "since"
+    ]
+  },
+  "effect": "write",
+  "category": "capture_change",
+  "reversible": true,
+  "idempotent": true,
+  "timeout_ms": 30000,
+  "actors": [
+    "human",
+    "copilot",
+    "operator"
+  ],
+  "remote": true,
+  "dry_run": false,
+  "since": "0.1.0",
+  "undo_tool": "capture.resume"
+}

@@ -1,0 +1,263 @@
+{
+ "generated": "2026-10-07 12:48",
+ "commit": "a9ad8c5 app: register every section's views, so the new screens are reachable",
+ "branch": "build/inc-0-step-0",
+ "spikes": [
+  {
+   "id": "S1",
+   "question": "Do aya eBPF programs load and pass the verifier on every D-015 platform?",
+   "verdict": "PASS",
+   "passmark": "loads and emits events on \u2265 4 of 5 platforms; any failure has a known fix",
+   "run": "2026-10-03, 00:44\u201301:15"
+  },
+  {
+   "id": "S2",
+   "question": "Can the capture layer stay inside its budget?",
+   "verdict": "PASS",
+   "passmark": "",
+   "run": "2026-10-03, 01:20\u201302:20, bare metal (Ubuntu 24.04.4, kernel 7.0.0-31, 8 cores,"
+  },
+  {
+   "id": "S3",
+   "question": "Can we attribute every connection to the right program?",
+   "verdict": "PASS",
+   "passmark": "\u2265 99% of connections attributed with pid, exe and container id; no wrong attributions",
+   "run": "2026-10-03, 03:40\u201304:30, bare metal (Ubuntu 24.04.4, kernel 7.0.0-31)"
+  },
+  {
+   "id": "S4",
+   "question": "Can we block what users expect to block?",
+   "verdict": "PASS",
+   "passmark": "IP/domain block applies in < 1 s and can be undone. The per-program answer is written down",
+   "run": "2026-10-03"
+  },
+  {
+   "id": "S5",
+   "question": "Can the Tauri App render the live stream and the Globe smoothly from the Unix socket?",
+   "verdict": "PARTIAL",
+   "passmark": "60 fps idle, \u2265 30 fps under 1k events/s, App RSS < 300 MB",
+   "run": "2026-10-03"
+  },
+  {
+   "id": "S6",
+   "question": "Can SQLCipher keep up with the pipeline?",
+   "verdict": "PARTIAL",
+   "passmark": "budget met; storage growth per day measured and written down",
+   "run": "2026-10-03"
+  },
+  {
+   "id": "S7",
+   "question": "Is per-app TLS inspection workable on a normal desktop?",
+   "verdict": "PASS",
+   "passmark": "works for browsers and curl; pinned apps fail visibly",
+   "run": "2026-10-03; Firefox arm same day, Chrome arm 2026-10-04, **Chromium policy arm 2026-10-05**"
+  },
+  {
+   "id": "S8",
+   "question": "Is a local model good enough for the \"Explain\" sentence?",
+   "verdict": "PARTIAL",
+   "passmark": "a local model scores \u2265 4/5 on both, in < 10 s on the reference laptop",
+   "run": "2026-10-03"
+  },
+  {
+   "id": "S9",
+   "question": "Can isolation-forest scoring and training run on a Pi?",
+   "verdict": "PARTIAL",
+   "passmark": "within budget; the fixture event scores below \u22120.50",
+   "run": "2026-10-03"
+  },
+  {
+   "id": "S10",
+   "question": "Can we ship one-command installs?",
+   "verdict": "PASS",
+   "passmark": "clean install \u2192 protected in < 2 min with no prompts beyond sudo; clean uninstall",
+   "run": "2026-10-03, 02:00\u201302:15"
+  },
+  {
+   "id": "S11",
+   "question": "Can route probing run without root abuse or long waits?",
+   "verdict": "PASS",
+   "passmark": "p95 < 10 s per destination, rate-limited, clean audit entries",
+   "run": "2026-10-03"
+  },
+  {
+   "id": "S12",
+   "question": "Can an attacker with root silently blind the Agent?",
+   "verdict": "PASS",
+   "passmark": "each one leaves a visible trace (health strip, `unclean_stop`)",
+   "run": "2026-10-03"
+  }
+ ],
+ "decisions": {
+  "counts": {
+   "Accepted": 63,
+   "Proposed": 8,
+   "Rejected": 2,
+   "Deferred": 1
+  },
+  "open": [
+   {
+    "id": "D-071",
+    "title": "`symbiot status` and `doctor` ask the daemon over the socket"
+   },
+   {
+    "id": "D-072",
+    "title": "How far to harden the `symbiotd` systemd unit"
+   },
+   {
+    "id": "D-073",
+    "title": "The pipeline CPU budget is restated with encryption measured in it"
+   },
+   {
+    "id": "D-074",
+    "title": "What the default event retention actually promises"
+   },
+   {
+    "id": "D-075",
+    "title": "Blocking a program, not only an address"
+   },
+   {
+    "id": "D-076",
+    "title": "What a blocked connection looks like to the application"
+   },
+   {
+    "id": "D-077",
+    "title": "Drop `routes.method = icmp`; route probing is UDP only"
+   },
+   {
+    "id": "D-078",
+    "title": "Does the gate's F2 clause require the Pi, or does S2's laptop result satisfy it?"
+   }
+  ]
+ },
+ "increments": [
+  {
+   "dir": "inc-0-walking-skeleton",
+   "title": "Increment 0 \u2014 Walking skeleton",
+   "status": "Not started \u00b7 may start when the validation gate passes (D-061) and spikes S1, S2 and S10 pass",
+   "size": "20 specs, 83 behaviors \u00b7 **Time box:** 2\u20133 weeks (**NEEDS EK:** weekly hours)",
+   "goal": "One kind of event flows end to end, from an installed package on a real machine into the App. It proves the pipe, the packaging and the contracts \u2014 not the features."
+  },
+  {
+   "dir": "inc-1-see",
+   "title": "Increment 1 \u2014 See",
+   "status": "Not started \u00b7 after increment 0",
+   "size": "49 specs, 215 behaviors \u00b7 **Time box:** 6\u20138 weeks (**NEEDS EK:** weekly hours)",
+   "goal": "A user sees what every program on the laptop talks to, on the Globe and per program, and gets plain-language alerts with evidence and an Explain button. Read-only: nothing can be changed yet."
+  },
+  {
+   "dir": "inc-2-stop-and-server",
+   "title": "Increment 2 \u2014 Stop, and the server",
+   "status": "Not started \u00b7 after increment 1",
+   "size": "25 specs, 123 behaviors \u00b7 **Time box:** 4\u20136 weeks (**NEEDS EK:** weekly hours)",
+   "goal": "A user can act safely \u2014 block a destination, stop a program \u2014 always through PLAN \u2192 CONFIRM \u2192 EXECUTE with dry run, undo and audit, and can watch a server from the laptop."
+  }
+ ],
+ "gate": "None yet. Building starts when the validation gate passes (`10-discovery/VALIDATION-PLAN.md` \u00a74, D-061). Until then, only feasibility spikes are built.",
+ "specs": [
+  {
+   "section": "00-foundation",
+   "docs": 54
+  },
+  {
+   "section": "01-frontend",
+   "docs": 133
+  },
+  {
+   "section": "02-backend",
+   "docs": 41
+  },
+  {
+   "section": "03-agent",
+   "docs": 157
+  },
+  {
+   "section": "10-discovery",
+   "docs": 23
+  },
+  {
+   "section": "15-design",
+   "docs": 3
+  },
+  {
+   "section": "20-increments",
+   "docs": 5
+  },
+  {
+   "section": "80-go-to-market",
+   "docs": 3
+  },
+  {
+   "section": "90-operations",
+   "docs": 4
+  },
+  {
+   "section": "99-integration",
+   "docs": 11
+  }
+ ],
+ "build": {
+  "unverified": [
+   {
+    "what": "redaction behaviour 7",
+    "why": "20 \u00b5s p99 budget: measured 19\u201329 \u00b5s across identical runs on an idle machine. The spread straddles the budget, so the test reports the distribution and asserts a regression bound rather than claiming a pass. Contrast event-queue behaviour 1: 0.18 \u00b5s against 5 \u00b5s, a 28\u00d7 margin."
+   },
+   {
+    "what": "arm64",
+    "why": "Nothing has run on it. No qemu-system-aarch64 here. This is the gap D-078 turns on."
+   }
+  ],
+  "suites": [
+   {
+    "suite": "agent/symbiotd",
+    "n": 63,
+    "what": "redaction, queue, config, normalization, storage, registry, subscriptions, health, runtime"
+   },
+   {
+    "suite": "app/agent-client",
+    "n": 11,
+    "what": "the client against mock-agent and against the real symbiotd"
+   },
+   {
+    "suite": "tools/mocks/mock-agent",
+    "n": 30,
+    "what": "app-agent-protocol v1 over a real socket"
+   },
+   {
+    "suite": "app (vitest)",
+    "n": 57,
+    "what": "the six step-1 frontend specs"
+   },
+   {
+    "suite": "app/src/testkit",
+    "n": 12,
+    "what": "the fakes and the fixture loader"
+   },
+   {
+    "suite": "agent/symbiotd/tests/end-to-end.py",
+    "n": 28,
+    "what": "the live Agent: hello, status, tools, query, subscribe, SIGTERM"
+   },
+   {
+    "suite": "packaging",
+    "n": 30,
+    "what": "the unit, the maintainer scripts, D-057"
+   },
+   {
+    "suite": "app/src/dev/bridge-check.ts",
+    "n": 30,
+    "what": "the App's screens against the real Agent (11), and agent-client behaviours 1, 2, 4 and 5 straight onto the live socket (19)"
+   }
+  ]
+ },
+ "measured": {
+  "generated": "2026-10-07 12:48",
+  "tests": 647,
+  "tests_failing": 0,
+  "builds": 5,
+  "checks": 106,
+  "checks_failing": 0,
+  "runs": 6,
+  "runs_total": 6
+ }
+}

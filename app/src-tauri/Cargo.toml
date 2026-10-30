@@ -1,0 +1,37 @@
+[package]
+name = "symbiot-app"
+version = "0.1.0"
+edition = "2021"
+description = "The Symbiot App's desktop shell"
+# A workspace member would inherit agent/'s lockfile and profiles; the App is
+# built separately, so it stands alone.
+[workspace]
+members = ["network"]
+
+[lib]
+name = "symbiot_app_lib"
+# This Linux desktop ships the executable; mobile FFI libraries are unused.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `tray-icon` is not optional here. Behaviour 5 hides the window to a tray on
+# close, and hiding it with no tray to restore from is the "stranded
+# invisibly" failure `windowApi.ts` names.
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+libc = "0.2"
+symbiot-network = { path = "network" }
+tauri-plugin-notification = "2"
+zbus = "5.19"
+tokio = { version = "1", features = ["time"] }
+
+[profile.release]
+strip = true
+
+[dev-dependencies]
+serde_json = "1"

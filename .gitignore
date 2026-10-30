@@ -2,3 +2,17 @@ target/
 node_modules/
 *.o
 /spikes/*/out/
+dist/
+
+# Subagent worktrees: real git worktrees, not content of this repo.
+.claude/worktrees/
+
+# Locally installed GeoIP data; never commit database binaries.
+/.local/geo/
+
+# Private GPT development history, encrypted workspace and storage key.
+/.local/state/
+
+# Local Python verification bytecode.
+__pycache__/
+*.py[cod]

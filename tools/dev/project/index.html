@@ -1,0 +1,337 @@
+<title>Symbiot Project Progress</title>
+<style>
+/* Layout: the gate statement first, because it governs how to read everything
+   under it; then phases, spikes, decisions, what is unverified, and the
+   measured totals last as evidence rather than as headline. */
+:root {
+  --bg: #f6f5f2;
+  --surface: #fffefb;
+  --sunk: #eceae4;
+  --line: #d9d5cc;
+  --fg: #1b1a17;
+  --muted: #6a665d;
+  --accent: #27566b;
+  --pass: #2f7a4f;
+  --partial: #8a6512;
+  --fail: #a8322a;
+  --open: #6b4a86;
+  --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-body: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161a;
+    --surface: #1c1f24;
+    --sunk: #23272e;
+    --line: #333841;
+    --fg: #e9e7e2;
+    --muted: #9c988f;
+    --accent: #7fb6ce;
+    --pass: #5fbf85;
+    --partial: #d6a93f;
+    --fail: #e8766c;
+    --open: #b795d6;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14161a;
+  --surface: #1c1f24;
+  --sunk: #23272e;
+  --line: #333841;
+  --fg: #e9e7e2;
+  --muted: #9c988f;
+  --accent: #7fb6ce;
+  --pass: #5fbf85;
+  --partial: #d6a93f;
+  --fail: #e8766c;
+  --open: #b795d6;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 980px; margin: 0 auto; padding-inline: 16px; padding-block: 36px 72px; }
+h1 { font-family: var(--font-display); font-size: clamp(1.9rem, 5vw, 2.6rem); font-weight: 500; letter-spacing: -0.015em; margin: 0 0 6px; text-wrap: balance; }
+.sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 30px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+
+/* The gate. The project's own rule is that nothing is build-ready until it
+   passes, so it is stated before any progress figure. */
+.gate { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--accent); padding: 18px 20px; margin-bottom: 34px; }
+.gate h2 { font-family: var(--font-display); font-size: 1.2rem; font-weight: 500; margin: 0 0 8px; }
+.gate p { margin: 0 0 10px; }
+.gate p:last-child { margin: 0; }
+.gate .quote { font-family: var(--font-mono); font-size: 0.85rem; background: var(--sunk); padding: 10px 12px; overflow-wrap: anywhere; }
+
+h2.sec { font-family: var(--font-display); font-size: 1.35rem; font-weight: 500; margin: 0 0 4px; }
+section { margin-bottom: 42px; }
+.secnote { color: var(--muted); font-size: 0.88rem; margin: 0 0 16px; max-width: 62ch; }
+
+/* Phase rail: three increments in order, each with its own stated status. */
+.phases { display: grid; gap: 10px; }
+.phase { background: var(--surface); border: 1px solid var(--line); padding: 14px 16px; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; min-width: 0; }
+.phase .n { font-family: var(--font-mono); font-size: 1.5rem; color: var(--muted); grid-row: span 3; align-self: start; font-variant-numeric: tabular-nums; }
+.phase .t { font-weight: 600; min-width: 0; }
+.phase .st { font-size: 0.86rem; min-width: 0; overflow-wrap: anywhere; }
+.phase .g { color: var(--muted); font-size: 0.86rem; min-width: 0; }
+.phase.notstarted { border-left: 3px solid var(--partial); }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.id { font-family: var(--font-mono); white-space: nowrap; }
+td.q { min-width: 16rem; }
+td.pm { color: var(--muted); font-size: 0.85rem; min-width: 14rem; }
+
+.tag { display: inline-block; font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 7px; border: 1px solid; white-space: nowrap; }
+.tag.pass { color: var(--pass); border-color: color-mix(in srgb, var(--pass) 45%, transparent); }
+.tag.partial { color: var(--partial); border-color: color-mix(in srgb, var(--partial) 45%, transparent); background: color-mix(in srgb, var(--partial) 9%, transparent); }
+.tag.fail { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 45%, transparent); }
+.tag.open { color: var(--open); border-color: color-mix(in srgb, var(--open) 45%, transparent); }
+.tag.other { color: var(--muted); border-color: var(--line); }
+
+.counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.count { background: var(--surface); border: 1px solid var(--line); padding: 7px 12px; font-size: 0.86rem; }
+.count b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+ul.plain li { background: var(--surface); border: 1px solid var(--line); padding: 11px 13px; min-width: 0; }
+ul.plain li .h { font-weight: 600; font-size: 0.92rem; }
+ul.plain li .d { color: var(--muted); font-size: 0.86rem; overflow-wrap: anywhere; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--line); padding: 13px 15px; min-width: 0; }
+.tile .n { font-family: var(--font-mono); font-size: 1.55rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tile .k { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 3px; }
+.tile.good .n { color: var(--pass); }
+.tile.bad .n { color: var(--fail); }
+
+footer { color: var(--muted); font-size: 0.84rem; border-top: 1px solid var(--line); padding-top: 14px; }
+footer code { font-family: var(--font-mono); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:wght@400;500&family=Inter+Tight:wght@400;600&family=IBM+Plex+Mono&display=swap">
+
+<div class="wrap">
+  <h1>Symbiot Project Progress</h1>
+  <p class="sub" id="sub"></p>
+
+  <div class="gate" id="gate"></div>
+
+  <section>
+    <h2 class="sec">Increments</h2>
+    <p class="secnote">The three planned increments, each with the status written in
+    its own <code>INCREMENT.md</code>.</p>
+    <div class="phases" id="phases"></div>
+  </section>
+
+  <section>
+    <h2 class="sec">Feasibility spikes</h2>
+    <p class="secnote">Twelve spikes, each answering one question that could have
+    invalidated the design. Verdicts are read from each spike branch's own
+    <code>RESULT.md</code>, not restated here.</p>
+    <div class="counts" id="spikecounts"></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Spike</th><th>Verdict</th><th>Question</th><th>Pass mark</th></tr></thead>
+        <tbody id="spikes"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">Decisions</h2>
+    <p class="secnote">A section cannot be handed to a build agent while it relies on a
+    Proposed decision. The Proposed ones below are the work that is waiting on a
+    person, not on code.</p>
+    <div class="counts" id="deccounts"></div>
+    <ul class="plain" id="decopen"></ul>
+  </section>
+
+  <section>
+    <h2 class="sec">Known not verified</h2>
+    <p class="secnote">Read from <code>BUILD-STATUS.md</code>. Each entry names
+    something that is not proven and why, rather than leaving it absent.</p>
+    <ul class="plain" id="unverified"></ul>
+  </section>
+
+  <section>
+    <h2 class="sec">Specification volume</h2>
+    <p class="secnote">Markdown documents per top-level section. A count of documents,
+    which is not a count of specs or of behaviours — it says how much there is to
+    build against, not how much is built.</p>
+    <div class="tiles" id="specs"></div>
+  </section>
+
+  <section>
+    <h2 class="sec">What has actually run</h2>
+    <p class="secnote" id="mnote"></p>
+    <div class="tiles" id="measured"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+const DATA = {"generated": "2026-10-07 12:48", "commit": "a9ad8c5 app: register every section's views, so the new screens are reachable", "branch": "build/inc-0-step-0", "spikes": [{"id": "S1", "question": "Do aya eBPF programs load and pass the verifier on every D-015 platform?", "verdict": "PASS", "passmark": "loads and emits events on \u2265 4 of 5 platforms; any failure has a known fix", "run": "2026-10-03, 00:44\u201301:15"}, {"id": "S2", "question": "Can the capture layer stay inside its budget?", "verdict": "PASS", "passmark": "", "run": "2026-10-03, 01:20\u201302:20, bare metal (Ubuntu 24.04.4, kernel 7.0.0-31, 8 cores,"}, {"id": "S3", "question": "Can we attribute every connection to the right program?", "verdict": "PASS", "passmark": "\u2265 99% of connections attributed with pid, exe and container id; no wrong attributions", "run": "2026-10-03, 03:40\u201304:30, bare metal (Ubuntu 24.04.4, kernel 7.0.0-31)"}, {"id": "S4", "question": "Can we block what users expect to block?", "verdict": "PASS", "passmark": "IP/domain block applies in < 1 s and can be undone. The per-program answer is written down", "run": "2026-10-03"}, {"id": "S5", "question": "Can the Tauri App render the live stream and the Globe smoothly from the Unix socket?", "verdict": "PARTIAL", "passmark": "60 fps idle, \u2265 30 fps under 1k events/s, App RSS < 300 MB", "run": "2026-10-03"}, {"id": "S6", "question": "Can SQLCipher keep up with the pipeline?", "verdict": "PARTIAL", "passmark": "budget met; storage growth per day measured and written down", "run": "2026-10-03"}, {"id": "S7", "question": "Is per-app TLS inspection workable on a normal desktop?", "verdict": "PASS", "passmark": "works for browsers and curl; pinned apps fail visibly", "run": "2026-10-03; Firefox arm same day, Chrome arm 2026-10-04, **Chromium policy arm 2026-10-05**"}, {"id": "S8", "question": "Is a local model good enough for the \"Explain\" sentence?", "verdict": "PARTIAL", "passmark": "a local model scores \u2265 4/5 on both, in < 10 s on the reference laptop", "run": "2026-10-03"}, {"id": "S9", "question": "Can isolation-forest scoring and training run on a Pi?", "verdict": "PARTIAL", "passmark": "within budget; the fixture event scores below \u22120.50", "run": "2026-10-03"}, {"id": "S10", "question": "Can we ship one-command installs?", "verdict": "PASS", "passmark": "clean install \u2192 protected in < 2 min with no prompts beyond sudo; clean uninstall", "run": "2026-10-03, 02:00\u201302:15"}, {"id": "S11", "question": "Can route probing run without root abuse or long waits?", "verdict": "PASS", "passmark": "p95 < 10 s per destination, rate-limited, clean audit entries", "run": "2026-10-03"}, {"id": "S12", "question": "Can an attacker with root silently blind the Agent?", "verdict": "PASS", "passmark": "each one leaves a visible trace (health strip, `unclean_stop`)", "run": "2026-10-03"}], "decisions": {"counts": {"Accepted": 63, "Proposed": 8, "Rejected": 2, "Deferred": 1}, "open": [{"id": "D-071", "title": "`symbiot status` and `doctor` ask the daemon over the socket"}, {"id": "D-072", "title": "How far to harden the `symbiotd` systemd unit"}, {"id": "D-073", "title": "The pipeline CPU budget is restated with encryption measured in it"}, {"id": "D-074", "title": "What the default event retention actually promises"}, {"id": "D-075", "title": "Blocking a program, not only an address"}, {"id": "D-076", "title": "What a blocked connection looks like to the application"}, {"id": "D-077", "title": "Drop `routes.method = icmp`; route probing is UDP only"}, {"id": "D-078", "title": "Does the gate's F2 clause require the Pi, or does S2's laptop result satisfy it?"}]}, "increments": [{"dir": "inc-0-walking-skeleton", "title": "Increment 0 \u2014 Walking skeleton", "status": "Not started \u00b7 may start when the validation gate passes (D-061) and spikes S1, S2 and S10 pass", "size": "20 specs, 83 behaviors \u00b7 **Time box:** 2\u20133 weeks (**NEEDS EK:** weekly hours)", "goal": "One kind of event flows end to end, from an installed package on a real machine into the App. It proves the pipe, the packaging and the contracts \u2014 not the features."}, {"dir": "inc-1-see", "title": "Increment 1 \u2014 See", "status": "Not started \u00b7 after increment 0", "size": "49 specs, 215 behaviors \u00b7 **Time box:** 6\u20138 weeks (**NEEDS EK:** weekly hours)", "goal": "A user sees what every program on the laptop talks to, on the Globe and per program, and gets plain-language alerts with evidence and an Explain button. Read-only: nothing can be changed yet."}, {"dir": "inc-2-stop-and-server", "title": "Increment 2 \u2014 Stop, and the server", "status": "Not started \u00b7 after increment 1", "size": "25 specs, 123 behaviors \u00b7 **Time box:** 4\u20136 weeks (**NEEDS EK:** weekly hours)", "goal": "A user can act safely \u2014 block a destination, stop a program \u2014 always through PLAN \u2192 CONFIRM \u2192 EXECUTE with dry run, undo and audit, and can watch a server from the laptop."}], "gate": "None yet. Building starts when the validation gate passes (`10-discovery/VALIDATION-PLAN.md` \u00a74, D-061). Until then, only feasibility spikes are built.", "specs": [{"section": "00-foundation", "docs": 54}, {"section": "01-frontend", "docs": 133}, {"section": "02-backend", "docs": 41}, {"section": "03-agent", "docs": 157}, {"section": "10-discovery", "docs": 23}, {"section": "15-design", "docs": 3}, {"section": "20-increments", "docs": 5}, {"section": "80-go-to-market", "docs": 3}, {"section": "90-operations", "docs": 4}, {"section": "99-integration", "docs": 11}], "build": {"unverified": [{"what": "redaction behaviour 7", "why": "20 \u00b5s p99 budget: measured 19\u201329 \u00b5s across identical runs on an idle machine. The spread straddles the budget, so the test reports the distribution and asserts a regression bound rather than claiming a pass. Contrast event-queue behaviour 1: 0.18 \u00b5s against 5 \u00b5s, a 28\u00d7 margin."}, {"what": "arm64", "why": "Nothing has run on it. No qemu-system-aarch64 here. This is the gap D-078 turns on."}], "suites": [{"suite": "agent/symbiotd", "n": 63, "what": "redaction, queue, config, normalization, storage, registry, subscriptions, health, runtime"}, {"suite": "app/agent-client", "n": 11, "what": "the client against mock-agent and against the real symbiotd"}, {"suite": "tools/mocks/mock-agent", "n": 30, "what": "app-agent-protocol v1 over a real socket"}, {"suite": "app (vitest)", "n": 57, "what": "the six step-1 frontend specs"}, {"suite": "app/src/testkit", "n": 12, "what": "the fakes and the fixture loader"}, {"suite": "agent/symbiotd/tests/end-to-end.py", "n": 28, "what": "the live Agent: hello, status, tools, query, subscribe, SIGTERM"}, {"suite": "packaging", "n": 30, "what": "the unit, the maintainer scripts, D-057"}, {"suite": "app/src/dev/bridge-check.ts", "n": 30, "what": "the App's screens against the real Agent (11), and agent-client behaviours 1, 2, 4 and 5 straight onto the live socket (19)"}]}, "measured": {"generated": "2026-10-07 12:48", "tests": 647, "tests_failing": 0, "builds": 5, "checks": 106, "checks_failing": 0, "runs": 6, "runs_total": 6}};
+
+const el = (t, c, txt) => {
+  const n = document.createElement(t);
+  if (c) n.className = c;
+  if (txt !== undefined) n.textContent = txt;
+  return n;
+};
+
+// Verdict and status words map onto four visual states; anything unrecognised
+// stays neutral rather than being guessed into a colour.
+function kind(word) {
+  const w = (word || "").toLowerCase();
+  if (w.startsWith("pass") || w === "accepted") return "pass";
+  if (w.startsWith("partial") || w === "deferred") return "partial";
+  if (w.startsWith("fail") || w === "rejected") return "fail";
+  if (w === "proposed") return "open";
+  return "other";
+}
+
+document.getElementById("sub").textContent =
+  [`Generated ${DATA.generated}`, DATA.branch, DATA.commit].filter(Boolean).join(" · ");
+
+// ---- the gate
+const g = document.getElementById("gate");
+g.append(el("h2", null, "Is the build formally open?"));
+if (DATA.gate) {
+  g.append(el("p", null,
+    "No. The increments index states that no increment is active yet, so the " +
+    "specs are not build-ready by the project's own rule:"));
+  g.append(el("div", "quote", DATA.gate));
+  g.append(el("p", null,
+    "Code for increment 0 exists anyway, and is on a branch rather than main. " +
+    "Treat everything below as work done ahead of the gate, not as a shipped increment."));
+} else {
+  g.append(el("p", null,
+    "Could not read the gate statement from 20-increments/README.md, so this page " +
+    "cannot tell you whether the build is formally open. Check that file directly."));
+}
+
+// ---- increments
+const ph = document.getElementById("phases");
+DATA.increments.forEach((inc, i) => {
+  const notStarted = /not started/i.test(inc.status);
+  const d = el("div", "phase" + (notStarted ? " notstarted" : ""));
+  d.append(el("div", "n", String(i)));
+  d.append(el("div", "t", inc.title));
+  const st = el("div", "st");
+  const firstWord = (inc.status.split("·")[0] || "").trim();
+  st.append(el("span", "tag " + (notStarted ? "partial" : kind(firstWord)),
+               firstWord || "status unstated"));
+  if (inc.status.includes("·")) {
+    st.append(document.createTextNode(" " + inc.status.slice(inc.status.indexOf("·") + 1).trim()));
+  }
+  d.append(st);
+  d.append(el("div", "g", [inc.size, inc.goal].filter(Boolean).join(" — ")));
+  ph.append(d);
+});
+
+// ---- spikes
+const sTally = {};
+for (const s of DATA.spikes) {
+  const k = kind(s.verdict);
+  sTally[k] = (sTally[k] || 0) + 1;
+}
+const sc = document.getElementById("spikecounts");
+const LABEL = { pass: "pass", partial: "partial", fail: "fail", open: "open", other: "unclear" };
+for (const k of ["pass", "partial", "fail", "other"]) {
+  if (!sTally[k]) continue;
+  const c = el("div", "count");
+  c.append(el("b", null, String(sTally[k])), document.createTextNode(" " + LABEL[k]));
+  sc.append(c);
+}
+const sb = document.getElementById("spikes");
+for (const s of DATA.spikes) {
+  const tr = el("tr");
+  tr.append(el("td", "id", s.id));
+  const v = el("td");
+  v.append(el("span", "tag " + kind(s.verdict), s.verdict));
+  tr.append(v);
+  tr.append(el("td", "q", s.question || "—"));
+  tr.append(el("td", "pm", s.passmark || "—"));
+  sb.append(tr);
+}
+
+// ---- decisions
+const dc = document.getElementById("deccounts");
+const order = ["Accepted", "Proposed", "Rejected", "Deferred"];
+const seen = Object.keys(DATA.decisions.counts);
+for (const k of order.concat(seen.filter(x => !order.includes(x)))) {
+  const n = DATA.decisions.counts[k];
+  if (!n) continue;
+  const c = el("div", "count");
+  c.append(el("span", "tag " + kind(k), k), document.createTextNode(" "), el("b", null, String(n)));
+  dc.append(c);
+}
+const dl = document.getElementById("decopen");
+if (DATA.decisions.open.length === 0) {
+  dl.append(el("li", null, "No Proposed decisions — nothing is blocked on a decision."));
+} else {
+  for (const d of DATA.decisions.open) {
+    const li = el("li");
+    li.append(el("div", "h", d.id));
+    li.append(el("div", "d", d.title));
+    dl.append(li);
+  }
+}
+
+// ---- unverified
+const ul = document.getElementById("unverified");
+if (DATA.build.unverified.length === 0) {
+  ul.append(el("li", null, "Nothing listed as unverified."));
+} else {
+  for (const u of DATA.build.unverified) {
+    const li = el("li");
+    li.append(el("div", "h", u.what));
+    li.append(el("div", "d", u.why));
+    ul.append(li);
+  }
+}
+
+// ---- specs
+const sp = document.getElementById("specs");
+for (const s of DATA.specs) {
+  const t = el("div", "tile");
+  t.append(el("div", "n", String(s.docs)), el("div", "k", s.section));
+  sp.append(t);
+}
+
+// ---- measured
+const m = DATA.measured;
+const mt = document.getElementById("measured");
+if (!m) {
+  document.getElementById("mnote").textContent =
+    "No measured results on disk. Run tools/dev/progress.py first; this section " +
+    "reports only what that script observed.";
+} else {
+  document.getElementById("mnote").textContent =
+    `From the run tools/dev/progress.py measured on ${m.generated}. ` +
+    `Unit and integration tests across ${m.builds} build configurations, plus ` +
+    `acceptance checks from complete guest runs only.`;
+  mt.append(
+    tileOf(m.tests, "tests run"),
+    tileOf(m.tests_failing, "tests failing", m.tests_failing ? "bad" : "good"),
+    tileOf(m.checks, "acceptance checks"),
+    tileOf(m.checks_failing, "checks failing", m.checks_failing ? "bad" : "good"),
+    tileOf(`${m.runs}/${m.runs_total}`, "complete guest runs"),
+  );
+}
+function tileOf(n, k, cls) {
+  const d = el("div", "tile" + (cls ? " " + cls : ""));
+  d.append(el("div", "n", String(n)), el("div", "k", k));
+  return d;
+}
+
+document.getElementById("foot").textContent =
+  "Regenerate with tools/dev/project.py, which reads the spike branches, the decisions " +
+  "log, the increment files and BUILD-STATUS.md. Test and acceptance totals come from " +
+  "tools/dev/progress.py.";
+</script>

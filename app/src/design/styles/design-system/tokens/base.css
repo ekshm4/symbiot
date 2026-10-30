@@ -1,0 +1,10 @@
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--font-sans);font-size:var(--text-body);line-height:var(--leading-body);color:var(--text-primary);background:var(--surface-page);-webkit-font-smoothing:antialiased}
+a{color:var(--text-primary);text-decoration:underline;text-decoration-color:var(--gray-7);text-underline-offset:2px;transition:text-decoration-color var(--duration-hover) var(--ease-hover)}
+@media (hover:hover) and (pointer:fine){a:hover{text-decoration-color:var(--gray-12)}}
+input,textarea,select{font-size:16px;font-family:inherit}
+button,a,[role="button"]{touch-action:manipulation}
+button,[role="button"]{user-select:none;-webkit-user-select:none}
+code,kbd,pre{font-family:var(--font-mono)}
+:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}

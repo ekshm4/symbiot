@@ -1,0 +1,6 @@
+:root{
+--space-2:2px;--space-4:4px;--space-6:6px;--space-8:8px;--space-10:10px;--space-12:12px;--space-14:14px;--space-16:16px;--space-24:24px;--space-32:32px;--space-48:48px;--space-64:64px;
+--control-sm:28px;--control-md:32px;--control-lg:40px;
+--toast-width:356px;--toast-gap:14px;--toast-offset:32px;--toast-offset-mobile:16px;
+--picker-inset:24px;
+}

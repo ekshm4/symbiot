@@ -1,0 +1,217 @@
+/* The Terminal, as a TUI.
+   Claude Code / Codex CLI shape: one dense monospace transcript, a gutter
+   glyph per turn instead of a card header, a bordered composer, a statusline.
+
+   Two rules this file follows deliberately:
+   - Every box is a CSS border. The composer LOOKS like ╭──╮ but is not drawn
+     with characters: those need an exact character grid, break on resize and
+     get read aloud by screen readers.
+   - No new colours. Everything comes from the existing tokens, so both themes
+     and the contrast work already done still apply. */
+
+.tui{--tui-indent:calc(2ch + 6px);height:100%;min-height:0;display:flex;flex-direction:column;
+  background:var(--sym-bg);color:var(--text-secondary);
+  font:12.5px/1.55 var(--font-mono);font-variant-ligatures:none}
+.tui-dim{color:var(--text-tertiary)}
+
+/* The header is one line. Not a page title. */
+.tui-head{flex:none;display:flex;align-items:baseline;gap:12px;
+  padding:8px 14px;border-bottom:1px solid var(--gray-4)}
+.tui-head h1{margin:0;color:var(--text-primary);font:600 12.5px/1.55 var(--font-mono)}
+.tui-cwd{color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;max-width:55vw}
+.tui-head-end{margin-left:auto;white-space:nowrap}
+
+.tui-feed{flex:1;min-height:0;overflow:auto;padding:10px 14px 14px;
+  scrollbar-width:thin;display:flex;flex-direction:column;gap:2px}
+
+/* The gutter column. 2ch so every glyph lands on the same column without
+   padding arithmetic, which is what makes a transcript read as a transcript. */
+.tui-row{display:grid;grid-template-columns:2ch 1fr auto auto;
+  align-items:baseline;gap:0 6px}
+.tui-gutter{color:var(--sym-brand);user-select:none}
+/* The turn is a block, NOT display:contents. With `contents` its body became
+   a flex item of the feed, so `grid-column` on it silently did nothing and
+   the indent never applied — right-looking CSS that does not hold. The head
+   is the grid; everything under it is indented by the same gutter width. */
+.tui-turn{display:block;min-width:0}
+.tui-turn+.tui-turn{margin-top:10px}
+.tui-cmd{margin:0;font:inherit;color:var(--text-primary);white-space:pre-wrap;
+  overflow-wrap:anywhere;min-width:0;user-select:text}
+.tui-turn[data-kind=ai] .tui-cmd,.tui-turn[data-kind=task] .tui-cmd{color:var(--text-secondary)}
+.tui-meta{white-space:nowrap;font-size:11.5px}
+.tui-turn[data-state=failed] .tui-meta,.tui-turn[data-state=timed_out] .tui-meta,
+.tui-turn[data-exit]:not([data-exit="0"]) .tui-meta{color:var(--error-text)}
+
+/* Actions stay real buttons; they just keep quiet until wanted. */
+.tui-actions{display:flex;gap:8px;opacity:0;transition:opacity .12s}
+.tui-turn-head:hover .tui-actions,.tui-actions:focus-within{opacity:1}
+.tui-actions button,.tui-code-keys button,.tui-inline-btn{border:0;background:transparent;
+  padding:0;font:inherit;font-size:11.5px;color:var(--text-tertiary);cursor:pointer}
+@media(hover:hover)and(pointer:fine){
+  .tui-actions button:hover,.tui-code-keys button:hover,.tui-inline-btn:hover{color:var(--sym-brand)}}
+
+/* Everything below a turn's first line is indented into the gutter. */
+.tui-body,.tui-output{min-width:0;padding:2px 0 4px;margin-left:var(--tui-indent)}
+.tui-output pre{margin:0;overflow:auto;white-space:pre;font:inherit;
+  color:var(--text-secondary);tab-size:4;max-height:520px;user-select:text}
+.tui-output[data-format=json] pre{color:var(--text-primary)}
+.tui-note{margin:6px 0 0;font-size:11.5px}
+
+.tui-step{color:var(--text-secondary)}
+.tui-step .tui-gutter{color:var(--text-tertiary)}
+.tui-step[data-failed] .tui-gutter{color:var(--error-text)}
+.tui-step-name{color:var(--text-primary)}
+.tui-branch{display:block;color:var(--text-tertiary)}
+
+.tui-answer{color:var(--text-secondary);overflow-wrap:anywhere;user-select:text}
+.tui-answer p{white-space:pre-wrap;margin:0 0 8px}
+.tui-answer h3{font:inherit;font-weight:600;color:var(--text-primary);margin:12px 0 4px}
+.tui-answer ul,.tui-answer ol{padding-left:2ch;margin:4px 0}
+.tui-answer li{margin:1px 0}
+.tui-answer strong{color:var(--text-primary);font-weight:600}
+.tui-answer code{color:var(--text-primary)}
+
+/* A fenced block: a rule above and below, not a rounded card. */
+.tui-code{margin:8px 0;border-left:2px solid var(--gray-5);padding-left:1ch}
+.tui-code pre{margin:0;overflow:auto;max-height:400px;font:inherit;color:var(--text-primary)}
+.tui-code-keys{display:flex;gap:10px;font-size:11.5px;color:var(--text-tertiary);margin-top:2px}
+
+.tui-hints{margin:auto 0;padding:4px 0}
+.tui-hints p{margin:0 0 3px}
+
+.tui-mode{display:flex;align-items:baseline;gap:10px;padding:0 2px 6px;font-size:11.5px}
+.tui-mode button{border:0;background:transparent;padding:0;font:inherit;color:var(--text-tertiary);cursor:pointer}
+.tui-mode button[aria-pressed=true]{color:var(--sym-brand);font-weight:600}
+.tui-mode span{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The composer. One box, the prompt inside it, nothing else. */
+.tui-composer-wrap{flex:none;padding:6px 14px 10px;background:var(--sym-bg)}
+.tui-box{display:grid;grid-template-columns:2ch 1fr;align-items:baseline;gap:6px;
+  border:1px solid var(--gray-6);border-radius:6px;padding:7px 10px;
+  background:var(--sym-panel)}
+/* The box keeps one border colour, always. Ek asked for no click/focus
+   border change: the caret is what says the input has focus, which is both
+   what a terminal does and the standard indicator for a text field. The
+   routing chip in the statusline carries the shell/AI distinction, so the
+   border does not need to repeat it. */
+.tui-box textarea{min-width:0;resize:none;padding:0;border:0;background:transparent;
+  color:var(--text-primary);font:inherit;outline:none;max-height:40vh;
+  field-sizing:content;min-height:1.55em}
+.tui-box textarea::placeholder{color:var(--text-tertiary)}
+
+/* The statusline: segments, then hints, then the one button kept for mice. */
+.tui-status{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
+  padding:5px 2px 0;font-size:11.5px;color:var(--text-tertiary)}
+.tui-seg{border:0;background:transparent;padding:0;font:inherit;
+  color:var(--text-secondary);cursor:default}
+button.tui-seg{cursor:pointer}
+.tui-seg[data-tone=warn]{color:var(--warning-text)}
+.tui-seg[data-tone=bad]{color:var(--error-text)}
+.tui-status-end{margin-left:auto;text-align:right}
+.tui-run{border:0;background:transparent;padding:0;font:inherit;
+  color:var(--text-secondary);cursor:pointer;white-space:nowrap}
+.tui-settings{border:0;background:transparent;padding:0;font:inherit;color:var(--text-secondary);cursor:pointer;white-space:nowrap}
+.tui-key{display:inline-block;min-width:3ch;color:var(--text-primary)}
+
+/* The slash menu and the panels /help and /mode open. */
+.tui-menu{display:flex;flex-direction:column;gap:1px;margin-bottom:6px;
+  padding:6px 8px;border:1px solid var(--gray-5);border-radius:6px;
+  background:var(--sym-panel);max-height:45vh;overflow:auto}
+.tui-menu button,.tui-menu>div{display:flex;align-items:baseline;gap:8px;
+  border:0;background:transparent;text-align:left;padding:2px 2px;font:inherit;
+  color:var(--text-secondary);cursor:pointer;border-radius:3px}
+.tui-menu>div{cursor:default}
+.tui-menu-name{color:var(--text-primary);min-width:12ch}
+.tui-menu-does{margin-left:auto;text-align:right}
+.tui-menu button[aria-pressed=true] .tui-menu-name{color:var(--sym-brand)}
+@media(hover:hover)and(pointer:fine){.tui-menu button:hover{background:var(--gray-3)}}
+.tui-help{gap:2px}
+
+.tui-error,.tui-notice{margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tui-error{color:var(--error-text)}
+.tui-notice{color:var(--warning-text)}
+.tui-inline-btn{margin-left:10px;text-decoration:underline}
+
+/* The routing chip. It says where the line goes BEFORE Enter, which is the
+   whole promise of one input: you never have to put the terminal in a mode. */
+.tui-route{color:var(--text-secondary)}
+.tui-route[data-route=ai]{color:var(--info-text)}
+.tui-route[data-forced]{font-weight:600;color:var(--text-primary)}
+
+.tui button:disabled{opacity:.4;cursor:not-allowed}
+/* Buttons still need a visible focus ring for keyboard users. The textarea
+   does not: it shows a caret, and a ring around the composer was the glow Ek
+   asked to remove. */
+.tui button:focus-visible{outline:2px solid var(--sym-brand);outline-offset:2px}
+.tui textarea:focus-visible,.tui textarea:focus{outline:none}
+.tui [hidden]{display:none!important}
+
+/* The live PTY. A real terminal is already a real terminal. */
+.tui-live{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px 14px 0}
+.tui-live-bar{display:flex;align-items:baseline;justify-content:space-between;gap:16px;
+  flex:none;padding:0 0 6px}
+.tui-live-bar>span{display:flex;align-items:baseline;gap:12px;min-width:0}
+.tui-live-bar code{max-width:50vw;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;color:var(--text-primary);font:inherit}
+.tui-live-bar button{border:1px solid var(--gray-5);background:var(--sym-panel);
+  color:var(--text-secondary);padding:2px 7px;border-radius:4px;font:inherit;cursor:pointer}
+.native-pty{flex:1;min-height:0;overflow:hidden;padding:0;background:var(--sym-bg);
+  border:1px solid var(--gray-5);border-radius:6px}
+.native-pty-screen{width:100%;height:100%;padding:4px}
+.native-pty .xterm{height:100%}
+.native-pty .xterm-viewport{scrollbar-width:thin;background-color:transparent}
+
+.tui[data-fullscreen=true]{position:relative}
+.tui[data-fullscreen=true] .tui-live{padding:0}
+.tui[data-fullscreen=true] .native-pty{padding:0;border:0;border-radius:0}
+.tui-screen-menu{position:absolute;right:8px;top:8px;z-index:3;
+  color:var(--text-secondary);font:inherit}
+.tui-screen-menu summary{display:grid;place-items:center;width:26px;height:22px;
+  cursor:pointer;list-style:none;border:1px solid var(--gray-5);border-radius:4px;
+  background:var(--sym-panel);opacity:.2}
+.tui-screen-menu summary::-webkit-details-marker{display:none}
+.tui-screen-menu[open] summary,.tui-screen-menu:focus-within summary{opacity:1}
+.tui-screen-menu>div{position:absolute;right:0;top:28px;display:flex;flex-direction:column;
+  min-width:150px;padding:4px;border:1px solid var(--gray-5);border-radius:6px;
+  background:var(--sym-panel)}
+.tui-screen-menu button{border:0;background:transparent;text-align:left;
+  color:var(--text-primary);padding:5px 8px;border-radius:3px;font:inherit;cursor:pointer}
+@media(hover:hover)and(pointer:fine){
+  .tui-screen-menu:hover summary{opacity:1}
+  .tui-screen-menu button:hover{background:var(--gray-3)}}
+
+@media(prefers-reduced-motion:reduce){.tui-actions{transition:none}}
+@media(max-width:1100px){
+  .tui-feed,.tui-head{padding-left:10px;padding-right:10px}
+  .tui-composer-wrap{padding-left:10px;padding-right:10px}
+  .tui-menu-does{display:none}}
+
+.tui-workspace{display:flex;align-items:baseline;gap:10px;padding:0 2px 6px;font-size:11.5px;color:var(--text-secondary)}
+.tui-workspace span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tui-workspace button{border:0;background:transparent;padding:0;font:inherit;color:var(--sym-brand);cursor:pointer;white-space:nowrap}
+.tui-step{color:var(--text-secondary)}
+.tui-step .tui-gutter{color:var(--text-tertiary)}
+.tui-step[data-failed] .tui-gutter{color:var(--error-text)}
+.tui-step-name{color:var(--text-primary)}
+.tui-branch{display:block;color:var(--text-tertiary)}
+.tui .plan{list-style:none;margin:2px 0 4px var(--tui-indent);padding:0;display:flex;flex-direction:column;gap:1px}
+.tui .plan-step{display:grid;grid-template-columns:2ch 1fr;gap:6px;color:var(--text-secondary)}
+.tui .plan-mark{color:var(--sym-brand);user-select:none}
+.tui .diff-set{margin-left:var(--tui-indent);display:flex;flex-direction:column;gap:6px;padding:4px 0 2px}
+.tui .diff-set-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;color:var(--text-primary)}
+.tui .diff-set-note{font-size:11.5px;color:var(--text-tertiary)}
+.tui .diff-file{display:flex;flex-direction:column;gap:2px}
+.tui .diff-file-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tui .diff-path{color:var(--text-primary);font:inherit}
+.tui .diff-count{color:var(--text-tertiary);font-size:11.5px}
+.tui .diff-explanation{margin:0;color:var(--text-secondary)}
+.tui .diff-body{margin:0;padding:2px 0;overflow:auto;max-height:360px;font:inherit}
+.tui .diff-line{display:block;white-space:pre}
+.tui .diff-line[data-kind=add]{color:var(--success-text)}
+.tui .diff-line[data-kind=remove]{color:var(--error-text)}
+.tui .diff-line[data-kind=hunk]{color:var(--text-tertiary)}
+.tui .diff-sign{display:inline-block;width:2ch;user-select:none}
+.tui .diff-ask{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.tui .diff-ask button{border:0;background:transparent;padding:0;font:inherit;color:var(--sym-brand);cursor:pointer}
+.tui .diff-warning{margin:0;color:var(--warning-text)}

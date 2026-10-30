@@ -1,0 +1,17 @@
+[package]
+name = "ebpf-probe"
+version = "0.1.0"
+edition = "2021"
+description = "Loader for the symbiotd eBPF process probes (ebpf-process)"
+publish = false
+
+[dependencies]
+aya = "0.13"
+symbiotd-common = { path = "../symbiotd-common" }
+
+[[bin]]
+name = "probe-test"
+path = "src/bin/probe-test.rs"
+
+[profile.release]
+opt-level = 2

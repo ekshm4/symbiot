@@ -1,0 +1,36 @@
+flowchart TB
+  H["You<br/>App or CLI"]
+  RH["You, remotely<br/>paired App"]
+  CO["Copilot<br/>reads + suggests"]
+  OP["Operator<br/>AI acting via tools"]
+  MCP["External AI<br/>MCP bridge · opt-in"]
+
+  AUTH["12 Tool API · authenticate and name the actor<br/>SO_PEERCRED locally · pinned mTLS remotely"]
+  REG["Tool registry<br/>only the tools this actor may use"]
+  RU["Rule or module<br/>can only propose"]
+
+  H & RH & CO & OP & MCP --> AUTH --> REG
+  REG -->|read tools| READ["Read path<br/>no plan needed"]
+  REG -->|write tools| PLAN
+
+  subgraph EXE["04 Action executor · the only place anything changes"]
+    PLAN["PLAN<br/>validate every step"]
+    PROF["Execution profile<br/>auto · confirm · denied"]
+    DEC{"Destructive, or<br/>profile says confirm?"}
+    HUM["CONFIRM<br/>a human, never an AI"]
+    RUN["EXECUTE<br/>in order · dry-run · undo"]
+    AUD[("Audit log<br/>hash-chained")]
+    PLAN --> PROF --> DEC
+    DEC -->|yes| HUM --> RUN
+    DEC -->|no| RUN
+    PLAN -.-> AUD
+    HUM -.-> AUD
+    RUN -.-> AUD
+  end
+
+  RU -->|propose| PLAN
+  TR["ToolRouter"]
+  READ --> TR
+  RUN --> TR
+  TR --> MOD["Owning module<br/>response · quarantine · USB guard · kill switch · traffic …"]
+  MOD --> OS["The machine<br/>nftables · processes · files · accounts"]

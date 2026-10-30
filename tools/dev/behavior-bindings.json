@@ -1,0 +1,179 @@
+{
+  "ag-01-runtime__encrypted-storage__key_permission_guard": {
+    "id": "ag-01-runtime__encrypted-storage__key_permission_guard",
+    "suite": "agent",
+    "tests": [
+      "storage_behaviours::a_key_readable_by_others_means_storage_refuses_to_open"
+    ],
+    "review": "Checks widened key mode is refused and the documented error is reported.",
+    "level": "unit"
+  },
+  "ag-01-runtime__encrypted-storage__db_encrypted_at_rest": {
+    "id": "ag-01-runtime__encrypted-storage__db_encrypted_at_rest",
+    "suite": "agent",
+    "tests": [
+      "storage_behaviours::the_database_cannot_be_read_without_the_key"
+    ],
+    "review": "Checks correct/wrong keys and plain SQLite refusal.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__event-queue__queue_bounded": {
+    "id": "ag-03-event-pipeline__event-queue__queue_bounded",
+    "suite": "agent",
+    "tests": [
+      "queue_behaviours::the_queue_holds_at_most_its_capacity"
+    ],
+    "review": "Checks the configured maximum with overflow.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__event-queue__leaky_bucket": {
+    "id": "ag-03-event-pipeline__event-queue__leaky_bucket",
+    "suite": "agent",
+    "tests": [
+      "queue_behaviours::sustained_intake_over_the_rate_limit_sheds_but_bursts_are_admitted"
+    ],
+    "review": "Checks burst admission followed by sustained shedding.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__event-queue__priority_shedding": {
+    "id": "ag-03-event-pipeline__event-queue__priority_shedding",
+    "suite": "agent",
+    "tests": [
+      "queue_behaviours::shedding_drops_p2_first_then_p1_and_p0_only_when_full"
+    ],
+    "review": "Checks exact priority ordering and full-capacity P0 loss.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__event-queue__paused_not_counted": {
+    "id": "ag-03-event-pipeline__event-queue__paused_not_counted",
+    "suite": "agent",
+    "tests": [
+      "queue_behaviours::a_paused_agent_discards_without_counting_drops"
+    ],
+    "review": "Checks pause discards, unchanged counters and resume.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__event-queue__drop_report": {
+    "id": "ag-03-event-pipeline__event-queue__drop_report",
+    "suite": "agent",
+    "tests": [
+      "queue_behaviours::shedding_is_reported_every_interval_when_there_are_drops",
+      "queue_behaviours::no_report_before_the_interval_elapses"
+    ],
+    "review": "Checks report interval, per-category counts, P0 classification and reset.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__normalization__unknown_category_rejected": {
+    "id": "ag-03-event-pipeline__normalization__unknown_category_rejected",
+    "suite": "agent",
+    "tests": [
+      "config_and_normalize::an_unknown_category_or_type_pair_is_rejected_not_coerced"
+    ],
+    "review": "Checks rejection of unknown category and type rather than coercion.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__normalization__size_cap": {
+    "id": "ag-03-event-pipeline__normalization__size_cap",
+    "suite": "agent",
+    "tests": [
+      "config_and_normalize::oversized_events_are_truncated_longest_field_first_and_tagged",
+      "config_and_normalize::an_event_already_under_the_limit_is_untouched",
+      "network_redaction::arrays_and_literal_object_keys_cannot_bypass_redaction_or_the_text_size_limit"
+    ],
+    "review": "Checks size bound, longest-text truncation, tag, preserved envelope and unchanged small events. Includes arrays, nested arrays and object keys containing dots, brackets and JSON-pointer escape characters.",
+    "level": "unit"
+  },
+  "ag-03-event-pipeline__normalization__envelope_filled": {
+    "id": "ag-03-event-pipeline__normalization__envelope_filled",
+    "suite": "agent",
+    "tests": [
+      "config_and_normalize::the_normalizer_assigns_the_envelope",
+      "config_and_normalize::event_id_is_a_real_ulid_whose_timestamp_decodes_to_now",
+      "config_and_normalize::sequence_is_monotonic_and_can_resume_after_a_restart",
+      "storage_behaviours::the_sequence_resumes_across_a_restart"
+    ],
+    "review": "Checks envelope fields, real ULIDs, ordering/uniqueness and persisted sequence.",
+    "level": "unit"
+  },
+  "ag-02-capture-core__redaction__corpus_accuracy": {
+    "id": "ag-02-capture-core__redaction__corpus_accuracy",
+    "suite": "agent",
+    "tests": [
+      "redaction_corpus::corpus_is_big_enough_to_mean_something",
+      "redaction_corpus::every_labeled_secret_is_redacted",
+      "redaction_corpus::false_positives_stay_under_one_percent"
+    ],
+    "review": "Checks corpus size and both specified accuracy thresholds.",
+    "level": "unit"
+  },
+  "ag-01-runtime__encrypted-storage__crash_consistency": {
+    "id": "ag-01-runtime__encrypted-storage__crash_consistency",
+    "suite": "agent",
+    "level": "integration",
+    "tests": [
+      "storage_crash::sigkill_during_continuous_writes_preserves_committed_records_and_integrity"
+    ],
+    "review": "Kills a separate continuously writing process with SIGKILL, reopens the actual encrypted WAL database, verifies committed records and integrity."
+  },
+  "ag-01-runtime__encrypted-storage__namespace_isolation": {
+    "id": "ag-01-runtime__encrypted-storage__namespace_isolation",
+    "suite": "agent",
+    "level": "unit",
+    "tests": [
+      "storage_inc1::namespace_isolation"
+    ],
+    "review": "Checks separate values and key lists, deletion isolation and explicit NAMESPACE_FORBIDDEN for another module."
+  },
+  "ag-01-runtime__encrypted-storage__retention_limits": {
+    "id": "ag-01-runtime__encrypted-storage__retention_limits",
+    "suite": "agent",
+    "level": "unit",
+    "tests": [
+      "storage_inc1::retention_limits"
+    ],
+    "review": "Checks event age, oldest-first size deletion, idempotence and the 90-day audit floor. Runtime calls prune hourly using live storage settings."
+  },
+  "ag-01-runtime__encrypted-storage__disk_full_pause_resume": {
+    "id": "ag-01-runtime__encrypted-storage__disk_full_pause_resume",
+    "suite": "agent",
+    "level": "unit",
+    "tests": [
+      "storage_inc1::disk_full_pause_resume"
+    ],
+    "review": "Checks rejected writes below 2%, one transition error, hysteresis and resume strictly above 5%."
+  },
+  "ag-02-capture-core__redaction__header_redaction": {
+    "id": "ag-02-capture-core__redaction__header_redaction",
+    "suite": "agent",
+    "level": "unit",
+    "tests": [
+      "redaction_inc1::header_redaction"
+    ],
+    "review": "Checks all six headers case-insensitively, full replacement, clean headers, token-containing innocent headers and repeated header order."
+  },
+  "ag-02-capture-core__redaction__custom_rules": {
+    "id": "ag-02-capture-core__redaction__custom_rules",
+    "suite": "agent",
+    "level": "unit",
+    "tests": [
+      "redaction_inc1::custom_rules",
+      "config_and_normalize::custom_redaction_patterns_are_loaded_from_config_and_bad_ones_are_named",
+      "network_redaction::custom_rules_protect_cache_metadata_and_final_storage_without_double_counting",
+      "network_redaction::arrays_and_literal_object_keys_cannot_bypass_redaction_or_the_text_size_limit"
+    ],
+    "review": "Checks valid and invalid custom regex, built-ins alongside custom rules, configuration parsing, and configured rules in producer and final normalization paths. Includes arrays, nested arrays and object keys containing dots, brackets and JSON-pointer escape characters."
+  },
+  "ag-03-event-pipeline__normalization__safety_net_redaction": {
+    "id": "ag-03-event-pipeline__normalization__safety_net_redaction",
+    "suite": "agent",
+    "level": "unit",
+    "tests": [
+      "normalization_inc1::safety_net_redaction",
+      "normalization_inc1::safety_net_redaction_counts_nothing_when_the_producer_did_its_job",
+      "normalization_inc1::safety_net_redaction_runs_before_the_size_cap",
+      "network_redaction::custom_rules_protect_cache_metadata_and_final_storage_without_double_counting",
+      "network_redaction::arrays_and_literal_object_keys_cannot_bypass_redaction_or_the_text_size_limit"
+    ],
+    "review": "Checks final scanning with field/reason records and per-module late counts, preservation of producer records, redaction before truncation and configured custom rules. Includes arrays, nested arrays and object keys containing dots, brackets and JSON-pointer escape characters."
+  }
+}

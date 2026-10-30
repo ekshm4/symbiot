@@ -1,0 +1,533 @@
+/* Design tokens — the Symbiot Redesign.
+ *
+ * The palette, type and motion come from the design-engineering system in
+ * `Redesign preferences form/_ds` (neutral-first, system fonts, exact motion
+ * values) with the Symbiot prototype's own dark scale and teal brand applied
+ * on top.
+ *
+ * TWO LAYERS, and the split is deliberate:
+ *
+ *   1. the RAW scale — the prototype's own `THEMES` values, named as it
+ *      names them (`--page`/`bg`, `--panel`/`pn`, `--ink-1`/`ink`).
+ *      These are the design system's, named as it names them.
+ *   2. the SEMANTIC aliases — `--bg`, `--srf`, `--ink`, `--hot`, `--sp-3`…
+ *      These are Symbiot's, and they are what every component already uses.
+ *
+ * Keeping layer 2's names is what let the whole look change without touching
+ * 244 call sites. A component asks for `--srf` and gets whatever the current
+ * design says a surface is; it never names a colour — design-system-components
+ * behaviour 2, which a test enforces.
+ *
+ * Dark is the default. Light overrides under [data-theme="light"].
+ */
+
+:root {
+  /* ---------------------------------------------------------------- scale
+   *
+   * VERBATIM from the prototype's own `THEMES.dark` (`design/prototype.js`).
+   *
+   * These were briefly replaced with the neutral 12-step grey from
+   * `Redesign preferences form/_ds/tokens/colors.css`. That was the wrong
+   * file: `_ds` is the GENERIC system the design was distilled from — it has
+   * no teal and no pink anywhere — while the Symbiot design carries its own
+   * palette, which is this. The screenshots have teal and pink in them, so
+   * they could never have come from `_ds`.
+   *
+   * The prototype's short names are kept as a comment on each line, so a port
+   * reading `--pn` in `design/prototype.js` can find its way here.
+   */
+  --page: #0C0B0E;        /* bg   */
+  --panel: #15141A;       /* pn   */
+  --raised: #1C1B22;      /* rz   */
+  --hover: rgba(255, 255, 255, 0.05);   /* hv */
+  --ink-1: #EDEAE3;       /* ink  */
+  --ink-2: rgba(237, 234, 227, 0.72);   /* mut */
+  --ink-3: rgba(237, 234, 227, 0.56);   /* dim */
+  --line: rgba(255, 255, 255, 0.14);    /* ln */
+  --divider: rgba(255, 255, 255, 0.08); /* dv */
+
+  --brand: #17A398;       /* br   */
+  --brand-hover: #3BBFB3; /* brH  */
+  --on-brand: #0C0B0E;    /* onBr */
+  --accent-hot: #F5256F;  /* hot  */
+  --on-hot: #0C0B0E;      /* onHot */
+  --accent-warn: #D98E2B; /* warnT */
+  --accent-info: #4C8DFF; /* infoT */
+
+  /* Map and graph surfaces — the Globe's landmass, borders and graticule,
+   * and the dotted canvas the Services tree and Core are drawn on. */
+  --land: #34333B;        /* land */
+  --map-border: #77768A;  /* mbd  */
+  --graticule: rgba(237, 234, 227, 0.05); /* grat */
+  --canvas-dot: rgba(237, 234, 227, 0.20); /* dot */
+  --skeleton: rgba(255, 255, 255, 0.06);   /* sk */
+  --brand-tint: rgba(23, 163, 152, 0.18);  /* cTint */
+
+  --white-a4: rgba(255, 255, 255, 0.04);
+  --white-a8: rgba(255, 255, 255, 0.08);
+  --white-a12: rgba(255, 255, 255, 0.12);
+
+  /* ---------------------------------------------- Symbiot semantic aliases */
+  --bg: var(--page);
+  --srf: var(--panel);
+  /* The translucent chrome material: the panel at 72%, so what scrolls under
+   * the bars shows through without the text on them losing contrast. */
+  --srf-2: rgba(21, 20, 26, 0.72);
+  --ink: var(--ink-1);
+  --mut: var(--ink-2);
+  --dim: var(--ink-3);
+  --ln: var(--line);
+  --ln-soft: var(--divider);
+
+  /* `--hot` is the colour of something that needs the user: the pink on
+   * "2 things need you" and on the ACT NOW count. */
+  --hot: var(--accent-hot);
+  --hot-hover: #FF6398;
+  --hot-bg: rgba(245, 37, 111, 0.12);
+  --ok: var(--brand);
+  --ok-bg: rgba(23, 163, 152, 0.14);
+  --warn: var(--accent-warn);
+  --warn-bg: rgba(217, 142, 43, 0.14);
+  --info: var(--accent-info);
+  --info-bg: rgba(76, 141, 255, 0.14);
+  --neutral-bg: var(--raised);
+  --on-accent: var(--on-brand);
+
+  /* Elevation: a semi-transparent shadow OVER a hairline ring, never a solid
+   * border on its own. */
+  --shadow-border: 0 0 0 1px var(--line);
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 0 0 1px var(--line), 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-popover: 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.4);
+  --glow-hot: 0 0 26px rgba(245, 37, 111, 0.28);
+  --glow-ok: 0 0 26px rgba(23, 163, 152, 0.4);
+
+  /* Type: the design's own faces, with a system fallback.
+   *
+   * Both are BUNDLED, as woff2 files in the build — `@fontsource/*`, imported
+   * in main.tsx, latin only and only the weights used. Not a Google Fonts
+   * link: P1 means the window renders identically with no network, and a face
+   * fetched at runtime is both a request leaving the machine and a fallback
+   * nobody tested.
+   *
+   * Both are SIL OFL 1.1; see `packaging/LICENSES.md`. The system stack stays
+   * behind them for the moment before the file loads. */
+  --font-ui: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing: the design's exact steps, in rem so a larger text setting scales
+   * the layout WITH the text rather than overflowing it. The px equivalents
+   * at the 16px default are in the comments. */
+  --sp-1: 0.25rem;  /* 4px */
+  --sp-2: 0.5rem;   /* 8px */
+  --sp-3: 0.75rem;  /* 12px */
+  --sp-4: 1rem;     /* 16px */
+  --sp-5: 1.5rem;   /* 24px */
+  --sp-6: 2rem;     /* 32px */
+
+  /* Radii stay in px: a corner radius is a shape, not a measure of text, and
+   * growing it with the font size turns a button into a pill. */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --r-xl: 14px;
+  --r-pill: 999px;
+  --r-round: 50%;
+
+  /* Controls: the design's 28/32/40 ladder. */
+  --control-sm: 1.75rem; /* 28px */
+  --hit-min: 2rem;       /* 32px */
+  --control-lg: 2.5rem;  /* 40px */
+
+  --titlebar-h: 3rem;     /* 48px */
+  --statusbar-h: 1.75rem; /* 28px */
+  --sidebar-w: 13.5rem;   /* 216px */
+  --sidebar-w-collapsed: 3.5rem;
+  --assistant-w: 26.25rem;
+
+  /* Motion: exact values, never "fast" or "subtle".
+   *
+   * One UI curve, and deliberately no ease-IN anywhere: an element that
+   * accelerates away from the user reads as lag, which is the one thing
+   * motion must never add. */
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-settle: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-settle-rev: cubic-bezier(0.32, 0, 0.67, 0);
+
+  --dur: 150ms;        /* hover */
+  --dur-press: 160ms;
+  --dur-tooltip: 125ms;
+  --dur-popover: 200ms;
+  --dur-tabs: 250ms;
+  --dur-spring: 250ms; /* modal */
+  --dur-exit: 200ms;
+  --dur-drawer: 500ms;
+  --dur-theme: 260ms;
+  --stagger-step: 50ms;
+
+  --scale-press: 0.97;
+  --scale-enter: 0.95;
+  --scale-modal: 0.96;
+
+  /* Materials. */
+  --scrim: rgba(0, 0, 0, 0.6);
+  --scrim-blur: 2px;
+  --blur-chrome: 12px;
+  --sat-chrome: 140%;
+  --edge-light: var(--white-a8);
+  --ink-chrome: var(--ink);
+  /* A step BETWEEN `--mut` (#b4b4b4) and `--ink` (#eee), and that is the
+   * whole point: secondary text on the chrome keeps its rank while gaining
+   * the contrast a changing backdrop needs. Setting it equal to `--mut` —
+   * which it was, until a test said so — made `.vibrant-mut` a class that
+   * changed the weight and nothing else. */
+  --mut-chrome: rgba(237, 234, 227, 0.88);
+}
+
+/* ---------------------------------------------------------------- light */
+:root[data-theme="light"] {
+  /* VERBATIM from the prototype's `THEMES.light`. Warm paper, not white: the
+   * design pairs #F2EDE4 with white panels, so a panel reads as raised
+   * against the page rather than merging into it. */
+  --page: #F2EDE4;
+  --panel: #FFFFFF;
+  --raised: #FAF8F4;
+  --hover: rgba(23, 19, 14, 0.04);
+  --ink-1: #17130E;
+  --ink-2: rgba(23, 19, 14, 0.72);
+  --ink-3: rgba(23, 19, 14, 0.58);
+  --line: rgba(23, 19, 14, 0.14);
+  --divider: rgba(23, 19, 14, 0.08);
+
+  --brand: #0B7A71;
+  --brand-hover: #096A62;
+  --on-brand: #FFFFFF;
+  --accent-hot: #C8104F;
+  --on-hot: #FFFFFF;
+  --accent-warn: #9A5B0B;
+  --accent-info: #1D4ED8;
+
+  --land: #E4DED3;
+  --map-border: #8F8573;
+  --graticule: rgba(23, 19, 14, 0.06);
+  --canvas-dot: rgba(23, 19, 14, 0.20);
+  --skeleton: rgba(23, 19, 14, 0.06);
+  --brand-tint: rgba(11, 122, 113, 0.14);
+
+  --srf-2: rgba(255, 255, 255, 0.78);
+  --hot-bg: rgba(200, 16, 79, 0.1);
+  --ok-bg: rgba(11, 122, 113, 0.12);
+  --warn-bg: rgba(154, 91, 11, 0.12);
+  --info-bg: rgba(29, 78, 216, 0.1);
+
+  --shadow: 0 6px 20px rgba(23, 19, 14, 0.18);
+  --shadow-lg: 0 0 0 1px var(--line), 0 16px 48px rgba(23, 19, 14, 0.24);
+  --shadow-popover: 0 0 0 1px var(--line), 0 8px 24px rgba(23, 19, 14, 0.12);
+  --glow-hot: 0 0 26px rgba(200, 16, 79, 0.22);
+  --glow-ok: 0 0 26px rgba(11, 122, 113, 0.3);
+
+  /* A scrim dims in BOTH themes. It was once the chrome material, which in
+   * light is a WHITE veil — a light translucent surface with a white dialog
+   * on it, the one stack that destroys legibility. */
+  --scrim: rgba(0, 0, 0, 0.42);
+  --edge-light: rgba(255, 255, 255, 0.7);
+  /* Darker than `--mut`, short of full ink: secondary text on the chrome
+   * keeps its rank while gaining the contrast a changing backdrop needs. */
+  --mut-chrome: rgba(23, 19, 14, 0.88);
+}
+
+/* ---------------------------------------------------------------- base */
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* An input below 16px makes iOS zoom the page on focus. Harmless on a desktop
+ * and free to honour, so it is honoured everywhere. */
+input, textarea, select {
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+/* Form controls, in the design's own surfaces.
+ *
+ * Unstyled, a <select> is the OS widget: a white box with a blue tick in the
+ * middle of a near-black cockpit. These rules are the design system applied
+ * where the browser would otherwise apply its own — base elements rather than
+ * a component, because every screen that grows a field should get it without
+ * remembering to. */
+input[type="text"], input[type="password"], input[type="search"],
+input[type="number"], input[type="url"], input:not([type]), textarea, select {
+  min-height: var(--control-lg);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--ln);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.8125rem;
+}
+
+textarea {
+  padding: var(--sp-2) var(--sp-3);
+  line-height: 1.5;
+}
+
+select {
+  /* The native arrow is drawn in the OS colour, which is the one part of the
+   * widget that cannot be themed; this replaces it. */
+  appearance: none;
+  padding-right: var(--sp-6);
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) calc(50% + 2px),
+    calc(100% - 13px) calc(50% + 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+input[type="checkbox"], input[type="radio"] {
+  /* The brand colour on the tick, in both themes, rather than the OS blue. */
+  accent-color: var(--brand);
+  width: 1.125rem;
+  height: 1.125rem;
+  justify-self: start;
+}
+
+input::placeholder, textarea::placeholder {
+  color: var(--dim);
+}
+
+input:disabled, select:disabled, textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button, [role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+code, kbd, pre {
+  font-family: var(--font-mono);
+}
+
+/* ---------------------------------------------------------------- type
+ *
+ * Sentence case, system stack, and tracking that is SIZE-SPECIFIC: letters
+ * read too far apart as type grows, so the display sizes tighten to the
+ * design's -0.02em, body sits at 0, and only the small uppercase label takes
+ * positive tracking. Every value is in `em`, so it scales with the text.
+ *
+ * Leading tracks size inversely — tight on the big sizes, loose on body.
+ */
+.t-label {
+  font: 500 0.6875rem/1.3 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.t-meta { font: 400 0.75rem/1.4 var(--font-ui); letter-spacing: 0; }
+.t-body { font: 400 0.8125rem/1.5 var(--font-ui); letter-spacing: 0; }
+.t-body-lg { font: 400 0.875rem/1.5 var(--font-ui); letter-spacing: 0; }
+.t-code { font: 400 0.8125rem/1.5 var(--font-mono); letter-spacing: 0; }
+.t-h3 { font: 500 0.875rem/1.4 var(--font-ui); letter-spacing: 0; }
+.t-h2 { font: 600 1.25rem/1.2 var(--font-ui); letter-spacing: -0.015em; }
+.t-hero { font: 600 1.75rem/1.15 var(--font-ui); letter-spacing: -0.02em; }
+/* The big number on a stat card. Tabular figures, so a changing value does
+ * not shift the ones beside it — a dashboard that jitters is one people stop
+ * reading. */
+.t-stat {
+  font: 600 2rem/1.05 var(--font-ui);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- motion */
+@keyframes ckPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@keyframes ckFlow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* 2 px focus ring, Tab-reachable (design-system-components behaviour 3). */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Animations stop when ui.motion is false or the OS asks. Both must work,
+ * because a user can ask either way. */
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------- chrome */
+.chrome {
+  background: var(--srf-2);
+  backdrop-filter: blur(var(--blur-chrome)) saturate(var(--sat-chrome));
+  -webkit-backdrop-filter: blur(var(--blur-chrome)) saturate(var(--sat-chrome));
+}
+.chrome-top { box-shadow: inset 0 -1px 0 var(--ln-soft), 0 1px 0 var(--edge-light); }
+.chrome-bottom { box-shadow: inset 0 1px 0 var(--edge-light), 0 -1px 0 var(--ln-soft); }
+
+/* Text ON the chrome: the backdrop is whatever scrolls past, so a flat grey
+ * has no guaranteed contrast against anything. More ink, a little more
+ * weight, a touch more tracking — what survives a changing background. */
+.vibrant {
+  color: var(--ink-chrome);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.vibrant-mut { color: var(--mut-chrome); }
+
+/* Press feedback on POINTER-DOWN, not on release. `:active` fires on
+ * pointer-down, so the control acknowledges the finger before a click event
+ * exists. 160ms and scale(0.97) are the design's exact values. */
+.press {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out);
+}
+.press:active:not(:disabled) { transform: scale(var(--scale-press)); }
+
+/* Hover, for pointers that actually hover.
+ *
+ * Inside `(hover: hover) and (pointer: fine)` because on a touch screen a
+ * :hover rule sticks after a tap — the control stays lit until something else
+ * is touched, which reads as "still selected" on a thing that already ran.
+ *
+ * `--hover` is the design's own `hv` overlay, so this is the same wash in both
+ * themes, and it is applied over whatever the element already has rather than
+ * replacing its background. */
+@media (hover: hover) and (pointer: fine) {
+  .press:hover:not(:disabled) {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+
+  .card.press:hover:not(:disabled) {
+    box-shadow: var(--shadow-border), 0 1px 0 var(--edge-light) inset;
+  }
+
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  input:hover:not(:disabled), select:hover:not(:disabled),
+  textarea:hover:not(:disabled) {
+    border-color: var(--mut);
+  }
+}
+
+/* Materialize: blur, scale and opacity move together, so a surface reads as a
+ * material arriving rather than a picture appearing.
+ *
+ * The STATIC rule sets no opacity and no transform — only the keyframes do.
+ * Animation is killed outright under reduced motion, and an animation that
+ * never runs never ends, so a statically transparent `.materialize` would
+ * HIDE the dialog from the users least able to work around it. */
+@keyframes ckMaterialize {
+  from { opacity: 0; transform: scale(var(--scale-modal)); filter: blur(4px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes ckDematerialize {
+  from { opacity: 1; transform: scale(1); filter: blur(0); }
+  to { opacity: 0; transform: scale(var(--scale-modal)); filter: blur(4px); }
+}
+@keyframes ckScrimIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ckScrimOut { from { opacity: 1; } to { opacity: 0; } }
+
+.materialize {
+  animation: ckMaterialize var(--dur-spring) var(--ease-out) forwards;
+  will-change: transform, opacity, filter;
+}
+.dematerialize {
+  animation: ckDematerialize var(--dur-exit) var(--ease-settle-rev) forwards;
+  will-change: transform, opacity, filter;
+}
+.scrim {
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur));
+  -webkit-backdrop-filter: blur(var(--scrim-blur));
+  animation: ckScrimIn var(--dur) var(--ease-out) forwards;
+}
+.scrim-out { animation: ckScrimOut var(--dur-exit) var(--ease-out) forwards; }
+
+/* Ease the dark↔light swap. Flipping `data-theme` changes every token in one
+ * frame, which is the abrupt brightness jump to avoid. Custom properties
+ * cannot be transitioned, so the transition sits on the properties that READ
+ * them, on the structural surfaces only — a blanket `*` rule would lag every
+ * hover and every verdict colour too. */
+:root,
+body,
+main,
+.chrome,
+.scrim,
+.sidebar,
+.card {
+  transition:
+    background-color var(--dur-theme) var(--ease-out),
+    border-color var(--dur-theme) var(--ease-out),
+    color var(--dur-theme) var(--ease-out);
+}
+
+/* ---------------------------------------------------------------- surfaces */
+/* The card: a flat panel with a hairline ring. The design has no gradients,
+ * textures or illustrations anywhere, so neither does this. */
+.card {
+  background: var(--srf);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-border);
+  padding: var(--sp-4);
+}
+
+/* ---------------------------------------------------------------- a11y */
+@media (prefers-reduced-transparency: reduce) {
+  .chrome, .scrim {
+    background: var(--srf);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .chrome {
+    background: var(--srf);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .chrome-top { border-bottom: 1px solid var(--ink); box-shadow: none; }
+  .chrome-bottom { border-top: 1px solid var(--ink); box-shadow: none; }
+  .card { box-shadow: 0 0 0 1px var(--ink); }
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline-width: 3px;
+  }
+}

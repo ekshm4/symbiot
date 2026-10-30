@@ -1,0 +1,70 @@
+{
+  "name": "system.modules",
+  "title": "List modules",
+  "description": "Lists the Agent's modules and whether each one is healthy.",
+  "technical": "Returns one entry per registered module with id, enabled flag, health enum and the last error if any.",
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {},
+    "required": []
+  },
+  "output_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "modules": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "health": {
+              "enum": [
+                "ok",
+                "degraded",
+                "failed",
+                "disabled"
+              ]
+            },
+            "last_error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "enabled",
+            "health"
+          ]
+        }
+      }
+    },
+    "required": [
+      "modules"
+    ]
+  },
+  "effect": "read",
+  "category": "read",
+  "reversible": false,
+  "idempotent": true,
+  "timeout_ms": 30000,
+  "actors": [
+    "human",
+    "copilot",
+    "operator"
+  ],
+  "remote": true,
+  "dry_run": false,
+  "since": "0.1.0"
+}

@@ -1,0 +1,12 @@
+[package]
+name = "mock-agent"
+version = "0.1.0"
+edition = "2021"
+description = "Fake Symbiot Agent for App builders (00-foundation/mocks/mock-agent.md)"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 2

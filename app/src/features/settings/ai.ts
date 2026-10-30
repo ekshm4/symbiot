@@ -247,4 +247,3 @@ export function staysOnThisMachine(ai: AiSettings): boolean {
   if (!ai.enabled) return true;
   return isLocalEndpoint(ai.endpoints.find((e) => e.id === ai.endpointId));
 }
-

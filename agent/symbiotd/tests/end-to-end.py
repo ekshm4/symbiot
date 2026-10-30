@@ -101,7 +101,7 @@ while time.time()-t0 < 10 and not got:
     if not line: break
     v=json.loads(line)
     if v.get("method")=="events.push":
-        got.append(v); 
+        got.append(v);
 check("events.push delivered live", len(got)>0, f"{len(got)} pushes")
 if got:
     pr=got[0]["params"]

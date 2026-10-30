@@ -337,4 +337,3 @@ with line numbers and an RE2-style matcher for `op: regex`. Only `regex`
 resolves offline here. A hand-written YAML subset and a regex subset that
 REFUSES unsupported syntax at compile time is the suggested route — decide
 before starting, not halfway through.
-

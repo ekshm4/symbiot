@@ -22,7 +22,7 @@ the new tree (mapping in `COVERAGE.md`) and the pre-split briefs are kept in
 
 ## 2. New specs (30)
 - **Agent (6):** `03-event-pipeline/known-destinations-cache`,
-  `process-network-rollup`, `hop-path-routes` (D-045); 
+  `process-network-rollup`, `hop-path-routes` (D-045);
   `06-assessment-modules/compliance-mapping` (D-046);
   `07-collection-modules/cloud-integrations` (D-047);
   `13-cli-and-packaging/cli-output-design`.

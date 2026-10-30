@@ -59,7 +59,7 @@ Architecture: {arch}
 Maintainer: Symbiot local development
 Section: admin
 Priority: optional
-Depends: {dependencies}, adduser, systemd
+Depends: {dependencies}, adduser
 Recommends: openssh-server, nftables
 Description: Standalone Symbiot GPT monitoring Agent
  Runs without the desktop and independently of the original installation.

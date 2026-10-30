@@ -39,6 +39,63 @@ python3 packaging/gpt/build.py --debug. Packages appear under target/gpt-package
 The package records the actual ELF libc requirement. Only this PC is verified;
 use the same architecture and a compatible libc, or build on the target system.
 
+### Install from a private release
+
+The `agent-v0.1.0-gpt1` prerelease supplies separate amd64 packages for Ubuntu
+20.04, 22.04, 24.04 and 26.04 plus `install-agent.sh`. Use a fine-grained GitHub
+token with read-only **Contents** permission for `ekshm4/symbiot`. On the target
+PC or container, download the package for its own Ubuntu version:
+
+~~~bash
+if (( EUID == 0 )); then
+  apt-get update && apt-get install -y --no-install-recommends curl ca-certificates jq
+else
+  sudo apt-get update && sudo apt-get install -y --no-install-recommends curl ca-certificates jq
+fi
+. /etc/os-release
+test "$ID" = ubuntu && test "$(dpkg --print-architecture)" = amd64
+read -rs -p 'GitHub read-only token: ' GH_TOKEN; echo
+release=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+  https://api.github.com/repos/ekshm4/symbiot/releases/tags/agent-v0.1.0-gpt1)
+deb="symbiot-gpt-agent_0.1.0+gpt1_ubuntu${VERSION_ID}_amd64.deb"
+for name in install-agent.sh "$deb"; do
+  id=$(printf '%s' "$release" | jq -er --arg name "$name" '.assets[] | select(.name == $name) | .id')
+  curl -fL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' \
+    -o "$name" "https://api.github.com/repos/ekshm4/symbiot/releases/assets/$id"
+done
+unset GH_TOKEN release
+bash -n install-agent.sh && dpkg-deb --field "$deb" Package Version Architecture
+read -r -p 'Paste the main PC SSH public key: ' MAIN_PC_PUBLIC_KEY
+if (( EUID == 0 )); then
+  bash install-agent.sh --key "$MAIN_PC_PUBLIC_KEY"
+else
+  sudo bash install-agent.sh --key "$MAIN_PC_PUBLIC_KEY"
+fi
+unset MAIN_PC_PUBLIC_KEY
+~~~
+
+Use the main PC's public SSH key; never copy its private key to the Agent.
+The installer creates a trusted SSH account named `symbiot`, grants it
+owner-level `symbiot-gpt` access, starts the Agent and SSH, prints the server
+host-key fingerprint, and shows the exact strict SSH check for the main PC.
+Pass `--user NAME` to choose another SSH account or `--deb FILE` to install a
+local package explicitly. Rerunning the command after a container restart
+starts anything that stopped without duplicating the account or key.
+
+For a container, publish SSH only where the main PC can reach it, for example
+`-p 127.0.0.1:2222:22`, and persist `/var/lib/symbiot-gpt` for Agent identity
+and evidence. If containers will be **recreated**, persist `/etc/ssh` as well
+so their SSH host key stays trusted. The container needs its startup command
+to rerun the installer; `docker restart` alone does not start background
+processes installed during a previous run. An unprivileged container sees
+its own container activity and may use `/proc` capture.
+
+Verify the printed host-key fingerprint through a trusted channel before
+accepting it on the main PC. Then run the printed `ssh -F /dev/null` check,
+replacing `HOST` and `PORT`, and add the computer in **Settings → General →
+Monitoring → Computers & connection**. No Agent TCP port or firewall rule is
+created by the installer.
+
 Copy the package to the monitored computer, then install it there:
 
 ~~~sh

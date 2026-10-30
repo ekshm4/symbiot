@@ -1,7 +1,7 @@
 # prompts
 
 Every prompt an agent runs, in one place (D-066, Proposed). Each prompt starts with
-**Serves / Inputs / Outputs / Gate**. `tools/docs/check_docs.py` checks that header.
+**Serves / Inputs / Outputs / Gate**. `project-docs/tools/docs/check_docs.py` checks that header.
 
 | Prompt | Serves | Gate |
 |--------|--------|------|
@@ -13,7 +13,6 @@ Every prompt an agent runs, in one place (D-066, Proposed). Each prompt starts w
 | `design/design-to-specs.md` | adopting a new design version into the docs (D-069) | Ek reviews the PR |
 | `design/claude-design-full.md` | designing a pulled return-queue group from the full brief | Ek reviews |
 | `build/build-kickoff-increment.md` | a build agent for one section's step of the active increment | Ek merges each PR |
-| `build/spike-runner.md` | feasibility spikes S1–S12 | Ek reviews the write-up |
 | `discovery/interview-synthesis.md` | turning session notes into hypothesis evidence | none (Ek decides changes) |
 | `discovery/prototype-round-review.md` | changes after each L0 test round | Ek picks changes |
 | `planning/pull-next-increment.md` | re-ranking the queue and drafting the next increment | Ek approves |
@@ -22,11 +21,13 @@ Every prompt an agent runs, in one place (D-066, Proposed). Each prompt starts w
 
 **When to use which**
 
-- **Now (discovery):** `claude-design-L0`, `spike-runner`, `interview-synthesis`,
+- **Now (discovery):** `claude-design-L0`, `interview-synthesis`,
   `prototype-round-review`, plus ops T4 and T6.
 - **At the validation gate:** `spec-refresh` for increments 0–2 (Pass C).
 - **Building:** `build-kickoff-increment`, step by step.
 - **Between increments:** `pull-next-increment`, then `spec-refresh`.
+
+The old [feasibility runner](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/prompts/build/spike-runner.md) and its reports remain in the archived repository; they are not part of this checkout.
 
 Rules that apply to every prompt:
 

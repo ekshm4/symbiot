@@ -1,6 +1,6 @@
 # Launch copy — LinkedIn
 
-Written 2026-10-16. Positioning language comes from `../../symbiot-docs/`
+Written 2026-10-16. Positioning language comes from `../project-docs/`
 (the product's own words); capability claims come from this repo (where the
 build actually is). Every claim names the file that proves it, so this page can
 be re-checked when the code changes. If a row in the claim→proof table stops
@@ -8,16 +8,16 @@ being true, the post stops being postable.
 
 Two decisions behind the wording:
 
-- **Teaser, not launch.** `symbiot-docs/README.md` puts the project in
+- **Teaser, not launch.** `project-docs/README.md` puts the project in
   Discovery with the validation gate unpassed, and
-  `symbiot-docs/80-go-to-market/README.md` defers `POSITIONING.md` and
+  `project-docs/80-go-to-market/README.md` defers `POSITIONING.md` and
   `LAUNCH-KIT.md` until after it, because "writing them earlier would mean
   writing guesses". This repo has no installer and nothing merged. So: no
   dates, no CTA, no "available now".
 - **First person.** `I` → `we` is a find/replace.
 
 The lead is not the README headline. It is
-`symbiot-docs/00-foundation/plain-language-guide.md`'s rule for the AI layer —
+`project-docs/00-foundation/plain-language-guide.md`'s rule for the AI layer —
 *"Never claim to have done something the audit log does not show"* — and the
 code that keeps it at the cost of a working feature:
 `agent/symbiotd/src/writeapi.rs` returns `applied: false` from the "Block it"
@@ -155,33 +155,33 @@ Hashtags: `#Rust #LinuxSecurity #BuildInPublic`
 
 ## Claim → proof
 
-Paths without a prefix are in this repo; `symbiot-docs/` paths are the sibling
+Paths without a prefix are in this repo; `project-docs/` paths are in this repository
 reference repo.
 
 | Claim | Proof |
 |---|---|
-| "Never claim to have done something the audit log does not show" | `symbiot-docs/00-foundation/plain-language-guide.md` (AI system-prompt rules) |
-| "See everything. Share nothing." | `symbiot-docs/00-foundation/vision.md` |
-| "local-first security cockpit for Linux" | `symbiot-docs/00-foundation/vision.md` "What Symbiot is" |
-| "Block it" is the spec's own button label | `symbiot-docs/00-foundation/plain-language-guide.md` ("Buttons are verbs") |
+| "Never claim to have done something the audit log does not show" | `project-docs/00-foundation/plain-language-guide.md` (AI system-prompt rules) |
+| "See everything. Share nothing." | `project-docs/00-foundation/vision.md` |
+| "local-first security cockpit for Linux" | `project-docs/00-foundation/vision.md` "What Symbiot is" |
+| "Block it" is the spec's own button label | `project-docs/00-foundation/plain-language-guide.md` ("Buttons are verbs") |
 | `applied: false` with a stated reason | `agent/symbiotd/src/writeapi.rs`, `response.block_ip` arm |
 | The response module is mostly refusals, by design | `agent/symbiotd/src/response.rs` module comment |
 | Resolver / gateway / paired-app refusal wording, verbatim | `agent/symbiotd/src/response.rs` `block_guard` |
 | Kill PID 1, last-admin refusals | `agent/symbiotd/src/response.rs` module comment |
-| Root attacker, eBPF evasion, not a SOC, injection reduced not solved | `symbiot-docs/80-go-to-market/trust/SECURITY-OVERVIEW.md` §6 |
-| Three questions; technical truth one click below | `symbiot-docs/00-foundation/plain-language-guide.md`, `principles.md` P7 |
+| Root attacker, eBPF evasion, not a SOC, injection reduced not solved | `project-docs/80-go-to-market/trust/SECURITY-OVERVIEW.md` §6 |
+| Three questions; technical truth one click below | `project-docs/00-foundation/plain-language-guide.md`, `principles.md` P7 |
 | The /tmp rule text, verbatim | `agent/symbiotd/rules/default.yaml`, `program-ran-from-tmp` |
-| plan → confirm → execute, no unattended response | `symbiot-docs/00-foundation/principles.md` P2 (D-017); `agent/symbiotd/src/plan.rs` |
+| plan → confirm → execute, no unattended response | `project-docs/00-foundation/principles.md` P2 (D-017); `agent/symbiotd/src/plan.rs` |
 | The gate is checked in the Agent, not the App | `agent/symbiotd/src/profiles.rs` module comment |
-| One control path, no hidden side door | `symbiot-docs/00-foundation/principles.md` P4; `agent/symbiotd/src/toolapi.rs` |
+| One control path, no hidden side door | `project-docs/00-foundation/principles.md` P4; `agent/symbiotd/src/toolapi.rs` |
 | Audit log append-only, hash-chained, redact before hash | `agent/symbiotd/src/audit.rs` module comment |
 | Secrets removed twice; class recorded, not value | `agent/symbiotd/src/redact.rs` `PREFIXES`; `docs/privacy.md` |
 | No demo mode, no fake agent, no sample cards | `docs/GPT-HANDOFF.md` "What changed"; `README.md` |
 | Network capture is `/proc` polling | `agent/symbiotd/src/netsource.rs` module comment |
 | The firewall is not applied | `agent/symbiotd/src/writeapi.rs` `not_applied_because` |
 | arm64 has never been run | `BUILD-STATUS.md` "Not verified, and why" |
-| 421 of 945 behaviours; nothing deleted | `symbiot-docs/README.md` "Where things stand"; `symbiot-docs/AGENTS.md` §3 |
-| Pre-release, nothing merged | `docs/GPT-HANDOFF.md`; `symbiot-docs/README.md` (gate unpassed) |
+| 421 of 945 behaviours; nothing deleted | `project-docs/README.md` "Where things stand"; `project-docs/AGENTS.md` §3 |
+| Pre-release, nothing merged | `docs/GPT-HANDOFF.md`; `project-docs/README.md` (gate unpassed) |
 
 ## Built, in progress, placeholder
 

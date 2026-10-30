@@ -19,7 +19,7 @@ feasibility, and only then freeze the scope (D-061).
 | 4 | `CHARTER-USERS.md` | The 6+ real users we build with, and the kill signal |
 | 5 | `INTERVIEW-AND-TEST-GUIDE.md` | Scripts for problem interviews, prototype tests and buyer interviews |
 | 6 | `DEMO-BUILD.md` | L0 prototype (discovery), L1 and L2 demos, the 60-second script (D-057) |
-| 7 | `FEASIBILITY-SPIKES.md` | Can we build the risky parts? (S1–S12) |
+| 7 | [archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md) | Can we build the risky parts? (S1–S12) |
 | 8 | `VALIDATION-PLAN.md` | Hypotheses, pass marks, timeline and the decision gate |
 
 `templates/` has the session notes template and the charter user letter.

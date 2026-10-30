@@ -44,7 +44,7 @@
   - the model adapter goes into increment 1
   - `copilot` behavior 6 moves to increment 1 and behavior 5 to increment 2;
     behaviors 1–4 stay in queue group 4
-- `10-discovery/FEASIBILITY-SPIKES.md`: S8 now also tests the adapter
+- [archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md): S8 now also tests the adapter
   strategies with a 1B model.
 - `prompts/build/build-kickoff-increment.md`: names the newest design version
   as the visual reference.

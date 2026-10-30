@@ -62,7 +62,7 @@ step 2 **backend** → step 3 **agent** → step 4 **integration**.
 - **Build agents** (Claude Code or similar) get one increment step for one
   section: `prompts/build/build-kickoff-increment.md`. They open a PR per
   spec. Ek reviews and merges.
-- **Spikes:** `prompts/build/spike-runner.md`.
+- **Spikes:** [archived spike runner](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/prompts/build/spike-runner.md).
 - **Ek** owns the gates, merges, charter contact and the queue ranking.
 - **The Ops Agent** keeps the docs consistent and reports progress
   (`90-operations/OPS-AGENT.md`).

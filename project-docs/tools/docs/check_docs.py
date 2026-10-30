@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Repo checks for the Symbiot documentation set.
 
-Run from anywhere:  python3 tools/docs/check_docs.py
+Run from the repository root: python3 project-docs/tools/docs/check_docs.py
 Exit code 0 = clean, 1 = problems found. No network, no dependencies.
 
 Checks:

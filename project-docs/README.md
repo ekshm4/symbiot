@@ -5,13 +5,13 @@ cockpit for Linux: a light Agent (`symbiotd`) on every machine, and a
 desktop App that shows what every program is doing, explains anything
 unusual in one plain sentence, and lets you act safely.
 
-## Where things stand (2026-10-01)
+## Where things stand (2026-10-30)
 
 | | |
 |---|---|
-| **Stage** | Discovery: charter-user interviews, the L0 prototype and feasibility spikes (`10-discovery/`) |
+| **Stage** | Pre-release implementation and validation. See the root README and `../docs/GPT-HANDOFF.md` for working code and verification limits. |
 | **Next gate** | Validation gate (`10-discovery/VALIDATION-PLAN.md` §4, D-061) |
-| **Active increment** | none yet. Increment 0 starts after the gate (`20-increments/`) |
+| **Active planning increment** | none; the owner has separately authorized implementation in the code repository. |
 | **v1** | increments 0 → 1 → 2: 68 specs, 421 of 945 behaviors. The rest waits in a ranked return queue. Nothing is deleted. |
 | **Build order** | inside every increment: frontend → backend → agent → integration (D-063) |
 | **Waiting on Ek** | `DECISIONS-NEEDED.md` and the `NEEDS EK` markers (Ops Agent T4 lists them) |
@@ -39,7 +39,7 @@ Agents (Claude Code and others) start with **`AGENTS.md`**; `CLAUDE.md` points t
 | Folder | What | Specs | Behaviors |
 |--------|------|------:|----------:|
 | `00-foundation/` | vision, principles, decisions, build plan, **contracts**, design tokens, mocks, diagrams | — | — |
-| `10-discovery/` | opportunity, personas, charter users, interview and test scripts, demo build, spikes, validation gate | — | — |
+| `10-discovery/` | opportunity, personas, interview and test scripts, demo build, validation gate; historical spike evidence is archived outside this checkout | — | — |
 | `15-design/` | Claude Design versions (v1, v2), screen → spec map, design log, and the adoption loop | — | — |
 | `20-increments/` | increments 0–2 (v1) and the ranked return queue; every behavior placed exactly once | — | — |
 | `prompts/` | design, build, discovery, planning and ops prompts, each with inputs, outputs and gate | — | — |
@@ -76,7 +76,7 @@ output.
 ## File tree
 
 ```
-symbiot-docs/
+project-docs/
 ├── README.md
 ├── AGENTS.md
 ├── CLAUDE.md
@@ -152,7 +152,6 @@ symbiot-docs/
 ├── 10-discovery/
 │   ├── CHARTER-USERS.md
 │   ├── DEMO-BUILD.md
-│   ├── FEASIBILITY-SPIKES.md
 │   ├── INTERVIEW-AND-TEST-GUIDE.md
 │   ├── OPPORTUNITY-ASSESSMENT.md
 │   ├── PERSONAS.md
@@ -160,8 +159,7 @@ symbiot-docs/
 │   ├── VALIDATION-PLAN.md
 │   ├── results/
 │   │   ├── README.md
-│   │   ├── rounds/
-│   │   └── spikes/
+│   │   └── rounds/
 │   └── templates/
 │       ├── charter-agreement.md
 │       └── session-notes.md
@@ -192,8 +190,7 @@ symbiot-docs/
 │   │   ├── claude-design-v2-fixes.md
 │   │   └── design-to-specs.md
 │   ├── build/
-│   │   ├── build-kickoff-increment.md
-│   │   └── spike-runner.md
+│   │   └── build-kickoff-increment.md
 │   ├── discovery/
 │   │   ├── interview-synthesis.md
 │   │   └── prototype-round-review.md
@@ -279,21 +276,18 @@ symbiot-docs/
 │   │       └── 05-operator-flow.svg
 │   └── test-tracker/
 │       └── index.html
-├── tools/
-│   └── docs/
-│       ├── README.md
-│       ├── check_docs.py
-│       ├── gen_docs.py
-│       ├── maps.json
-│       ├── planned-paths.txt
-│       ├── toolcov.json
-│       ├── toolcov.py
-│       └── archive/
-│           ├── gen_increments.py
-│           └── increment_data.py
-└── .github/
-    └── workflows/
-        └── docs-check.yml
+└── tools/
+    └── docs/
+        ├── README.md
+        ├── check_docs.py
+        ├── gen_docs.py
+        ├── maps.json
+        ├── planned-paths.txt
+        ├── toolcov.json
+        ├── toolcov.py
+        └── archive/
+            ├── gen_increments.py
+            └── increment_data.py
 ```
 
 Every section folder also holds its `SECTION.md`; every spec folder holds

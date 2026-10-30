@@ -94,7 +94,7 @@ Work done so far: <files, safe to keep or not>
 
 - Inside a step, the pulled sections may still build in parallel. Each
   builds only against contracts and mocks, as before.
-- Feasibility spikes for the Agent (`10-discovery/FEASIBILITY-SPIKES.md`)
+- Feasibility spikes for the Agent ([archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md))
   run in parallel with step 1, so Agent risk is known before step 3.
 - A step can start when the previous step's contract-facing parts pass
   their tests. It doesn't have to wait for the whole step to be polished.

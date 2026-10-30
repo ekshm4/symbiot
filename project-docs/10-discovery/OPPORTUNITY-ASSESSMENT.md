@@ -192,7 +192,7 @@ These are constraints, not features:
   zero configuration (P12; Cagan ch. 38 on installation).
 - **Stays inside the performance budget** on an ordinary laptop and a
   Raspberry Pi 4 (`03-agent/02-capture-core/SECTION.md`). Proven by
-  `FEASIBILITY-SPIKES.md`.
+  [archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md).
 - **Trust before features.** It's a root daemon that watches everything.
   The trust documents (`80-go-to-market/trust/`) and a public `SECURITY.md`
   must exist before launch.

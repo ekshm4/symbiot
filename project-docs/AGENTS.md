@@ -1,8 +1,9 @@
 # Instructions for any agent working in this repo
 
-This repo holds the **plan, specs and prompts for Symbiot**: a local-first
-Linux security cockpit made of the `symbiotd` Agent and a Tauri App. Read
-this file first, every session.
+This directory is the authoritative **plan, specs and prompts for Symbiot**
+inside the full code repository. Read the root `AGENTS.md` first, then this
+file when working on plans or specs. The former `symbiot-docs` repository is
+a read-only archive for historical feasibility evidence.
 
 ## 1. Read before doing anything
 
@@ -18,7 +19,7 @@ this file first, every session.
 | Task | Start from |
 |------|------------|
 | Design the test prototype | `prompts/design/claude-design-L0.md` |
-| Run a feasibility spike | `prompts/build/spike-runner.md` + `10-discovery/FEASIBILITY-SPIKES.md` |
+| Read historical feasibility evidence | [archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md) |
 | Build code | `prompts/build/build-kickoff-increment.md` + the active `20-increments/<inc>/INCREMENT.md` |
 | Review interviews or prototype rounds | `prompts/discovery/` |
 | Plan the next increment or refresh specs | `prompts/planning/` |
@@ -28,8 +29,9 @@ this file first, every session.
 
 ## 3. Rules
 
-- **Only build what the active increment pulls** (D-065). If no increment
-  is active (`README.md`), build nothing except feasibility spikes.
+- **Only build what the active increment pulls** (D-065) unless the owner
+  explicitly authorizes a different implementation task. The planning
+  increment list is not the same as the current code completion status.
 - Inside an increment the order is **frontend → backend → agent →
   integration** (D-063). Work against the contracts and mocks in
   `00-foundation`.
@@ -46,9 +48,9 @@ this file first, every session.
 - **Decisions:** treat Accepted ones as fixed. Never act on a Proposed one
   as if it were Accepted. New decisions go in
   `00-foundation/decisions-log.md` as Proposed.
-- **After any doc change**, run `python3 tools/docs/check_docs.py`. It must
+- **After any doc change**, run `python3 project-docs/tools/docs/check_docs.py` from the repository root. It must
   print `clean`. If specs, decisions or increments changed, first run
-  `python3 tools/docs/toolcov.py && python3 tools/docs/gen_docs.py`. Never
+  `python3 project-docs/tools/docs/toolcov.py && python3 project-docs/tools/docs/gen_docs.py`. Never
   hand-edit `README.md`, `COVERAGE.md` or `DECISIONS-NEEDED.md`.
 - **Artifacts** (`artifacts/`): when the tests or increments change, the
   Test Tracker page is regenerated and republished, and its source here is

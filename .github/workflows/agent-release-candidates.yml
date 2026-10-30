@@ -2,6 +2,12 @@ name: Agent release candidates
 on:
   push:
     branches: [gpt/agent-release-v0.1.0]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'agent/**'
+      - 'packaging/gpt/**'
+      - '.github/workflows/agent-release-candidates.yml'
 permissions:
   contents: read
 jobs:

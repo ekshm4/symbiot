@@ -210,7 +210,7 @@ and vulnerability feeds do not yet produce assessment verdicts.
 
 The signature envelope uses `algorithm: "ed25519"`, a configured `key_id`,
 and a 128-character hexadecimal `value`. It signs the bytes described in
-the P04 contract in `symbiot-docs/99-integration/reliability-additions/tech.md`.
+the P04 contract in `project-docs/99-integration/reliability-additions/tech.md`.
 
 ## Isolation and recovery
 

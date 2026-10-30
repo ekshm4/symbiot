@@ -29,7 +29,7 @@ starts. Never move a pass mark after seeing the result.
 | **H10** | viability | Teams accept a direct App ↔ Agents model, with no server | Session C, Q6 | ≥ 4 of 6 accept it; if not, D-005 needs a team-level rethink |
 | **H11** | viability | Charter users can be recruited | `CHARTER-USERS.md` | ≥ 8 pass the screener within 3 weeks (the kill signal is < 5) |
 | **H12** | value | The message makes targeted visitors sign up | waitlist page | ≥ 10% of targeted visitors join (§3) |
-| **F1–F12** | feasibility | the spikes S1–S12 | `FEASIBILITY-SPIKES.md` | S1, S2, S3 and S10 pass. S5 and S6 pass or have a written fix. |
+| **F1–F12** | feasibility | the spikes S1–S12 | [archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md) | S1, S2, S3 and S10 pass. S5 and S6 pass or have a written fix. |
 
 ## 2. Timeline (6–8 weeks; NEEDS EK: start date and hours per week)
 

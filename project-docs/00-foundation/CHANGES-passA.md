@@ -29,7 +29,7 @@ the frame around them.
   time boxes, who builds what, repos).
 - **`prompts/`:** one folder for every prompt (D-066).
   - New: `design/claude-design-L0.md`, `design/claude-design-full.md`,
-    `build/build-kickoff-increment.md`, `build/spike-runner.md`,
+    `build/build-kickoff-increment.md`, [archived spike runner](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/prompts/build/spike-runner.md),
     `discovery/interview-synthesis.md`, `discovery/prototype-round-review.md`,
     `planning/pull-next-increment.md`, `planning/spec-refresh.md`
   - Moved: the Ops prompts, now in `prompts/ops/` (T1 to T10), each with a

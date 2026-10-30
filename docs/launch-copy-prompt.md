@@ -6,10 +6,10 @@ step 1.4, where the real differentiator usually hides because the person who
 built it thought it was plumbing, and the three-way BUILT / IN PROGRESS /
 PLACEHOLDER split, which is what stops an agent confidently advertising a stub.
 
-For Symbiot specifically: **positioning language comes from `symbiot-docs/`**
+For Symbiot specifically: **positioning language comes from `project-docs/`**
 (vision, principles, the plain-language guide, `80-go-to-market/trust/`), and
-**capability claims come from the build repo** (`symbiot-gpt/`). Taking both
-from the build repo misses the product's own words; taking both from the docs
+**capability claims come from the code in this repository** (`app/`, `agent/`). Taking both
+from code misses the product's own words; taking both from the docs
 advertises a design.
 
 The output of one run of this prompt is `docs/launch-copy.md`.

@@ -16,7 +16,7 @@ tools.
   - `CHARTER-USERS.md`
   - `INTERVIEW-AND-TEST-GUIDE.md`
   - `DEMO-BUILD.md`
-  - `FEASIBILITY-SPIKES.md`
+  - [archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md)
   - `VALIDATION-PLAN.md`
   - `templates/`, `results/`
 - **`80-go-to-market/`**
@@ -54,7 +54,7 @@ tools.
 | Charter user program (15) | `CHARTER-USERS.md` |
 | Personas, including who it's not for (17) | `PERSONAS.md`, D-062 |
 | Prototype as the spec; minimal product (18, 20) | `DEMO-BUILD.md` L0, D-061 |
-| Feasibility, usability and value checks (21) | `FEASIBILITY-SPIKES.md`, `VALIDATION-PLAN.md` |
+| Feasibility, usability and value checks (21) | [archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md), `VALIDATION-PLAN.md` |
 | Prototype testing technique (22) | `INTERVIEW-AND-TEST-GUIDE.md` |
 | Beware of specials (32, 38) | D-060 |
 | Emotion; Lovers vs Irrationals (34, 35) | `PERSONAS.md`, `CHARTER-USERS.md` §3 |

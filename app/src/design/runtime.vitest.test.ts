@@ -104,7 +104,7 @@ describe('replacement runtime', () => {
     it('does not invent coordinates, CPU or signatures', () => { const snap = initialSnapshot(); snap.destinations.value = [{ ip: '192.0.2.4', times_seen: 3, geo: { city: 'Known city', country: 'XX' } }]; snap.tree.value = [{ pid: 5, name: 'process', children: [] }]; const d = dataModel(snap); expect(d.EP[0].lat).toBeNull(); expect(d.EP[0].lon).toBeNull(); expect(d.TREE[0].cpu).toBe('—'); expect(d.TREE[0].signed).toBeNull(); });
     it('handles every supported screen with empty backend resources', () => { for (const screen of ['home', 'globe', 'tree', 'core', 'river', 'events', 'rules', 'audit', 'plans']) {
         const state = { snapshot: initialSnapshot(), screen, mode: 'Simple', pos: {}, gTab: 'Endpoints', gQuery: '', sortDir: { events: 'desc', audit: 'desc' }, evQ: '', evTab: 'all', ruleQ: '', audQ: '', audTab: 'all', lane: 'net' };
-        const host = { state, setState: vi.fn(), go: vi.fn(), ask: vi.fn() } as unknown as Host;
+        const host = { state, props: { runtime: { rpc: vi.fn(), setProcessScope: vi.fn() } }, setState: vi.fn(), go: vi.fn(), ask: vi.fn() } as unknown as Host;
         expect(() => makeModels(host)).not.toThrow();
     } });
 });

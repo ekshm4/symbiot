@@ -91,7 +91,7 @@ symbiot-docs/
 ├── prompts/                  NEW: every prompt in one place
 │   ├── README.md             index: prompt → purpose → inputs → outputs → gate
 │   ├── design/               claude-design-L0.md (NEW), claude-design-full.md (from DESIGN-BRIEF)
-│   ├── build/                build-kickoff-increment.md (NEW), spike-runner.md (NEW)
+│   ├── build/                build-kickoff-increment.md (NEW); historical spike runner archived
 │   ├── discovery/            interview-synthesis.md, prototype-round-review.md (NEW)
 │   ├── planning/             pull-next-increment.md (NEW), spec-refresh.md (NEW)
 │   └── ops/                  T1 to T10 (moved from the Ops folder)
@@ -147,7 +147,7 @@ backend → agent → integration.
 | `design/claude-design-L0.md` | Build the L0 prototype for the 8 test tasks only | DEMO-BUILD §2, fixtures, design tokens | clickable prototype | Ek tests it with users |
 | `design/claude-design-full.md` | The full 59-screen brief, kept as a reference | DESIGN-BRIEF | designs for later increments | used only when a queue group is pulled |
 | `build/build-kickoff-increment.md` | Build agent kickoff for the active increment | INCREMENT.md, the specs and behaviors it pulls, contracts | branch + PR per spec | Ek merges |
-| `build/spike-runner.md` | Run one feasibility spike | its spike row | write-up + numbers | Ek reviews |
+| [archived spike runner](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/prompts/build/spike-runner.md) | Run one feasibility spike | its spike row | write-up + numbers | Ek reviews |
 | `discovery/interview-synthesis.md` | Turn session notes into findings | `results/*.md` | findings + hypothesis scoreboard | none |
 | `discovery/prototype-round-review.md` | Decide the L0 changes after each round | round notes | change list for the next version | Ek |
 | `planning/pull-next-increment.md` | Re-rank the queue and draft the next INCREMENT.md | feedback, metrics, queue | a ranked queue + draft increment | Ek approves |

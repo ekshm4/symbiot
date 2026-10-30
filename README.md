@@ -1,8 +1,10 @@
-# Symbiot — GPT working copy
+# Symbiot
 
-This independent copy uses the actual React frontend supplied in **Redesign preferences form**, connected to the existing Rust symbiotd Agent. The supplied layout, styles, navigation, Settings, globe and pointer interactions are preserved. All work is on branch gpt/frontend-replacement.
+This repository contains the React/Tauri desktop app, the Rust `symbiotd` Agent, packaging and release tools, and the project's planning/spec documents. It is under development and has not been publicly launched. A default clone has the complete project; the separate Agent-only branch remains useful when building packages without the desktop source.
 
-The daemon can also run without the desktop on monitored computers. See [standalone Agent and SSH control](docs/standalone-agent.md) and the [verified 80% delivery tracker](docs/BUILD-TO-80.md).
+Start with `app/` for the desktop, `agent/` for the daemon, [packaging](packaging/README.md) for install/build tooling, [implementation guides](docs/GPT-HANDOFF.md) for current verification, and [project-docs](project-docs/README.md) for plans, contracts and product specs. The old `symbiot-docs` repository is a read-only archive for historical feasibility evidence. The `gpt/agent-release-v0.1.0` branch contains the isolated Agent prerelease build.
+
+The daemon can also run without the desktop on monitored computers. See [standalone Agent and SSH control](docs/standalone-agent.md) and the [verified 80% delivery tracker](docs/BUILD-TO-80.md). Release packages are not published until their Ubuntu build and install checks pass.
 
 ## Run the desktop app
 

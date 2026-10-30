@@ -1,9 +1,9 @@
 """Generate group READMEs, COVERAGE.md, DECISIONS-NEEDED.md and the top-level README from the tree itself.
 
-Run from the repo root:
-    python3 tools/docs/toolcov.py      # refresh tools/docs/toolcov.json (tool -> screen coverage)
-    python3 tools/docs/gen_docs.py     # regenerate the generated files
-    python3 tools/docs/check_docs.py   # must print "clean"
+Run from the code repo root:
+    python3 project-docs/tools/docs/toolcov.py      # refresh tool -> screen coverage
+    python3 project-docs/tools/docs/gen_docs.py     # regenerate the generated files
+    python3 project-docs/tools/docs/check_docs.py   # must print "clean"
 maps.json holds the old-path -> new-path maps from the 2026-09 rebuild (COVERAGE §1-3).
 """
 import os, re, json
@@ -68,8 +68,8 @@ int_b = sum(behaviors(f"99-integration/{x}/product.md") for x in int_specs)
 
 # ------------------------------------------------------------------ tree
 def tree():
-    out = ["symbiot-docs/"]
-    top = ["README.md", "AGENTS.md", "CLAUDE.md", "MASTER-PLAN.md", "SECURITY.md", "COVERAGE.md", "DECISIONS-NEEDED.md", "00-foundation", "10-discovery", "15-design", "20-increments", "prompts", "01-frontend", "02-backend", "03-agent", "99-integration", "80-go-to-market", "90-operations", "artifacts", "tools", ".github"]
+    out = ["project-docs/"]
+    top = ["README.md", "AGENTS.md", "CLAUDE.md", "MASTER-PLAN.md", "SECURITY.md", "COVERAGE.md", "DECISIONS-NEEDED.md", "00-foundation", "10-discovery", "15-design", "20-increments", "prompts", "01-frontend", "02-backend", "03-agent", "99-integration", "80-go-to-market", "90-operations", "artifacts", "tools"]
     def walk(path, prefix, depth):
         full = os.path.join(ROOT, path)
         entries = sorted(os.listdir(full), key=lambda x: (os.path.isdir(os.path.join(full, x)) and x not in ("contracts", "design", "mocks", "diagrams", "archive"), x))
@@ -237,13 +237,13 @@ cockpit for Linux: a light Agent (`symbiotd`) on every machine, and a
 desktop App that shows what every program is doing, explains anything
 unusual in one plain sentence, and lets you act safely.
 
-## Where things stand (2026-10-01)
+## Where things stand (2026-10-30)
 
 | | |
 |---|---|
-| **Stage** | Discovery: charter-user interviews, the L0 prototype and feasibility spikes (`10-discovery/`) |
+| **Stage** | Pre-release implementation and validation. See the root README and `../docs/GPT-HANDOFF.md` for working code and verification limits. |
 | **Next gate** | Validation gate (`10-discovery/VALIDATION-PLAN.md` §4, D-061) |
-| **Active increment** | none yet. Increment 0 starts after the gate (`20-increments/`) |
+| **Active planning increment** | none; the owner has separately authorized implementation in the code repository. |
 | **v1** | increments 0 → 1 → 2: {V1_SPECS} specs, {V1_B} of {total_b} behaviors. The rest waits in a ranked return queue. Nothing is deleted. |
 | **Build order** | inside every increment: frontend → backend → agent → integration (D-063) |
 | **Waiting on Ek** | `DECISIONS-NEEDED.md` and the `NEEDS EK` markers (Ops Agent T4 lists them) |
@@ -271,7 +271,7 @@ Agents (Claude Code and others) start with **`AGENTS.md`**; `CLAUDE.md` points t
 | Folder | What | Specs | Behaviors |
 |--------|------|------:|----------:|
 | `00-foundation/` | vision, principles, decisions, build plan, **contracts**, design tokens, mocks, diagrams | — | — |
-| `10-discovery/` | opportunity, personas, charter users, interview and test scripts, demo build, spikes, validation gate | — | — |
+| `10-discovery/` | opportunity, personas, interview and test scripts, demo build, validation gate; historical spike evidence is archived outside this checkout | — | — |
 | `15-design/` | Claude Design versions (v1, v2), screen → spec map, design log, and the adoption loop | — | — |
 | `20-increments/` | increments 0–2 (v1) and the ranked return queue; every behavior placed exactly once | — | — |
 | `prompts/` | design, build, discovery, planning and ops prompts, each with inputs, outputs and gate | — | — |

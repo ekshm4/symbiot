@@ -21,7 +21,7 @@
 
 ## Goal
 Implement exactly one spec (`<group>/<section>/<spec>/`) or one feasibility spike from
-`10-discovery/FEASIBILITY-SPIKES.md`, and open a pull request for Ek.
+[archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md), and open a pull request for Ek.
 
 ## Steps
 0. For increment work, follow `prompts/build/build-kickoff-increment.md`. Refuse any spec or

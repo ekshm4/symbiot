@@ -1,4 +1,4 @@
-"""Map every Agent tool to the App specs that call it -> tools/docs/toolcov.json (used by gen_docs.py and COVERAGE §5)."""
+"""Map every Agent tool to the App specs that call it -> project-docs/tools/docs/toolcov.json."""
 import os,re,json
 HERE=os.path.dirname(os.path.abspath(__file__))  # tools/docs
 ROOT=os.path.abspath(os.path.join(HERE,'..','..'))  # repo root

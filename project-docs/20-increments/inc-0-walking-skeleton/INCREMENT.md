@@ -66,7 +66,7 @@ No integration spec behaviors yet. The increment acceptance test below stands in
 - `sudo apt install ./symbiot*.deb` on a clean Ubuntu 24.04 VM, then opening the App, shows live process starts within 2 minutes.
 - `symbiot status` is green and `symbiot events tail` streams the same events.
 - Every pulled behavior has its named test passing in CI.
-- Spikes S1, S2 and S10 have passed (`10-discovery/FEASIBILITY-SPIKES.md`).
+- Spikes S1, S2 and S10 have passed ([archived feasibility report](https://github.com/ekshm4/symbiot-docs/blob/4efa9beb8a913869a376f48800f1273af104643d/10-discovery/FEASIBILITY-SPIKES.md)).
 
 ## Release
 - Release notes in plain language: what is new, what is not there yet.

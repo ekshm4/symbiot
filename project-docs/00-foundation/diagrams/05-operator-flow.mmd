@@ -1,0 +1,32 @@
+sequenceDiagram
+  autonumber
+  actor U as You
+  participant UI as App UI (PlanView)
+  participant AI as AI engine (App Rust)
+  participant M as Model
+  participant AC as AgentClient
+  participant AG as symbiotd
+
+  U->>UI: "clean up docker images older than 30 days"
+  UI->>AI: ask(operator)
+  AI->>AC: tools.list for operator
+  AC->>AG: tools.list
+  AG-->>AI: tools this actor may use
+  AI->>M: prompt + tools, captured content marked as data
+  M-->>AI: call container_watch.list_images (read)
+  AI->>AC: read tool call
+  AC->>AG: container_watch.list_images
+  AG-->>AI: result, handed back as data
+  M-->>AI: call container_watch.remove_images (write)
+  Note over AI: Write calls never run.<br/>They become a plan draft.
+  AI->>UI: propose(draft, actor = operator, model)
+  UI->>AC: plan(draft)
+  AC->>AG: actions.plan
+  AG-->>UI: plan · step 1 of 2 · DESTRUCTIVE
+  UI->>U: PlanView + confirm dialog
+  U->>UI: Confirm
+  UI->>AC: confirm(step), actor = human
+  AC->>AG: actions.confirm
+  Note over AG: execute · write audit record
+  AG-->>UI: complete — 4.2 GB freed
+  AI->>AG: ai.record (role, model, tokens, tools)

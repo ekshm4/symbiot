@@ -34,7 +34,7 @@ Description: Standalone monitoring Agent
         raise ValueError('cannot determine Agent runtime dependencies')
     return lines[0]
 
-def stage(destination, daemon, cli, version, arch):
+def stage(destination, daemon, cli, version, arch, helper=None):
     def put(source, target, mode=0o644):
         path=destination/target
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,9 +45,14 @@ def stage(destination, daemon, cli, version, arch):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body)
         path.chmod(mode)
-    dependencies=runtime_dependencies([daemon,cli])
+    if helper is None:
+        helper=ROOT/'app/coding-helper/target/release/symbiot-coding-helper'
+    if not Path(helper).is_file():
+        raise ValueError('build the remote coding helper first: '+str(helper))
+    dependencies=runtime_dependencies([daemon,cli,helper])
     put(daemon,'usr/lib/symbiot-gpt/symbiotd',0o755)
     put(cli,'usr/lib/symbiot-gpt/symbiot',0o755)
+    put(helper,'usr/lib/symbiot-gpt/symbiot-coding-helper',0o755)
     text('usr/bin/symbiot-gpt','#!/bin/sh\nexec /usr/lib/symbiot-gpt/symbiot "$@" --gpt --socket /run/symbiot-gpt/symbiotd.sock\n',0o755)
     put(ROOT/'packaging/gpt/symbiot-gpt-agent.service','lib/systemd/system/symbiot-gpt-agent.service')
     put(ROOT/'packaging/gpt/symbiotd.toml','etc/symbiot-gpt/symbiotd.toml',0o640)
@@ -60,7 +65,7 @@ Maintainer: Symbiot local development
 Section: admin
 Priority: optional
 Depends: {dependencies}, adduser
-Recommends: openssh-server, nftables
+Recommends: openssh-server, nftables, bubblewrap
 Description: Standalone Symbiot GPT monitoring Agent
  Runs without the desktop and independently of the original installation.
  SSH uses a private Unix socket. No public API port is opened.

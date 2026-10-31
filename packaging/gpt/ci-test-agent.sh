@@ -40,3 +40,28 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"client
     | tee /tmp/release-relay-check
 grep -q '"id":1' /tmp/release-relay-check
 grep -q '"result"' /tmp/release-relay-check
+
+# The coding helper is a separate unprivileged SSH process. Exercise a whole
+# change set in one stdio session; nothing may be written before apply.
+install -d -m 0755 -o symbiot -g "$(id -gn symbiot)" /home/symbiot/coding-ci
+printf '%s\n' \
+    '{"version":1,"op":"hello","args":{}}' \
+    '{"version":1,"op":"open","args":{"path":"/home/symbiot/coding-ci"}}' \
+    '{"version":1,"op":"propose","args":{"taskId":"release-check","edits":[{"path":"proof.txt","kind":"create","content":"remote coding works\\n","explanation":"Verify remote coding"}]}}' \
+    '{"version":1,"op":"apply","args":{"changeSetId":"cs-1"}}' \
+    '{"version":1,"op":"read_file","args":{"path":"proof.txt"}}' \
+    '{"version":1,"op":"undo","args":{"changeSetId":"cs-1"}}' \
+    | timeout 30 ssh -F /dev/null -i /tmp/release-test-key -o IdentitiesOnly=yes \
+        -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/tmp/release-known-hosts \
+        symbiot@127.0.0.1 '/usr/lib/symbiot-gpt/symbiot-coding-helper --stdio' \
+    | tee /tmp/release-coding-check
+test "$(wc -l < /tmp/release-coding-check)" -eq 6
+! grep -q '"ok":false' /tmp/release-coding-check
+test ! -e /home/symbiot/coding-ci/proof.txt
+
+# A human SSH login shell remains available under the same account.
+printf 'printf remote-shell-ok\\n\nexit\n' | timeout 15 ssh -tt -F /dev/null -i /tmp/release-test-key \
+    -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile=/tmp/release-known-hosts symbiot@127.0.0.1 '/bin/bash -l' \
+    | tee /tmp/release-shell-check
+grep -q remote-shell-ok /tmp/release-shell-check

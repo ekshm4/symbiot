@@ -89,7 +89,7 @@ describe("a normal run", () => {
 
     expect(seen).toEqual(["plan", "tool", "proposed"]);
     expect(r.changeSet?.id).toBe("cs-1");
-    expect(readFile).toHaveBeenCalledWith("src/a.rs");
+    expect(readFile).toHaveBeenCalledWith("src/a.rs", undefined);
   });
 
   it("shows each step as it happens rather than at the end", async () => {
@@ -108,6 +108,60 @@ describe("a normal run", () => {
 });
 
 describe("what it survives", () => {
+  it("stops a task when its remote connection changes during a model reply", async () => {
+    let current = true;
+    ask.mockImplementation(async () => {
+      current = false;
+      return '{"edits":[{"path":"src/a.rs","kind":"create","content":"x","explanation":"create"}]}';
+    });
+    await expect(run(settings(), "t1", "create a file", () => {}, "ask", undefined, "build", {
+      tools: [], readMonitoring: vi.fn(), isCurrent: () => current, remoteConnectionId: "old-connection",
+    })).rejects.toThrow("selected machine changed");
+    expect(propose).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("keeps remote file calls scoped to the task's connection", async () => {
+    readFile.mockResolvedValue("contents");
+    replies('{"tool":"read_file","args":{"path":"src/a.rs"}}', '{"answer":"done"}');
+    await run(settings(), "t1", "read a file", () => {}, "ask", undefined, "build", {
+      tools: [], readMonitoring: vi.fn(), isCurrent: () => true, remoteConnectionId: "remote-a",
+    });
+    expect(readFile).toHaveBeenCalledWith("src/a.rs", "remote-a");
+  });
+
+  it("degrades a non-tool model to a labelled draft without applying", async () => {
+    listDir.mockResolvedValue(["src"]);
+    replies("I cannot format JSON", "Still prose", "No tool call", "Inspect src first.");
+    const result = await run(settings(), "t1", "fix a bug");
+    expect(result.summary).toContain("Guided draft only");
+    expect(result.changeSet).toBeUndefined();
+    expect(propose).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("reads monitoring data only through a descriptor marked read", async () => {
+    const readMonitoring = vi.fn().mockResolvedValue({items:[{name:"test"}]});
+    const tools = [{name:"events.list",effect:"read"},{name:"rules.delete",effect:"destructive"}] as any;
+    replies('{"tool":"monitor_read","args":{"name":"rules.delete","params":{}}}',
+      '{"tool":"monitor_read","args":{"name":"events.list","params":{}}}',
+      '{"answer":"done"}');
+    const result = await run(settings(),"t1","inspect events",()=>{},"ask",undefined,"plan",{tools,readMonitoring});
+    expect(result.summary).toBe("done");
+    expect(readMonitoring).toHaveBeenCalledTimes(1);
+    expect(readMonitoring).toHaveBeenCalledWith("events.list",{});
+  });
+
+  it("returns security steps as proposals without calling an action", async () => {
+    const readMonitoring=vi.fn();
+    const tools=[{name:"rules.add",effect:"write"}] as any;
+    replies('{"security_steps":[{"tool":"rules.add","args":{"name":"review"}}]}');
+    const result=await run(settings(),"t1","suggest a rule",()=>{},"ask",undefined,"build",{tools,readMonitoring});
+    expect(result.securitySteps).toEqual([{tool:"rules.add",args:{name:"review"}}]);
+    expect(readMonitoring).not.toHaveBeenCalled();
+    expect(propose).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
   it("a reply that is not JSON", async () => {
     replies("Sure! I'll start by reading the file.", '{"answer": "ok"}');
     const r = await run(settings(), "t1", "goal");
@@ -197,7 +251,7 @@ describe("permission modes", () => {
   it("applies in acceptEdits mode and says undo is there", async () => {
     replies(JSON.stringify({ edits }));
     const out = await run(settings(), "t", "go", () => {}, "acceptEdits");
-    expect(apply).toHaveBeenCalledWith("cs1");
+    expect(apply).toHaveBeenCalledWith("cs1", undefined);
     expect(out.summary).toContain("Undo");
     // Still proposed first, so the diff is in the feed either way.
     expect(out.steps.map((s) => s.kind)).toEqual(["proposed", "applied"]);
@@ -229,7 +283,7 @@ describe("commands under a mode", () => {
     });
     replies(cmd, JSON.stringify({ answer: "built" }));
     await run(settings(), "t", "go", () => {}, "acceptSandboxed");
-    expect(runCommand).toHaveBeenCalledWith("cargo build");
+    expect(runCommand).toHaveBeenCalledWith("cargo build", false, true, undefined);
   });
 
   it("refuses a deny-listed command in every mode, including the loosest", async () => {
@@ -262,7 +316,7 @@ describe("Plan mode", () => {
     readFile.mockResolvedValue("export const answer = 1;");
     replies('{"tool":"read_file","args":{"path":"src/index.ts"}}', '{"plan":["Change the exported value","Run the tests"]}');
     const result = await run(settings(), "t", "improve the value", () => {}, "ask", undefined, "plan");
-    expect(readFile).toHaveBeenCalledWith("src/index.ts");
+    expect(readFile).toHaveBeenCalledWith("src/index.ts", undefined);
     expect(result.summary).toContain("Change the exported value");
     expect(propose).not.toHaveBeenCalled();
     expect(runCommand).not.toHaveBeenCalled();

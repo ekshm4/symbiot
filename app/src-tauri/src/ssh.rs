@@ -51,7 +51,7 @@ impl SshTarget {
     pub fn label(&self) -> String {
         format!("{}@{}:{}", self.user, self.host, self.port)
     }
-    fn args(&self, remote_command: &str) -> Vec<String> {
+    pub(crate) fn args(&self, remote_command: &str) -> Vec<String> {
         vec![
             "-F".into(),
             "/dev/null".into(),
@@ -80,6 +80,13 @@ impl SshTarget {
             self.host.clone(),
             remote_command.into(),
         ]
+    }
+    /// Human interactive shell. Host and account still pass the same strict
+    /// validation and OpenSSH trust settings as the fixed relays.
+    pub(crate) fn shell_args(&self) -> Vec<String> {
+        let mut args=self.args("/bin/bash -l");
+        if let Some(flag)=args.iter_mut().find(|v|v.as_str()=="-T") {*flag="-tt".into();}
+        args
     }
 }
 fn pump(mut from: impl Read, mut to: impl Write) -> std::io::Result<()> {
@@ -240,6 +247,15 @@ impl Tunnel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interactive_shell_keeps_strict_host_verification_and_fixed_command() {
+        let target=SshTarget{host:"example.test".into(),user:"symbiot".into(),port:2222};
+        let args=target.shell_args();
+        assert!(args.iter().any(|v|v=="-tt"));
+        assert!(!args.iter().any(|v|v=="-T"));
+        assert!(args.iter().any(|v|v=="StrictHostKeyChecking=yes"));
+        assert_eq!(args.last().map(String::as_str),Some("/bin/bash -l"));
+    }
     #[test]
     fn ssh_input_cannot_become_options_or_remote_commands() {
         for host in [

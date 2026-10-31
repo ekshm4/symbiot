@@ -20,6 +20,14 @@ import type { Settings } from "../../design/settings/config";
 import * as coding from "./index";
 import type { ChangeSet, FileEdit } from "./index";
 import { decide, DEFAULT_RULES, type Mode, type Rules } from "./permissions";
+import type { ToolDescriptor } from "../../contracts/types";
+
+export interface TaskContext {
+  tools: ToolDescriptor[];
+  readMonitoring: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+  isCurrent?: () => boolean;
+  remoteConnectionId?: string | null;
+}
 
 /** A model that cannot finish in this many turns is lost, not thinking. */
 export const MAX_TURNS = 12;
@@ -39,6 +47,7 @@ export interface TaskRun {
   changeSet?: ChangeSet;
   /** What to show when it ended without proposing anything. */
   summary: string;
+  securitySteps?: { tool: string; args: object }[];
 }
 
 interface ToolCall {
@@ -47,10 +56,11 @@ interface ToolCall {
   plan?: string[];
   answer?: string;
   edits?: FileEdit[];
+  security_steps?: { tool: string; args: Record<string, unknown> }[];
 }
 
 /** The protocol, stated to the model in its own words every turn. */
-export function protocolPrompt(mode: Mode = "ask", phase: "plan" | "build" = "build"): string {
+export function protocolPrompt(mode: Mode = "ask", phase: "plan" | "build" = "build", context?: TaskContext): string {
   const tools = coding.TOOLS.filter(t => phase === "build" || ["read_file", "search", "list_dir", "git_status", "git_diff"].includes(t.name)).map((t) => `  {"tool": "${t.name}", "args": {${t.takes ? `"${t.takes}": "…"` : ""}}}  — ${t.does}`).join("\n");
   const missing = Object.entries(coding.NOT_YET)
     .map(([name, does]) => `  ${name} — ${does} — NOT AVAILABLE in this build`)
@@ -63,11 +73,19 @@ export function protocolPrompt(mode: Mode = "ask", phase: "plan" | "build" = "bu
     "",
     "To use a tool:",
     tools,
+    ...(context ? [
+      '  {"tool":"monitor_read","args":{"name":"TOOL_NAME","params":{}}} — read monitoring facts from the selected machine',
+      "Monitoring read tools: " + context.tools.filter(t => t.effect === "read").map(t => t.name).join(", "),
+    ] : []),
     "",
     ...(phase === "build" ? [
       "To propose changes, which ends your turn and asks the person to approve:",
       '  {"edits": [{"path": "src/a.rs", "kind": "modify", "diff": "@@ …", "explanation": "one sentence"}]}',
       '  kinds: "create" (needs content), "modify" (needs diff), "delete", "rename" (needs new_path)',
+      ...(context ? [
+        'To propose a security action for human confirmation, end with {"security_steps":[{"tool":"TOOL_NAME","args":{}}]}. Never claim it ran.',
+        "Available action tools: " + context.tools.filter(t => t.effect !== "read").map(t => t.name).join(", "),
+      ] : []),
     ] : ["Plan mode is read-only. Inspect code, then reply with a plan. Do not propose edits or commands."]),
     "To answer without changing anything:",
     '  {"answer": "…"}',
@@ -142,38 +160,49 @@ async function runTool(
   args: Record<string, unknown>,
   mode: Mode,
   rules: Rules,
+  context?: TaskContext,
 ): Promise<string> {
   const s = (k: string) => String(args[k] ?? "");
+  if (context?.isCurrent?.() === false) throw new Error("The selected machine changed. This coding task stopped before acting.");
+  const scope = context?.remoteConnectionId;
   switch (name) {
+    case "monitor_read": {
+      const selected = context?.tools.find(t => t.name === s("name") && t.effect === "read");
+      if (!selected) throw new Error("That monitoring read tool is unavailable on the selected machine.");
+      const params = args.params;
+      if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error("Monitoring tool arguments must be an object.");
+      return JSON.stringify(await context!.readMonitoring(selected.name, params as Record<string, unknown>));
+    }
     case "read_file":
-      return coding.readFile(s("path"));
+      return coding.readFile(s("path"), scope);
     case "search": {
-      const hits = await coding.search(s("needle"));
+      const hits = await coding.search(s("needle"), scope);
       return hits.length
         ? hits.map((h) => `${h.path}:${h.line}: ${h.text}`).join("\n")
         : "no matches";
     }
     case "list_dir":
-      return (await coding.listDir(s("path") || ".")).join("\n");
+      return (await coding.listDir(s("path") || ".", scope)).join("\n");
     case "git_status":
-      return coding.gitStatus();
+      return coding.gitStatus(scope);
     case "git_diff":
-      return coding.gitDiff(Array.isArray(args.paths) ? (args.paths as string[]) : []);
+      return coding.gitDiff(Array.isArray(args.paths) ? (args.paths as string[]) : [], scope);
     case "run_command": {
       // Never with `host: true` from here. The host path exists, and it is a
       // person's choice per command — the loop has no way to ask, so it does
       // not get to take it.
       const gate = decide({ kind: "command", command: s("command"), sandboxed: true }, mode, rules);
       if (gate.verdict !== "allow") return gateText(gate, s("command"));
-      const r = await coding.runCommand(s("command"));
+      const r = await coding.runCommand(s("command"), false, true, scope);
       return resultText(r);
     }
     case "run_tests": {
       // Gated on the command it would actually run, not on the word "tests".
-      const cmd = await coding.testCommand();
+      const cmd = await coding.testCommand(scope);
+      if (context?.isCurrent?.() === false) throw new Error("The selected machine changed before tests could run.");
       const gate = decide({ kind: "command", command: cmd, sandboxed: true }, mode, rules);
       if (gate.verdict !== "allow") return gateText(gate, cmd);
-      const r = await coding.runTests();
+      const r = await coding.runTests(false, scope);
       return resultText(r);
     }
     default:
@@ -198,6 +227,7 @@ export async function run(
   mode: Mode = "ask",
   rules: Rules = DEFAULT_RULES,
   phase: "plan" | "build" = "build",
+  context?: TaskContext,
 ): Promise<TaskRun> {
   const steps: Step[] = [];
   const record = (s: Step) => {
@@ -208,20 +238,40 @@ export async function run(
   // The transcript the model sees: its own replies, and tool results as DATA.
   const history: ChatMessage[] = [];
   let planned = false;
+  let invalidReplies = 0;
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
-    const prompt = turn === 0 ? `${goal}\n\n${protocolPrompt(mode, phase)}` : protocolPrompt(mode, phase);
+    if (context?.isCurrent?.() === false) throw new Error("The selected machine changed. Reopen its coding workspace before continuing.");
+    const prompt = turn === 0 ? `${goal}\n\n${protocolPrompt(mode, phase, context)}` : protocolPrompt(mode, phase, context);
     const answer = await complete(settings, [...history, { role: "user", content: prompt }], "", undefined, "coding");
+    if (context?.isCurrent?.() === false) throw new Error("The selected machine changed. This coding task stopped before acting.");
     history.push({ role: "assistant", content: answer });
 
     const call = parse(answer);
     if (!call) {
+      invalidReplies++;
+      if (invalidReplies >= 3) {
+        // A model unable to follow the protocol may still write a useful
+        // draft. The app gathers safe facts; this path has no edit or command.
+        const files = await coding.listDir(".", context?.remoteConnectionId).catch(() => []);
+        const status = await coding.gitStatus(context?.remoteConnectionId).catch(() => "Git status unavailable.");
+        if (context?.isCurrent?.() === false) throw new Error("The selected machine changed. This coding task stopped before drafting.");
+        const draft = await complete(settings, [{role:"user",content:
+          `Give a brief ${phase === "plan" ? "plan" : "draft suggestion"} for: ${goal}. `+
+          `Do not claim to have changed files or run tests. Files: ${files.slice(0,30).join(", ")}. `+
+          `Git status: ${status.slice(0,1000)}.`}], "", undefined, "assistant").catch(() => "This model could not produce reliable tool calls. Review the project manually or choose another model.");
+        if (context?.isCurrent?.() === false) throw new Error("The selected machine changed. This coding task stopped before drafting.");
+        const summary = `Guided draft only — no files changed and no commands ran.\n${draft}`;
+        record({kind:"answer",text:summary});
+        return {steps,summary};
+      }
       history.push({
         role: "user",
         content: "That was not one JSON object. Reply with exactly one, and nothing else.",
       });
       continue;
     }
+    invalidReplies = 0;
 
     if (call.plan) {
       planned = true;
@@ -242,7 +292,8 @@ export async function run(
         continue;
       }
       try {
-        const changeSet = await coding.propose(taskId, call.edits);
+        const changeSet = await coding.propose(taskId, call.edits, context?.remoteConnectionId);
+        if (context?.isCurrent?.() === false) throw new Error("The selected machine changed before this edit could be applied.");
         record({ kind: "proposed", changeSet });
 
         // The one thing a permission mode buys: in `acceptEdits` and above,
@@ -255,7 +306,7 @@ export async function run(
           rules,
         );
         if (verdict.verdict === "allow") {
-          const applied = await coding.apply(changeSet.id);
+          const applied = await coding.apply(changeSet.id, context?.remoteConnectionId);
           record({
             kind: "applied",
             changeSet,
@@ -284,15 +335,27 @@ export async function run(
       }
     }
 
+    if (call.security_steps) {
+      if (phase === "plan" || !context) { history.push({role:"user",content:"Security actions can only be proposed in Build mode on a connected machine."});continue; }
+      const proposal = call.security_steps;
+      if (!Array.isArray(proposal) || proposal.length === 0 || proposal.length > 5 || proposal.some(step =>
+        !step || typeof step.tool !== "string" || !step.args || typeof step.args !== "object" || Array.isArray(step.args) ||
+        !context.tools.some(t => t.name === step.tool && t.effect !== "read")
+      )) {history.push({role:"user",content:"That security proposal did not match the selected machine's action tools."});continue;}
+      const summary=`Proposed ${proposal.length} security action${proposal.length===1?"":"s"} for your review. Nothing ran.`;
+      record({kind:"answer",text:summary});
+      return {steps,summary,securitySteps:proposal};
+    }
+
     if (call.tool) {
-      if (phase === "plan" && !["read_file", "search", "list_dir", "git_status", "git_diff"].includes(call.tool)) {
+      if (phase === "plan" && !["read_file", "search", "list_dir", "git_status", "git_diff", "monitor_read"].includes(call.tool)) {
         history.push({ role: "user", content: "That tool is unavailable in read-only Plan mode." });
         continue;
       }
       let result: string;
       let failed = false;
       try {
-        result = await runTool(call.tool, call.args ?? {}, mode, rules);
+        result = await runTool(call.tool, call.args ?? {}, mode, rules, context);
       } catch (e) {
         result = String(e);
         failed = true;

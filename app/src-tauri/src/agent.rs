@@ -163,20 +163,25 @@ fn send(conn: &Conn, method: &str, params: &Value) -> Result<Value, Value> {
 /// Connect to this PC or explicitly selected SSH host. Each frontend client
 /// receives a connection ID; stale requests can never follow a machine switch.
 #[tauri::command]
-pub async fn agent_connect<R: Runtime>(app:AppHandle<R>,state:State<'_,AgentState>,terminal:State<'_,crate::terminal::TerminalState>,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
- let owned=state.inner().clone();let terminal=terminal.inner().clone();
- tauri::async_runtime::spawn_blocking(move||connect_sync(app,&owned,&terminal,socket,ssh)).await.map_err(|e|rpc_error("TRANSPORT",e.to_string()))?
+pub async fn agent_connect<R: Runtime>(app:AppHandle<R>,state:State<'_,AgentState>,terminal:State<'_,crate::terminal::TerminalState>,remote_coding:State<'_,crate::remote_coding::RemoteCodingState>,remote_shell:State<'_,crate::remote_shell::RemoteShellState>,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
+ let owned=state.inner().clone();let terminal=terminal.inner().clone();let remote_coding=remote_coding.inner().clone();let remote_shell=remote_shell.inner().clone();
+ tauri::async_runtime::spawn_blocking(move||connect_sync(app,&owned,&terminal,&remote_coding,&remote_shell,socket,ssh)).await.map_err(|e|rpc_error("TRANSPORT",e.to_string()))?
 }
 
-fn connect_sync<R:Runtime>(app:AppHandle<R>,state:&AgentState,terminal:&crate::terminal::TerminalState,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
+fn connect_sync<R:Runtime>(app:AppHandle<R>,state:&AgentState,terminal:&crate::terminal::TerminalState,remote_coding:&crate::remote_coding::RemoteCodingState,remote_shell:&crate::remote_shell::RemoteShellState,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
  if ssh.is_some()&&socket.is_some(){return Err(rpc_error("INVALID_ARGS","Choose a local socket or SSH, not both".into()))}
  if let Some(target)=&ssh{target.validate().map_err(|e|rpc_error("INVALID_ARGS",e))?;}
  let _transition=state.lock_transition().map_err(|e|rpc_error("TRANSPORT",e))?;
- let mut guard=state.conn.lock().expect("conn");
- if let Some(existing)=guard.as_ref().filter(|c|c.alive.load(Ordering::Relaxed)&&c.target==ssh&&(socket.is_none()||socket.as_ref().is_some_and(|p|std::path::Path::new(p)==c.path))){
-  let mut hello=send(existing,"system.hello",&hello_for(existing))?;decorate(&mut hello,existing);return Ok(hello)
+ {
+  let guard=state.conn.lock().expect("conn");
+  if let Some(existing)=guard.as_ref().filter(|c|c.alive.load(Ordering::Relaxed)&&c.target==ssh&&(socket.is_none()||socket.as_ref().is_some_and(|p|std::path::Path::new(p)==c.path))){
+   let mut hello=send(existing,"system.hello",&hello_for(existing))?;decorate(&mut hello,existing);return Ok(hello)
+  }
  }
  terminal.prepare_agent_switch().map_err(|e|rpc_error("TERMINAL_ACTIVE",e))?;
+ remote_shell.close();
+ remote_coding.close();
+ let mut guard=state.conn.lock().expect("conn");
  if let Some(old)=guard.take(){old.close();}
  let tunnel=ssh.as_ref().map(crate::ssh::Tunnel::start).transpose().map_err(|e|rpc_error("SSH",e))?;
  let paths=if let Some(t)=&tunnel{vec![t.socket.clone()]}else if let Some(p)=socket{vec![PathBuf::from(p)]}else{candidates()};
@@ -203,6 +208,24 @@ impl Conn{
 impl Drop for Conn{fn drop(&mut self){self.close();}}
 
 impl AgentState {
+    /// A coding request must name the connection generation that the UI saw.
+    /// Never accept a host or user supplied by the model or webview here.
+    pub(crate) fn coding_target(&self, connection_id: &str) -> Result<crate::ssh::SshTarget, String> {
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        let conn = guard.as_ref().ok_or("Connect to a remote machine first.")?;
+        if !conn.alive.load(Ordering::Relaxed) || conn.connection_id != connection_id {
+            return Err("The selected machine changed. Open its coding workspace again.".into());
+        }
+        conn.target.clone().ok_or("This is a local connection; use the local coding service.".into())
+    }
+    /// The interactive SSH shell uses the selected Agent's native terminal
+    /// audit session. Generic webview RPC remains unable to send terminal.*
+    /// to a remote Agent.
+    pub(crate) fn remote_shell_audit(&self, connection_id:&str, params:Value)->Result<Value,String>{
+        let conn=self.conn.lock().map_err(|e|e.to_string())?.as_ref().cloned().ok_or("Remote Agent disconnected")?;
+        if conn.connection_id!=connection_id||conn.target.is_none()||!conn.alive.load(Ordering::Relaxed){return Err("Remote Agent connection changed".into())}
+        send(&conn,"terminal.session",&params).map_err(|e|e["message"].as_str().unwrap_or("Remote terminal audit failed").to_owned())
+    }
     // Serialize shell creation and machine switching before either acquires
     // the terminal/connection locks; those operations otherwise invert them.
     pub(crate) fn lock_transition(&self)->Result<std::sync::MutexGuard<'_,()>,String>{self.transition.lock().map_err(|e|e.to_string())}

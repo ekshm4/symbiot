@@ -5,10 +5,5 @@
 //! So nothing in here can reach Symbiot's own controls; what it can reach is
 //! a workspace and a sandbox, and both of those refuse before it starts.
 
-pub mod types;
-pub mod apply;
-pub mod checkpoint;
-pub mod patch;
+pub use symbiot_coding_core::coding::{types, apply, checkpoint, patch, tools, exec};
 pub mod service;
-pub mod tools;
-pub mod exec;

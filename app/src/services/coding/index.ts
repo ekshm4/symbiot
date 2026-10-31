@@ -7,6 +7,16 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+let remoteConnectionId: string | null = null;
+/** Bind coding calls to the selected, verified Agent connection generation. */
+export function selectConnection(id: string | null): void { remoteConnectionId = id; }
+function call<T>(local: string, remote: string, args: Record<string, unknown> = {}, scope?: string | null): Promise<T> {
+  const connectionId = scope === undefined ? remoteConnectionId : scope;
+  return connectionId
+    ? invoke<T>("remote_coding_call", { connectionId, op: remote, args })
+    : invoke<T>(local, args);
+}
+
 export type EditKind = "create" | "modify" | "delete" | "rename";
 
 export interface FileEdit {
@@ -50,26 +60,26 @@ export interface SearchHit {
 }
 
 /** Open a folder as the workspace. One at a time. */
-export const open = (path: string): Promise<WorkspaceInfo> =>
-  invoke<WorkspaceInfo>("coding_open", { path });
+export const open = (path: string, scope?: string | null): Promise<WorkspaceInfo> =>
+  call<WorkspaceInfo>("coding_open", "open", { path }, scope);
 
-export const readFile = (path: string): Promise<string> =>
-  invoke<string>("coding_read_file", { path });
+export const readFile = (path: string, scope?: string | null): Promise<string> =>
+  call<string>("coding_read_file", "read_file", { path }, scope);
 
-export const search = (needle: string): Promise<SearchHit[]> =>
-  invoke<SearchHit[]>("coding_search", { needle });
+export const search = (needle: string, scope?: string | null): Promise<SearchHit[]> =>
+  call<SearchHit[]>("coding_search", "search", { needle }, scope);
 
-export const listDir = (path = "."): Promise<string[]> =>
-  invoke<string[]>("coding_list_dir", { path });
+export const listDir = (path = ".", scope?: string | null): Promise<string[]> =>
+  call<string[]>("coding_list_dir", "list_dir", { path }, scope);
 
-export const gitStatus = (): Promise<string> => invoke<string>("coding_git_status");
+export const gitStatus = (scope?: string | null): Promise<string> => call<string>("coding_git_status", "git_status", {}, scope);
 
-export const gitDiff = (paths: string[] = []): Promise<string> =>
-  invoke<string>("coding_git_diff", { paths });
+export const gitDiff = (paths: string[] = [], scope?: string | null): Promise<string> =>
+  call<string>("coding_git_diff", "git_diff", { paths }, scope);
 
 /** Propose a change set. Nothing is written; this is what the person reads. */
-export const propose = (taskId: string, edits: FileEdit[]): Promise<ChangeSet> =>
-  invoke<ChangeSet>("coding_propose", { taskId, edits });
+export const propose = (taskId: string, edits: FileEdit[], scope?: string | null): Promise<ChangeSet> =>
+  call<ChangeSet>("coding_propose", "propose", { taskId, edits }, scope);
 
 /**
  * Apply one, after the person approved it.
@@ -77,20 +87,20 @@ export const propose = (taskId: string, edits: FileEdit[]): Promise<ChangeSet> =
  * A checkpoint is taken first, on the Rust side, and the change set comes
  * back carrying its id — so the undo exists before the change does.
  */
-export const apply = (changeSetId: string): Promise<{
+export const apply = (changeSetId: string, scope?: string | null): Promise<{
   applied: string[];
   checkpoint: string;
   state: ChangeState;
-}> => invoke("coding_apply", { changeSetId });
+}> => call("coding_apply", "apply", { changeSetId }, scope);
 
-export const undo = (changeSetId: string): Promise<{
+export const undo = (changeSetId: string, scope?: string | null): Promise<{
   restored: string[];
   state: ChangeState;
-}> => invoke("coding_undo", { changeSetId });
+}> => call("coding_undo", "undo", { changeSetId }, scope);
 
 /** The sentence to show before an undo, or "" when there is nothing to warn. */
-export const undoWarning = (changeSetId: string): Promise<string> =>
-  invoke<string>("coding_undo_warning", { changeSetId });
+export const undoWarning = (changeSetId: string, scope?: string | null): Promise<string> =>
+  call<string>("coding_undo_warning", "undo_warning", { changeSetId }, scope);
 
 /**
  * The tools the model is offered, as the engine describes them.
@@ -132,11 +142,11 @@ export interface CommandResult {
 }
 
 /** Run one program. `host` means a person confirmed this one outside the sandbox. */
-export const runCommand = (command: string, host = false, network = true): Promise<CommandResult> =>
-  invoke<CommandResult>("coding_run_command", { command, host, network });
+export const runCommand = (command: string, host = false, network = true, scope?: string | null): Promise<CommandResult> =>
+  call<CommandResult>("coding_run_command", "run_command", { command, host, network }, scope);
 
-export const runTests = (host = false): Promise<CommandResult> =>
-  invoke<CommandResult>("coding_run_tests", { host });
+export const runTests = (host = false, scope?: string | null): Promise<CommandResult> =>
+  call<CommandResult>("coding_run_tests", "run_tests", { host }, scope);
 
 /** What `runTests` would run here — shown before it runs, not after. */
-export const testCommand = (): Promise<string> => invoke<string>("coding_test_command");
+export const testCommand = (scope?: string | null): Promise<string> => call<string>("coding_test_command", "test_command", {}, scope);

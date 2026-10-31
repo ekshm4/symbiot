@@ -7,6 +7,7 @@ import { windowControl, hasNativeTerminal } from './desktop';
 import {TerminalController} from './terminalController';
 import * as coding from '../services/coding';
 import * as codingTask from '../services/coding/task';
+import type {Mode as CodingMode} from '../services/coding/permissions';
 import type { AppProps, AppState } from './types';
 import { IC, TONE, DIRS, SCREENS, NAV } from './static';
 import { makeModels, pagesModels, dataModel, fmt } from './models';
@@ -93,7 +94,7 @@ export default class App extends React.Component<AppProps, AppState> {
             view: { tree: { x: 0, y: 0, k: 1 }, core: { x: 0, y: 0, k: 1 }, canvas: { x: 0, y: 0, k: 1 } },
             insQ: '', insTab: 'all', insSel: 's3', tlsOn: false, polOn: { 0: true, 1: true, 2: true }, polSel: 0,
             modSel: '', modOn: {}, fixed: {},
-            labels: {}, revQ: '', activeModel: 'v3', blocks: [], termQ: '', termMode:'command', workspace:null, termBusy:false, termAiBusy:false, termAi:[], termError: '', cpSel: 'cp4', restored: 'cp4',
+            labels: {}, revQ: '', activeModel: 'v3', blocks: [], termQ: '', termMode:'command', workspace:null, remoteWorkspacePath:'', codingPermissionMode:'ask', termBusy:false, termAiBusy:false, termAi:[], termError: '', cpSel: 'cp4', restored: 'cp4',
             cvNodes: [],
             cvEdges: [], cvSel: null, connFrom: null, connPt: null, stripOpen: false,
             alertId: '', confirm: null, pos: {}, vpAnim: false, vpGrab: false, hDot: null,
@@ -102,10 +103,14 @@ export default class App extends React.Component<AppProps, AppState> {
     }
     componentDidMount() {
         this.mounted = true;
-        if(hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh());this.setState({termNative:{error:'',alternate:false}});}
+        if(hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh(),this.props.runtime.snapshot.target?.kind==='ssh'?this.props.runtime.snapshot.connectionIdentity?.id:undefined);this.setState({termNative:{error:'',alternate:false}});}
         this.runtimeOff = this.props.runtime.onChange(() => {
             const snapshot = this.props.runtime.snapshot;
-            if(snapshot.connection==='connected'&&snapshot.connectionEpoch!==this.terminalEpoch){this.terminalEpoch=snapshot.connectionEpoch;if(this.terminal){this.terminal.dispose();this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh());this.setState({termNative:{error:'',alternate:false}});}}
+            if(snapshot.connection==='connected'&&snapshot.connectionEpoch!==this.terminalEpoch){
+                this.terminalEpoch=snapshot.connectionEpoch;
+                if(this.state.workspace){coding.selectConnection(null);this.setState({workspace:null,termError:'The connection changed. Reopen the coding workspace on the selected machine.'});}
+                if(this.terminal){this.terminal.dispose();this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh(),snapshot.target?.kind==='ssh'?snapshot.connectionIdentity?.id:undefined);this.setState({termNative:{error:'',alternate:false}});}
+            }
             const graph=snapshot.canvas.value.graph;
             const key=graph?JSON.stringify(graph):'';
             if(graph && key!==this.canvasKey){this.canvasKey=key;this.setState({cvNodes:graph.nodes,cvEdges:graph.edges});}
@@ -208,10 +213,11 @@ export default class App extends React.Component<AppProps, AppState> {
         this.cancelConnectedAsk();this.terminalAiAbort?.abort();
         saveChat(this.chatTarget, this.state.msgs);
         this.chatTarget=target;
+        coding.selectConnection(null);
         this.terminal?.dispose();this.terminal=undefined;
-        this.setState({machineOpen:false,confirm:null,msgs:loadChat(target),termAi:[],termQ:'',termError:'',workspace:null,termMode:'command',termNative:{error:'',alternate:false},globeScope:null,tSel:'',gSel:'',treeSelection:null,alertId:'',planSel:'',cvNodes:[],cvEdges:[]});
+        this.setState({machineOpen:false,confirm:null,msgs:loadChat(target),termAi:[],termQ:'',termError:'',workspace:null,codingPermissionMode:'ask',termMode:'command',termNative:{error:'',alternate:false},globeScope:null,tSel:'',gSel:'',treeSelection:null,alertId:'',planSel:'',cvNodes:[],cvEdges:[]});
         try {await this.props.runtime.selectTarget(target);}
-        finally {if(target.kind==='local'&&hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh());this.forceUpdate();}}
+        finally {if(hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh(),target.kind==='ssh'?this.props.runtime.snapshot.connectionIdentity?.id:undefined);this.forceUpdate();}}
     };
     updateSettings = (value: Settings): boolean => {
         try {
@@ -263,27 +269,44 @@ export default class App extends React.Component<AppProps, AppState> {
     }
     saveCanvas() { const nodes=this.state.cvNodes.map((n:Row)=>({id:n.id,name:n.name,...(this.state.pos['canvas:'+n.id]??{x:n.x,y:n.y})}));void this.propose('Save Canvas event routing',[{tool:'canvas.save',args:{graph:{nodes,edges:this.state.cvEdges}}}]); }
     async openWorkspace(path: string) {
-        if(this.state.snapshot.target?.kind==='ssh'){this.setState({termError:'Coding workspaces run on This PC. Select This PC first.'});return;}
         if(!hasNativeTerminal()){this.setState({termError:'Coding workspaces require the desktop app.'});return;}
-        try { const workspace=await coding.open(path);if(this.mounted)this.setState({workspace,termError:''}); }
-        catch(e){if(this.mounted)this.setState({termError:errorText(e)});}
+        const remote=this.state.snapshot.target?.kind==='ssh';
+        const connectionId=remote?this.state.snapshot.connectionIdentity?.id:null;
+        const activeConnectionId=this.state.snapshot.connectionIdentity?.id??null;
+        if(remote&&(!connectionId||!path.trim())){this.setState({termError:'Connect to the remote Agent and enter a project folder path first.'});return;}
+        coding.selectConnection(connectionId??null);
+        try { const workspace=await coding.open(path,connectionId??null);
+            if((this.props.runtime.snapshot.connectionIdentity?.id??null)!==activeConnectionId)return;
+            if(this.mounted)this.setState({workspace,termError:''}); }
+        catch(e){if((this.props.runtime.snapshot.connectionIdentity?.id??null)!==activeConnectionId)return;
+            coding.selectConnection(null);if(this.mounted)this.setState({termError:errorText(e)});}
     }
-    closeWorkspace(){this.setState({workspace:null,termMode:'ai'});}
+    closeWorkspace(){coding.selectConnection(null);this.setState({workspace:null,termMode:'ai'});}
     async codingTask(goal:string,phase:'plan'|'build') {
         if(this.state.termAiBusy||!this.state.workspace)return;
         const id=crypto.randomUUID(),started=new Date().toISOString();
+        const connectionId=this.state.snapshot.connectionIdentity?.id??null;
+        const remoteConnectionId=this.state.snapshot.target?.kind==='ssh'?connectionId:null;
         this.setState((state:AppState)=>({termQ:state.termQ===goal?'':state.termQ,termError:'',termAiBusy:true,
-            termAi:[...state.termAi.slice(-29),{id,prompt:redact(goal),started,state:'running',output:'',kind:'task',phase,steps:[],model:state.settings.assistant.model}]}));
+            termAi:[...state.termAi.slice(-29),{id,prompt:redact(goal),started,state:'running',output:'',kind:'task',phase,steps:[],model:state.settings.assistant.model,connectionId,remoteConnectionId}]}));
         const patch=(fields:Row)=>{if(this.mounted)this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===id?{...block,...fields}:block)}));};
         try { const result=await codingTask.run(this.state.settings,id,goal,step=>{
                 patch({steps:[...(this.state.termAi.find((block:Row)=>block.id===id)?.steps??[]),step]});
-            },'ask',undefined,phase);
+            },this.state.codingPermissionMode as CodingMode,undefined,phase,{
+                tools:this.state.snapshot.tools.value,
+                readMonitoring:async(name,args)=>this.props.runtime.rpc('tools.call',{tool:name,args}),
+                isCurrent:()=>this.props.runtime.snapshot.connectionIdentity?.id===connectionId,
+                remoteConnectionId,
+            });
             patch({state:'completed',output:result.summary,changeSet:result.changeSet,steps:result.steps,finished:new Date().toISOString()});
+            if(result.securitySteps?.length&&this.props.runtime.snapshot.connectionIdentity?.id===connectionId)await this.propose('Coding agent security proposal',result.securitySteps);
         } catch(e){patch({state:'failed',output:errorText(e),finished:new Date().toISOString()});}
         finally{if(this.mounted)this.setState({termAiBusy:false});}
     }
     async applyChangeSet(blockId:string,changeSetId:string){
-        try {const result=await coding.apply(changeSetId);const warning=await coding.undoWarning(changeSetId).catch(()=>'');
+        try {const block=this.state.termAi.find((item:Row)=>item.id===blockId);
+            if(!block||block.changeSet?.id!==changeSetId||block.connectionId!==(this.props.runtime.snapshot.connectionIdentity?.id??null))throw Error('This proposal belongs to a different machine or connection.');
+            const result=await coding.apply(changeSetId,block.remoteConnectionId??null);const warning=await coding.undoWarning(changeSetId,block.remoteConnectionId??null).catch(()=>'');
             if(this.mounted)this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===blockId?{
                 ...block,changeSet:{...block.changeSet,state:result.state,checkpoint_id:result.checkpoint},undoWarning:warning}:block)}));
             this.toastType('success',result.applied.length+' file(s) changed',{description:'A checkpoint was saved first.'});
@@ -291,7 +314,9 @@ export default class App extends React.Component<AppProps, AppState> {
     }
     rejectChangeSet(blockId:string){this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===blockId?{...block,changeSet:{...block.changeSet,state:'rejected'}}:block)}));}
     async undoChangeSet(blockId:string,changeSetId:string){
-        try {const result=await coding.undo(changeSetId);
+        try {const block=this.state.termAi.find((item:Row)=>item.id===blockId);
+            if(!block||block.changeSet?.id!==changeSetId||block.connectionId!==(this.props.runtime.snapshot.connectionIdentity?.id??null))throw Error('This checkpoint belongs to a different machine or connection.');
+            const result=await coding.undo(changeSetId,block.remoteConnectionId??null);
             if(this.mounted)this.setState((state:AppState)=>({termAi:state.termAi.map((block:Row)=>block.id===blockId?{
                 ...block,changeSet:{...block.changeSet,state:result.state}}:block)}));
             this.toastType('success',result.restored.length+' file(s) put back');
@@ -301,7 +326,7 @@ export default class App extends React.Component<AppProps, AppState> {
         if(!command.trim())return;
         if(intent==='ai'){void this.terminalAsk(command);return;}
         if(intent==='plan'||intent==='build'){void this.codingTask(command,intent);return;}
-        if(this.state.snapshot.target?.kind==='ssh'){this.setState({termError:'Select This PC before running a local command. Use ssh in the local terminal for a remote shell.'});return;}
+        if(this.state.snapshot.target?.kind==='ssh'&&!this.terminal){this.setState({termError:'Remote SSH shell requires the desktop app.'});return;}
         if(this.terminalSubmitting||this.state.confirm||this.state.snapshot.terminal.value.items?.some((c:Row)=>c.state==='running'))return;
         this.terminalSubmitting=true;this.setState({termBusy:true,termError:'',termMode:'command'});
         try {

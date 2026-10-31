@@ -22,7 +22,7 @@ export interface Snapshot {
     connectionEpoch?: number;
     hostname: string;
     agentId: string;
-    connectionIdentity: {kind:string;address:string;host_key_verification?:string;verification_detail?:string} | null;
+    connectionIdentity: {id?:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string} | null;
     status: AgentStatus | null;
     error: string;
     lastSeen: number | null;

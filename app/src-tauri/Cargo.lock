@@ -3574,12 +3574,23 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "symbiot-coding-core",
  "symbiot-network",
  "tauri",
  "tauri-build",
  "tauri-plugin-notification",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "symbiot-coding-core"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

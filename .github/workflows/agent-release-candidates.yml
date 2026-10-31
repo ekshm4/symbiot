@@ -1,7 +1,7 @@
 name: Agent release candidates
 on:
   push:
-    branches: [gpt/agent-release-v0.1.0]
+    branches: [gpt/agent-release-v0.1.0, gpt/terminal-remote-coding]
   pull_request:
     branches: [main]
     paths:
@@ -11,6 +11,26 @@ on:
 permissions:
   contents: read
 jobs:
+  desktop-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      - run: cargo check --locked
+        working-directory: app/src-tauri
   ubuntu-agent:
     runs-on: ubuntu-24.04
     strategy:

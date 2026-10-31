@@ -17,9 +17,10 @@
 pub mod agent;
 pub mod ssh;
 pub mod coding;
-pub mod sandbox;
-pub mod workspace;
+pub use symbiot_coding_core::{sandbox, workspace};
 pub mod terminal;
+pub mod remote_coding;
+pub mod remote_shell;
 pub mod ai;
 mod credentials;
 use tauri::{
@@ -103,6 +104,8 @@ pub fn run() {
             Ok(())
         })
         .manage(agent::AgentState::default())
+        .manage(remote_coding::RemoteCodingState::default())
+        .manage(remote_shell::RemoteShellState::default())
         .manage(coding::service::CodingState::default())
         .manage(terminal::TerminalState::default())
         .invoke_handler(tauri::generate_handler![
@@ -111,6 +114,10 @@ pub fn run() {
             agent::agent_connect,
             agent::agent_rpc,
             agent::agent_socket,
+            remote_coding::remote_coding_call,
+            remote_shell::remote_shell_open, remote_shell::remote_shell_input,
+            remote_shell::remote_shell_resize, remote_shell::remote_shell_poll,
+            remote_shell::remote_shell_close,
             coding::service::coding_open, coding::service::coding_read_file,
             coding::service::coding_search, coding::service::coding_list_dir,
             coding::service::coding_git_status, coding::service::coding_git_diff,

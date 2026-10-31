@@ -1,0 +1,12 @@
+#[path = "../../src-tauri/src/coding/types.rs"]
+pub mod types;
+#[path = "../../src-tauri/src/coding/apply.rs"]
+pub mod apply;
+#[path = "../../src-tauri/src/coding/checkpoint.rs"]
+pub mod checkpoint;
+#[path = "../../src-tauri/src/coding/patch.rs"]
+pub mod patch;
+#[path = "../../src-tauri/src/coding/tools.rs"]
+pub mod tools;
+#[path = "../../src-tauri/src/coding/exec.rs"]
+pub mod exec;

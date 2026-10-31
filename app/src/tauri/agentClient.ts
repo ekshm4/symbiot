@@ -72,7 +72,7 @@ export async function connectTauriAgent(
 
 export class TauriAgentClient implements AgentClient {
   readonly id: string;
-  readonly info: { hostname: string; version: string; role: "owner" | "viewer"; connection?: {kind:string;address:string;host_key_verification?:string;verification_detail?:string} };
+  readonly info: { hostname: string; version: string; role: "owner" | "viewer"; connection?: {id?:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string} };
 
   private disposed = false;
   private connectionClosed = false;

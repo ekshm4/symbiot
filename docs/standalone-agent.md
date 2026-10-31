@@ -173,7 +173,13 @@ Each monitored Linux PC runs its own Agent and keeps its own encrypted data. The
 2. In **Settings → General → Monitoring → Computers & connection → Add a computer**, add the remote PC's name, actual hostname or IP, SSH account and port. Save, then choose **Connect**. Saving alone does not connect. Use the machine menu to switch between that PC and This PC.
 3. Check the selected machine's name and SSH identity before reviewing data or confirming an action. Each Agent owns its events, plans and audit records. The desktop keeps the assistant conversation locally for each machine.
 
-The app runs only /usr/lib/symbiot-gpt/symbiotd --relay remotely. That relay opens /run/symbiot-gpt/symbiotd.sock; it does not start another Agent. The SSH account's Unix-socket permissions still apply. The main PC's private temporary socket is removed when the connection closes.
+Monitoring runs `/usr/lib/symbiot-gpt/symbiotd --relay` over SSH. That relay opens `/run/symbiot-gpt/symbiotd.sock`; it does not start another Agent. The SSH account's Unix-socket permissions still apply. The main PC's private temporary socket is removed when the connection closes.
+
+### Remote Terminal and coding
+
+With a remote machine selected, **Terminal → Command** opens an interactive SSH shell as the saved SSH account. Its live screen is transient. The Agent audits the shell session's start and finish without saving its output or individual commands. Close the shell before switching machines. Human shell input is separate from the coding agent and is not subject to its workspace sandbox.
+
+For **Plan** or **Build**, enter the full path to a project folder on that remote machine and choose **Open remote folder**. The installed `symbiot-coding-helper` runs as the SSH account over a separate fixed SSH stdio command; it opens no listener and never runs as root. It uses the same workspace path rules, reviewable change sets and checkpoints as local coding. Commands and tests run only when a sandbox is available; a container that forbids unprivileged namespaces can still read, plan and propose edits. Every remote coding call is tied to the current SSH connection. Monitoring read tools can add context, while security actions remain proposals requiring the normal confirmation flow.
 
 Changing machines clears displayed observations and screen context, then restores that machine's locally saved assistant conversation. Conversations persist across pages and app restarts and can be cleared in Settings; they are not exported. Native RPC requests and event pushes are scoped to a connection generation. Plans retain their originating Agent identity, confirmation names the target machine, and SSH confirmations are audited as human:ssh-app.
 
@@ -185,7 +191,7 @@ Changing machines clears displayed observations and screen context, then restore
 - **Timeout:** check the remote address, SSH port, SSH service, firewall and VPN reachability. Only SSH needs to be reachable.
 - **Connected but no observations:** check capture health and activity on the selected PC. The relay cannot create events that the Agent has not captured.
 
-Custom SSH aliases, jump hosts, password prompts, reverse tunnels and direct TLS pairing are not implemented in this connection form. Keys and host trust remain with OpenSSH; passwords/private keys are never stored in the app. To revoke access, revoke the SSH key or Agent group membership on that computer. Forget only removes a saved desktop entry. Finish or close a running local terminal command before switching machines. The interactive terminal belongs to This PC; select it and run ssh normally for an interactive remote shell.
+Custom SSH aliases, jump hosts, password prompts, reverse tunnels and direct TLS pairing are not implemented in this connection form. Keys and host trust remain with OpenSSH; passwords/private keys are never stored in the app. To revoke access, revoke the SSH key or Agent group membership on that computer. Forget only removes a saved desktop entry. Finish or close a running terminal command or SSH shell before switching machines.
 
 ## Trust offline content
 

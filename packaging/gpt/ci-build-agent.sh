@@ -23,6 +23,11 @@ cd /src/agent/symbiotd-ebpf
 cargo +nightly build --release --locked
 cd /src/agent/symbiotd
 cargo +stable build --release --locked --features ebpf
+cd /src/app/coding-helper
+cargo +stable build --release --locked
+cargo +stable test --locked
+cd /src/app/coding-core
+cargo +stable test --locked coding::
 cd /src
 python3 packaging/gpt/build.py
 python3 packaging/gpt/test_package.py -v

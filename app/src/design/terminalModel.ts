@@ -1,15 +1,16 @@
 import type {Host} from './models';
 import type {Row} from './runtime';
 import {TONE} from './static';
+import {MODES,type Mode as CodingMode} from '../services/coding/permissions';
 export function terminalModel(h:Host) {
     const s=h.state,snap=s.snapshot,resource=snap.terminal,isAi=(s.termMode??'command')!=='command',isCoding=s.termMode==='plan'||s.termMode==='build';
     const commands:Row[]=[...(resource.value.items??[])].reverse();
     const remote=snap.target?.kind==='ssh';
-    const native=remote?undefined:h.terminal,nativeState=s.termNative,active=nativeState?.session?.active;
+    const native=h.terminal,nativeState=s.termNative,active=nativeState?.session?.active;
     const nativeStarting=!!nativeState?.session?.alive&&!nativeState.session.ready&&!active;
     const running=!!active||commands.some(c=>c.state==='running'||c.state==='authorized');
-    const blocked=remote?'This terminal runs on this PC. Select This PC in the machine menu; use ssh there for a remote shell.':snap.connection!=='connected'?'Connect to the Agent to run a command.':resource.state==='loading'?'Loading command history…':resource.state!=='ready'?resource.error||'The connected Agent does not provide the command service.':resource.value.uid===0&&!native?'This Agent runs as root and cannot run ordinary terminal commands. Connect to the unprivileged GPT development Agent.':snap.status?.active_profile==='read-only'?'Commands are disabled by the read-only profile. You can change the execution profile in Settings.':'';
-    const codingBlocked=isCoding?(remote?'Coding workspaces are local to This PC. Select This PC to continue.':!native?'Plan and Build require the desktop app.':!s.workspace?'Open the current folder as a coding workspace first.':''):'';
+    const blocked=snap.connection!=='connected'?'Connect to the Agent to run a command.':remote?(native?'':'Remote SSH shell requires the desktop app.'):resource.state==='loading'?'Loading command history…':resource.state!=='ready'?resource.error||'The connected Agent does not provide the command service.':resource.value.uid===0&&!native?'This Agent runs as root and cannot run ordinary terminal commands. Connect to the unprivileged GPT development Agent.':snap.status?.active_profile==='read-only'?'Commands are disabled by the read-only profile. You can change the execution profile in Settings.':'';
+    const codingBlocked=isCoding?(!h.terminal?'Plan and Build require the desktop app.':!s.workspace?'Open a project folder as a coding workspace first.':''):'';
     const busy=isAi?!!s.termAiBusy:!!s.termBusy||!!s.planBusy||!!s.confirm||running||nativeStarting;
     const commandBlocks=commands.map(c=>({id:c.id,kind:'command',cmd:c.command,output:String(c.output??''),state:c.state,started:c.started,cwd:c.cwd,exit_code:c.exit_code,
         duration:c.started&&c.finished?Math.max(0,Date.parse(c.finished)-Date.parse(c.started)):null,
@@ -24,12 +25,16 @@ export function terminalModel(h:Host) {
     const blocks=[...commandBlocks,...aiBlocks].sort((a,b)=>(Date.parse(a.started)||0)-(Date.parse(b.started)||0));
     return {native,nativeStarting,nativeConnected:snap.connection==='connected',nativeActive:!!active,nativeFullScreen:!!active&&!!nativeState?.alternate&&!isAi,nativeCommand:active?.command,nativeTheme:s.theme,nativeError:nativeState?.error??'',cwd:nativeState?.session?.cwd??resource.value.cwd??'Workspace',shell:resource.value.shell??'bash',blocks,isAi,mode:s.termMode??'command',q:s.termQ,
         setMode:(mode:'command'|'ai'|'plan'|'build')=>h.setState({termMode:mode,termError:''}),
-        workspace:s.workspace??null,canOpenWorkspace:!!native&&!remote,
-        openWorkspace:()=>h.openWorkspace?.(nativeState?.session?.cwd??resource.value.cwd??''),
+        workspace:s.workspace??null,remoteWorkspacePath:s.remoteWorkspacePath??'',remote,
+        codingModes:MODES,codingPermissionMode:s.codingPermissionMode??'ask',
+        setCodingPermissionMode:(e:any)=>h.setState({codingPermissionMode:e.target.value as CodingMode}),
+        setRemoteWorkspacePath:(e:any)=>h.setState({remoteWorkspacePath:e.target.value,termError:''}),
+        canOpenWorkspace:!!h.terminal&&(!remote||snap.connection==='connected'),
+        openWorkspace:()=>h.openWorkspace?.(remote?s.remoteWorkspacePath??'':nativeState?.session?.cwd??resource.value.cwd??''),
         closeWorkspace:()=>h.closeWorkspace?.(),codingBlocked,
         error:s.termError||'',notice:isCoding?codingBlocked:isAi?'':blocked||(nativeStarting?'Loading your shell configuration…':''),empty:!blocks.length,emptyText:'Your commands and AI answers, one block at a time.',
         help:isCoding?s.termMode==='plan'?'Plan reads this folder and proposes steps; it changes nothing.':'Build proposes file changes for your review.':isAi?'Ask a question. AI suggestions never run by themselves.':running?'Command is running · output appears when it finishes':'Enter runs your command · Shift + Enter adds a line',
-        detail:isAi?(s.settings?.assistant?.model||'Choose an AI model in Settings'):native?'bash · live local session':'bash · local user · 20-second command limit',
+        detail:isAi?(s.settings?.assistant?.model||'Choose an AI model in Settings'):remote?'SSH shell · '+(snap.connectionIdentity?.address??'remote machine'):native?'bash · live local session':'bash · local user · 20-second command limit',
         disabled:busy||(isCoding?!!codingBlocked:!isAi&&!!blocked),runDisabled:busy||(isCoding?!!codingBlocked:!isAi&&!!blocked)||!s.termQ?.trim(),busy,running,
         setQ:(e:any)=>h.setState({termQ:e.target.value,termError:''}),
         key:(e:any)=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent?.isComposing&&!e.isComposing){e.preventDefault();if(!busy&&(isCoding?!codingBlocked:isAi||!blocked))h.runCommand();}},

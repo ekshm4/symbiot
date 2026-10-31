@@ -112,6 +112,7 @@ pub fn run() {
             window_close,
             endpoint_request, credential_set, credential_has, credential_delete,
             agent::agent_connect,
+            agent::agent_disconnect,
             agent::agent_rpc,
             agent::agent_socket,
             remote_coding::remote_coding_call,

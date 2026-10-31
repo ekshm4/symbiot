@@ -16,7 +16,13 @@ npm ci
 npm run live
 ```
 
-The launcher builds the Agent, starts it from its rule directory, waits for its socket, then opens the Tauri window. Linux needs Rust, Node, GTK3 and WebKitGTK 4.1 development libraries. The launcher uses one Cargo build job. Press Ctrl+C to stop its processes.
+The launcher builds the Agent, starts it from its rule directory, waits for its socket, then opens the native Tauri window where GLib 2.70+ and WebKitGTK 4.1 development libraries are available. If those desktop prerequisites are unavailable, the same launcher starts the browser bridge and opens the UI in Chromium or Chrome. It uses the system default browser through `xdg-open` when neither is installed, or prints the local URL when no browser opener is available. This fallback does not install a new desktop runtime or change system packages.
+
+The launcher uses one Cargo build job for the Agent. On a new checkout, Cargo downloads missing dependencies from the committed lockfiles. The default eBPF build also needs nightly with `rust-src` (`rustup component add rust-src --toolchain nightly`) and [bpf-linker](https://github.com/aya-rs/bpf-linker/) on `PATH`. The launcher resolves Cargo and rustc from the same rustup toolchain for each build. If a manual build says `/usr/lib/rustlib/src/rust/library/Cargo.lock` is missing despite nightly `rust-src` being installed, it is using a system rustc instead of the nightly rustup rustc. Press Ctrl+C to stop the launcher's processes.
+
+After dependencies are cached, `npm run live -- --offline` avoids network access. `npm run live -- --proc` explicitly builds a polling Agent without kernel probes; it may still need to download Agent dependencies on its first run.
+
+`npm run app:build` builds the native Tauri desktop without starting the Agent. `npm run live:browser -- --proc` explicitly starts the polling Agent and browser UI at http://127.0.0.1:5183. Set `SYMBIOT_BROWSER` to a browser executable if automatic selection needs an override. The browser bridge is read-only for protected actions: it cannot grant human confirmation or provide native terminal, tray, and keyring features.
 
 ## Run in a browser
 
@@ -25,9 +31,11 @@ cd app
 npm run live:browser
 ```
 
-Open **http://127.0.0.1:5183**. The development bridge uses port **5184** and the Agent uses **.local/state/symbiotd.sock** in this copy. History and encrypted settings live in that private, Git-ignored folder and survive temporary-directory cleanup. SYMBIOT_DEV_DIR can select a different folder.
+The launcher opens **http://127.0.0.1:5183** in Chromium or Chrome when a graphical session is available. The development bridge uses port **5184** and the Agent uses **.local/state/symbiotd.sock** in this copy. History and encrypted settings live in that private, Git-ignored folder and survive temporary-directory cleanup. SYMBIOT_DEV_DIR can select a different folder.
 
 The browser bridge is an operator: it reads data and proposes plans, and the Agent refuses direct command execution and human confirmation through it. Use the native desktop app for confirmations. A browser request cannot change the bridge's actor identity.
+
+In the native desktop, Settings → Monitoring → Computers & connection has an independent **Listen** switch for This PC and each saved remote computer. This PC listens by default; newly saved remotes do not start streaming until enabled. Stop listening unsubscribes this desktop from events and stops its alert and data refresh for that computer. The Agent stays running and records locally, and an existing SSH connection may remain open for health checks. Turning Listen back on loads recent retained history before live updates; an unrecoverable gap is labeled. Opt-in urgent notices from other listening computers name the source computer. The browser fallback has only the local Listen switch because remote SSH connections require the native desktop.
 
 ## Start components separately
 
@@ -35,7 +43,7 @@ Terminal 1, from this directory:
 
 ```bash
 cd agent/symbiotd
-cargo build --offline
+cargo build --locked
 SYMBIOT_DEV_DIR="$PWD/../../.local/state" SYMBIOT_WORKSPACE="$PWD/../.." ./target/debug/symbiotd --dev
 ```
 

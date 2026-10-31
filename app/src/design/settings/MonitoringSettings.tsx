@@ -1,5 +1,6 @@
 import type { Snapshot, Row, Rpc } from '../runtime';
 import type { MachineTarget, SavedMachine } from '../machines';
+import type {ListenState} from '../listening';
 import MachinesPanel from '../MachinesPanel';
 import CaptureSources from './CaptureSources';
 import ConfigPreview from './ConfigPreview';
@@ -17,6 +18,8 @@ interface Props {
   onGeoDirectory(value: string): void;
   onSaveMachines(rows: SavedMachine[]): void;
   onConnect(target: MachineTarget): Promise<void>;
+  onListen(target:MachineTarget):void;
+  listenState(target:MachineTarget):ListenState;
   onRetry(): void;
   onPickHome(): void;
   onPropose(title: string, steps: { tool: string; args: Record<string, unknown> }[]): void;
@@ -29,12 +32,12 @@ function Detail({ title, summary, children }: { title: string; summary: string; 
   </details>;
 }
 
-export default function MonitoringSettings({ snapshot, target, machines, native, rpc, geoDirectory, onGeoDirectory, onSaveMachines, onConnect, onRetry, onPickHome, onPropose }: Props) {
+export default function MonitoringSettings({ snapshot, target, machines, native, rpc, geoDirectory, onGeoDirectory, onSaveMachines, onConnect, onListen, listenState, onRetry, onPickHome, onPropose }: Props) {
   const geo = (snapshot.status as (typeof snapshot.status & { geo?: { available?: boolean; provider?: string; home?: { label?: string }; directory?: string } }) | null)?.geo;
   const profile = snapshot.status?.active_profile ?? 'unknown';
   const unknown = snapshot.reconciliation.state === 'ready' ? snapshot.reconciliation.value.filter((row: Row) => row.state === 'unknown') : [];
   const address = snapshot.connectionIdentity?.address ?? (target.kind === 'local' ? 'Local Agent socket' : target.user + '@' + target.host + ':' + target.port);
-  const statusLabel = snapshot.connection === 'connected' ? snapshot.status?.capture === 'paused' ? 'Capture paused' : 'Connected' : snapshot.connection === 'connecting' ? 'Connecting' : 'Disconnected';
+  const statusLabel = snapshot.connection === 'connected' ? !snapshot.listening?'Connected · not listening':snapshot.status?.capture === 'paused' ? 'Capture paused' : 'Connected' : snapshot.connection === 'connecting' ? 'Connecting' : 'Disconnected';
 
   return <div className="monitor-settings">
     <div className="monitor-overview">
@@ -54,7 +57,7 @@ export default function MonitoringSettings({ snapshot, target, machines, native,
     </div>
     <div className="monitor-sections">
       <Detail title="Computers & connection" summary={native ? machines.length + ' saved remote computer' + (machines.length === 1 ? '' : 's') : 'Agent identity and paired clients'}>
-        {native && <MachinesPanel machines={machines} target={target} snapshot={snapshot} onSave={onSaveMachines} onConnect={onConnect} />}
+        {native ? <MachinesPanel machines={machines} target={target} snapshot={snapshot} onSave={onSaveMachines} onConnect={onConnect} onListen={onListen} listenState={listenState} /> : <div className="monitor-subsection"><h4>This PC</h4><button className="ek-btn" type="button" onClick={()=>onListen({kind:'local'})}>{listenState({kind:'local'}).enabled?'Stop listening':'Start listening'}</button><p>Stopping listening affects this browser only. The Agent keeps recording locally.</p></div>}
         <div className="monitor-subsection"><h4>Connection identity</h4>
           <dl className="monitor-facts"><div><dt>Agent ID</dt><dd><code>{snapshot.agentId || 'Unavailable'}</code></dd></div><div><dt>Endpoint</dt><dd>{address}</dd></div><div><dt>Transport</dt><dd>{snapshot.connectionIdentity?.kind ?? target.kind}</dd></div><div><dt>SSH host key</dt><dd>{snapshot.connectionIdentity?.host_key_verification === 'strict_openssh_verified' ? 'Verified by OpenSSH' : target.kind === 'ssh' ? 'Not confirmed by this connection' : 'Local socket'}</dd></div></dl>
           <p>{snapshot.connectionIdentity?.verification_detail ?? (target.kind === 'ssh' ? 'Review OpenSSH known_hosts and reconnect if identity is uncertain. Changed keys are never accepted automatically.' : 'The Agent is reached through a local Unix socket.')}</p>

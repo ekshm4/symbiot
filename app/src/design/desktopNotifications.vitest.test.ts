@@ -33,3 +33,8 @@ it('sends one generic native notice only when permission is granted', async () =
   expect(await sendGenericDesktopNotice()).toBe(false);
   expect(native.send).toHaveBeenCalledOnce();
 });
+it('names the computer when a background alert needs attention',async()=>{
+  native.granted=true;
+  expect(await sendGenericDesktopNotice('Office PC')).toBe(true);
+  expect(native.send).toHaveBeenCalledWith({title:'Symbiot',body:'An alert on Office PC needs attention.'});
+});

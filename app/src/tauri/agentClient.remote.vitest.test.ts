@@ -11,7 +11,7 @@ beforeEach(()=>{
 afterEach(()=>vi.useRealTimers());
 it('pins every request to the connection returned by native SSH setup',async()=>{
  const ssh={host:'office',user:'owner',port:22};const client=await connectTauriAgent({ssh,propagateErrors:true});
- expect(mocks.invoke).toHaveBeenCalledWith('agent_connect',{socket:null,ssh});
+ expect(mocks.invoke).toHaveBeenCalledWith('agent_connect',{socket:null,background:false,ssh});
  await client!.rpc('actions.confirm',{plan:'office-plan'});
  expect(mocks.invoke).toHaveBeenCalledWith('agent_rpc',{method:'actions.confirm',params:{plan:'office-plan'},connectionId:'generation-2'});
  client!.dispose();await expect(client!.rpc('system.status')).rejects.toMatchObject({code:'STALE_CONNECTION'});
@@ -91,7 +91,8 @@ it('classifies lost replies for every reliability tool and refuses later calls b
  expect(mocks.invoke.mock.calls).toHaveLength(before);
  client!.dispose();
  await expect(client!.call('content.import',{trust:'unverified',content:{}})).resolves.toMatchObject({ok:false,error:{code:'STALE_CONNECTION',outcome:'not_admitted',retry:'never'}});
- expect(mocks.invoke.mock.calls).toHaveLength(before);
+ expect(mocks.invoke.mock.calls).toHaveLength(before+1);
+ expect(mocks.invoke).toHaveBeenCalledWith('agent_disconnect',{connectionId:'generation-2'});
 });
 it('treats a native transport rejection without a close event as an unknown tool outcome',async()=>{
  mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office'},connection:{id:'generation-2'}}:args?.method==='system.status'?{capture:'capturing'}:Promise.reject({code:'TRANSPORT',message:'relay closed'}));
@@ -118,7 +119,7 @@ it('cleans up a subscription that completes after disposal using its original co
 });
 it('does not overlap slow status polls and rejects an in-flight reply after disposal',async()=>{
  let resolveStatus!:(value:unknown)=>void;let resolveQuery!:(value:unknown)=>void;
- mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office'},connection:{id:'generation-2'}}:args?.method==='system.status'?new Promise(resolve=>{resolveStatus=resolve}):new Promise(resolve=>{resolveQuery=resolve}));
+ mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office'},connection:{id:'generation-2'}}:command==='agent_disconnect'?undefined:args?.method==='system.status'?new Promise(resolve=>{resolveStatus=resolve}):new Promise(resolve=>{resolveQuery=resolve}));
  const client=await connectTauriAgent();await vi.advanceTimersByTimeAsync(5000);
  expect(mocks.invoke.mock.calls.filter(([,args])=>args?.method==='system.status')).toHaveLength(1);
  const query=client!.rpc('events.query');const rejected=expect(query).rejects.toMatchObject({code:'STALE_CONNECTION'});client!.dispose();resolveStatus({capture:'capturing'});resolveQuery({items:[]});await rejected;

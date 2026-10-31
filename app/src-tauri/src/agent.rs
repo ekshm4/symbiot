@@ -64,6 +64,7 @@ struct Conn {
 #[derive(Default, Clone)]
 pub struct AgentState {
     conn: Arc<Mutex<Option<Arc<Conn>>>>,
+    background: Arc<Mutex<HashMap<String, Arc<Conn>>>>,
     transition: Arc<Mutex<()>>,
 }
 
@@ -163,26 +164,24 @@ fn send(conn: &Conn, method: &str, params: &Value) -> Result<Value, Value> {
 /// Connect to this PC or explicitly selected SSH host. Each frontend client
 /// receives a connection ID; stale requests can never follow a machine switch.
 #[tauri::command]
-pub async fn agent_connect<R: Runtime>(app:AppHandle<R>,state:State<'_,AgentState>,terminal:State<'_,crate::terminal::TerminalState>,remote_coding:State<'_,crate::remote_coding::RemoteCodingState>,remote_shell:State<'_,crate::remote_shell::RemoteShellState>,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
+pub async fn agent_connect<R: Runtime>(app:AppHandle<R>,state:State<'_,AgentState>,terminal:State<'_,crate::terminal::TerminalState>,remote_coding:State<'_,crate::remote_coding::RemoteCodingState>,remote_shell:State<'_,crate::remote_shell::RemoteShellState>,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>,background:Option<bool>)->Result<Value,Value>{
  let owned=state.inner().clone();let terminal=terminal.inner().clone();let remote_coding=remote_coding.inner().clone();let remote_shell=remote_shell.inner().clone();
- tauri::async_runtime::spawn_blocking(move||connect_sync(app,&owned,&terminal,&remote_coding,&remote_shell,socket,ssh)).await.map_err(|e|rpc_error("TRANSPORT",e.to_string()))?
+ tauri::async_runtime::spawn_blocking(move||connect_sync(app,&owned,&terminal,&remote_coding,&remote_shell,socket,ssh,background.unwrap_or(false))).await.map_err(|e|rpc_error("TRANSPORT",e.to_string()))?
 }
 
-fn connect_sync<R:Runtime>(app:AppHandle<R>,state:&AgentState,terminal:&crate::terminal::TerminalState,remote_coding:&crate::remote_coding::RemoteCodingState,remote_shell:&crate::remote_shell::RemoteShellState,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>)->Result<Value,Value>{
+fn connect_sync<R:Runtime>(app:AppHandle<R>,state:&AgentState,terminal:&crate::terminal::TerminalState,remote_coding:&crate::remote_coding::RemoteCodingState,remote_shell:&crate::remote_shell::RemoteShellState,socket:Option<String>,ssh:Option<crate::ssh::SshTarget>,background:bool)->Result<Value,Value>{
  if ssh.is_some()&&socket.is_some(){return Err(rpc_error("INVALID_ARGS","Choose a local socket or SSH, not both".into()))}
  if let Some(target)=&ssh{target.validate().map_err(|e|rpc_error("INVALID_ARGS",e))?;}
- let _transition=state.lock_transition().map_err(|e|rpc_error("TRANSPORT",e))?;
- {
+ let _transition=if background {None}else{Some(state.lock_transition().map_err(|e|rpc_error("TRANSPORT",e))?)};
+ if !background {
   let guard=state.conn.lock().expect("conn");
   if let Some(existing)=guard.as_ref().filter(|c|c.alive.load(Ordering::Relaxed)&&c.target==ssh&&(socket.is_none()||socket.as_ref().is_some_and(|p|std::path::Path::new(p)==c.path))){
    let mut hello=send(existing,"system.hello",&hello_for(existing))?;decorate(&mut hello,existing);return Ok(hello)
   }
  }
- terminal.prepare_agent_switch().map_err(|e|rpc_error("TERMINAL_ACTIVE",e))?;
- remote_shell.close();
- remote_coding.close();
- let mut guard=state.conn.lock().expect("conn");
- if let Some(old)=guard.take(){old.close();}
+ if !background {terminal.prepare_agent_switch().map_err(|e|rpc_error("TERMINAL_ACTIVE",e))?;}
+ if !background {remote_shell.close();remote_coding.close();}
+ let mut guard=if background {None}else{Some(state.conn.lock().expect("conn"))};
  let tunnel=ssh.as_ref().map(crate::ssh::Tunnel::start).transpose().map_err(|e|rpc_error("SSH",e))?;
  let paths=if let Some(t)=&tunnel{vec![t.socket.clone()]}else if let Some(p)=socket{vec![PathBuf::from(p)]}else{candidates()};
  let mut last=String::new();
@@ -196,7 +195,10 @@ fn connect_sync<R:Runtime>(app:AppHandle<R>,state:&AgentState,terminal:&crate::t
    let handle=app.clone();let generation=conn.connection_id.clone();std::thread::spawn(move||pump(handle,read,waiters,alive,generation));
    let mut hello=send(&conn,"system.hello",&hello_for(&conn)).map_err(|e|{
     if let Some(tunnel)=conn.tunnel.lock().ok().and_then(|t|t.as_ref().map(|v|v.diagnostics())){rpc_error("SSH",format!("SSH could not reach the remote Agent. Check that symbiot-gpt-agent is running, the SSH account belongs to symbiot-gpt, and the installed Agent relay command is allowed. {tunnel}"))}else{e}
-   })?;decorate(&mut hello,&conn);*guard=Some(conn);return Ok(hello)
+   })?;decorate(&mut hello,&conn);
+   if background { state.background.lock().expect("background connections").insert(conn.connection_id.clone(),conn); }
+   else { if let Some(old)=guard.as_mut().expect("foreground guard").replace(conn){old.close();} }
+   return Ok(hello)
   },Err(e)=>last=format!("{}: {e}",path.display())}
  }
  Err(rpc_error("NOT_FOUND",format!("No Agent socket could be opened ({last})")))
@@ -226,6 +228,11 @@ impl AgentState {
         if conn.connection_id!=connection_id||conn.target.is_none()||!conn.alive.load(Ordering::Relaxed){return Err("Remote Agent connection changed".into())}
         send(&conn,"terminal.session",&params).map_err(|e|e["message"].as_str().unwrap_or("Remote terminal audit failed").to_owned())
     }
+    fn connection_for_id(&self,id:Option<&str>)->Option<Arc<Conn>>{
+        let id=id?;
+        self.conn.lock().expect("conn").as_ref().filter(|c|c.connection_id==id).cloned()
+            .or_else(||self.background.lock().expect("background connections").get(id).cloned())
+    }
     // Serialize shell creation and machine switching before either acquires
     // the terminal/connection locks; those operations otherwise invert them.
     pub(crate) fn lock_transition(&self)->Result<std::sync::MutexGuard<'_,()>,String>{self.transition.lock().map_err(|e|e.to_string())}
@@ -234,13 +241,13 @@ impl AgentState {
         let stream=UnixStream::connect(path).unwrap();let read=stream.try_clone().unwrap();let waiters:Waiters=Arc::new(Mutex::new(HashMap::new()));let replies=waiters.clone();
         std::thread::spawn(move||{for line in BufReader::new(read).lines(){let Ok(line)=line else{break};let Ok(message)=serde_json::from_str::<Value>(&line)else{continue};if let Some(id)=message["id"].as_u64(){if let Some(tx)=replies.lock().unwrap().remove(&id){let _=tx.send(if let Some(e)=message.get("error"){Err(e.clone())}else{Ok(message["result"].clone())});}}}});
         let conn=Arc::new(Conn{write:Mutex::new(stream),next_id:AtomicU64::new(1),waiters,path:PathBuf::from(path),alive:Arc::new(AtomicBool::new(true)),connection_id:"test".into(),target:None,tunnel:Mutex::new(None)});
-        send(&conn,"system.hello",&hello_params()).unwrap();Self{conn:Arc::new(Mutex::new(Some(conn))),transition:Arc::new(Mutex::new(()))}
+        send(&conn,"system.hello",&hello_params()).unwrap();Self{conn:Arc::new(Mutex::new(Some(conn))),background:Arc::new(Mutex::new(HashMap::new())),transition:Arc::new(Mutex::new(()))}
     }
     pub(crate) fn pin_local(&self)->Result<Self,String>{
         let conn=self.conn.lock().map_err(|e|e.to_string())?.as_ref().cloned().ok_or("Connect to this PC first")?;
         if conn.target.is_some(){return Err("The terminal runs on this PC. Select This PC before opening a shell.".into())}
         if !conn.alive.load(Ordering::Relaxed){return Err("This PC's Agent is disconnected".into())}
-        Ok(Self{conn:Arc::new(Mutex::new(Some(conn))),transition:self.transition.clone()})
+  Ok(Self{conn:Arc::new(Mutex::new(Some(conn))),background:self.background.clone(),transition:self.transition.clone()})
     }
     pub(crate) fn terminal_rpc(&self, params: Value) -> Result<Value,String> {
         let conn=self.conn.lock().map_err(|e|e.to_string())?.as_ref().cloned().ok_or("Connect to the Agent first")?;
@@ -266,19 +273,28 @@ pub async fn agent_rpc(
     params: Option<Value>,
     connection_id: Option<String>,
 ) -> Result<Value, Value> {
-    let conn = state
-        .conn
-        .lock()
-        .expect("conn")
-        .as_ref()
-        .cloned()
-        .ok_or_else(|| rpc_error("NOT_CONNECTED", "connect to an Agent first".into()))?;
+    let conn = state.connection_for_id(connection_id.as_deref())
+        .ok_or_else(|| rpc_error("STALE_CONNECTION", "The requested Agent connection is closed.".into()))?;
     validate_route(&conn,connection_id.as_deref(),&method,params.as_ref())?;
     tauri::async_runtime::spawn_blocking(move || {
         send(&conn, &method, &params.unwrap_or_else(|| json!({})))
     })
     .await
     .map_err(|e| rpc_error("TRANSPORT", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn agent_disconnect(state: State<'_, AgentState>, remote_coding:State<'_,crate::remote_coding::RemoteCodingState>, remote_shell:State<'_,crate::remote_shell::RemoteShellState>, connection_id: String) {
+    let _transition=state.lock_transition().expect("transition");
+    let foreground_match=state.conn.lock().expect("conn").as_ref().is_some_and(|c|c.connection_id==connection_id);
+    if foreground_match {
+        remote_shell.close();
+        remote_coding.close();
+        let mut foreground=state.conn.lock().expect("conn");
+        if let Some(conn)=foreground.take(){conn.close();}
+        return;
+    }
+    if let Some(conn)=state.background.lock().expect("background connections").remove(&connection_id){conn.close();}
 }
 
 /// Which socket the window is on, or nothing. For the status line.
@@ -350,8 +366,22 @@ mod tests {
         assert!(validate_route(&conn,Some("current"),"system.status",None).is_ok());
         assert_eq!(hello_for(&conn)["actor"],"human:ssh-app");
         for(method,params)in [("terminal.session",json!({})),("terminal.run",json!({"command":"id"})),("actions.plan",json!({"steps":[{"tool":"terminal.run","args":{"command":"id"}}]}))]{assert_eq!(validate_route(&conn,Some("current"),method,Some(&params)).unwrap_err()["code"],"LOCAL_TERMINAL_ONLY");}
-        let state=AgentState{conn:Arc::new(Mutex::new(Some(Arc::new(conn)))),transition:Arc::new(Mutex::new(()))};
+        let state=AgentState{conn:Arc::new(Mutex::new(Some(Arc::new(conn)))),background:Arc::new(Mutex::new(HashMap::new())),transition:Arc::new(Mutex::new(()))};
         assert!(state.pin_local().is_err());
+    }
+
+    #[test]
+    fn foreground_and_background_connections_route_only_by_exact_id(){
+        let make=|id:&str|{
+            let (stream,_peer)=UnixStream::pair().unwrap();
+            Arc::new(Conn{write:Mutex::new(stream),next_id:AtomicU64::new(1),waiters:Arc::new(Mutex::new(HashMap::new())),path:PathBuf::from(id),alive:Arc::new(AtomicBool::new(true)),connection_id:id.into(),target:None,tunnel:Mutex::new(None)})
+        };
+        let foreground=make("foreground");let background=make("background");
+        let state=AgentState{conn:Arc::new(Mutex::new(Some(foreground))),background:Arc::new(Mutex::new(HashMap::from([("background".into(),background)]))),transition:Arc::new(Mutex::new(()))};
+        assert_eq!(state.connection_for_id(Some("foreground")).unwrap().connection_id,"foreground");
+        assert_eq!(state.connection_for_id(Some("background")).unwrap().connection_id,"background");
+        assert!(state.connection_for_id(Some("other")).is_none());
+        assert!(state.connection_for_id(None).is_none());
     }
 
     #[test]

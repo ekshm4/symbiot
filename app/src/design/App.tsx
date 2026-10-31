@@ -22,6 +22,7 @@ import MonitoringSettings from './settings/MonitoringSettings';
 import { observeActNowAlerts } from './desktopNoticeTracker';
 import { sendGenericDesktopNotice } from './desktopNotifications';
 import {loadMachines,saveMachines,targetKey,LOCAL,type MachineTarget,type SavedMachine} from './machines';
+import {BackgroundListening,loadListenPreferences,saveListenPreferences,isListening,type ListenPreferences,type ListenState} from './listening';
 import { loadSettings, saveSettings, type Settings } from './settings/config';
 import { redact } from './settings/redact';
 import { complete, assistantLabel, type ChatMessage } from './settings/connection';
@@ -55,6 +56,8 @@ export default class App extends React.Component<AppProps, AppState> {
     private mounted = false;
     private knownAlertIds: Set<string> | null = null;
     private noticeAgentId = "";
+    private listenPrefs:ListenPreferences=loadListenPreferences();
+    private background?:BackgroundListening;
     private chatTarget: MachineTarget = this.props.runtime.target;
     private terminalEpoch?:number;
     terminal?:TerminalController;
@@ -103,6 +106,8 @@ export default class App extends React.Component<AppProps, AppState> {
     }
     componentDidMount() {
         this.mounted = true;
+        this.props.runtime.setListening(isListening(this.listenPrefs,this.props.runtime.target));
+        if(this.props.runtime.native){this.background=new BackgroundListening(()=>{if(this.mounted)this.forceUpdate();});this.background.sync(this.state.machines,this.props.runtime.target,this.listenPrefs);}
         if(hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh(),this.props.runtime.snapshot.target?.kind==='ssh'?this.props.runtime.snapshot.connectionIdentity?.id:undefined);this.setState({termNative:{error:'',alternate:false}});}
         this.runtimeOff = this.props.runtime.onChange(() => {
             const snapshot = this.props.runtime.snapshot;
@@ -149,12 +154,15 @@ export default class App extends React.Component<AppProps, AppState> {
         if (this.state.screen === 'home')
             this.countUp();
     }
-    componentWillUnmount() { saveChat(this.chatTarget, this.state.msgs); this.mounted = false; this.runtimeOff?.(); this.aiAbort?.abort(); this.terminalAiAbort?.abort(); this.terminal?.dispose(); this.aiRequest++; clearInterval(this.tick); clearInterval(this.live); clearInterval(this.typer); clearTimeout(this.vpT); document.removeEventListener('keydown', this.onKey); document.removeEventListener('pointerdown', this.onDown); cancelAnimationFrame(this.gRaf); cancelAnimationFrame(this.cuRaf); }
+    componentWillUnmount() { saveChat(this.chatTarget, this.state.msgs); this.mounted = false; this.background?.stop(); this.runtimeOff?.(); this.aiAbort?.abort(); this.terminalAiAbort?.abort(); this.terminal?.dispose(); this.aiRequest++; clearInterval(this.tick); clearInterval(this.live); clearInterval(this.typer); clearTimeout(this.vpT); document.removeEventListener('keydown', this.onKey); document.removeEventListener('pointerdown', this.onDown); cancelAnimationFrame(this.gRaf); cancelAnimationFrame(this.cuRaf); }
     private notifyNewActNow(snapshot: Snapshot) {
+        if(!snapshot.listening)return;
         const observed=observeActNowAlerts({agentId:this.noticeAgentId,ids:this.knownAlertIds},snapshot.agentId,snapshot.alerts.state==='ready'?snapshot.alerts.value:[],snapshot.alerts.state==='ready');
         this.noticeAgentId=observed.tracker.agentId;this.knownAlertIds=observed.tracker.ids;
         if(localStorage.getItem('symbiot.desktop-notices-enabled')!=='true'||observed.newCount===0)return;
-        void sendGenericDesktopNotice().catch(()=>{});
+        const target=snapshot.target??LOCAL;
+        const name=target.kind==='local'?'This PC':this.state.machines.find((m:SavedMachine)=>targetKey(m.target)===targetKey(target))?.name??target.host;
+        void sendGenericDesktopNotice(name).catch(()=>{});
     }
     componentDidUpdate(pp: any) {
         const p = this.props;
@@ -207,16 +215,31 @@ export default class App extends React.Component<AppProps, AppState> {
         this.cuRaf = requestAnimationFrame(step);
     }
     go(screen: any) { this.cancelConnectedAsk(); this.setState({ screen, palOpen: false }); }
-    saveMachines = (machines:SavedMachine[]) => {this.setState({machines:saveMachines(machines)});};
+    saveMachines = (machines:SavedMachine[]) => {const saved=saveMachines(machines);for(const old of this.state.machines as SavedMachine[])if(!saved.some(m=>m.id===old.id))delete this.listenPrefs[targetKey(old.target)];try{saveListenPreferences(this.listenPrefs);}catch{}this.setState({machines:saved},()=>this.background?.sync(saved,this.props.runtime.target,this.listenPrefs));};
+    listenState = (target:MachineTarget):ListenState => {
+        const enabled=isListening(this.listenPrefs,target);
+        if(targetKey(target)===targetKey(this.props.runtime.target))return {enabled,connection:this.state.snapshot.connection==='connected'?'connected':this.state.snapshot.connection==='connecting'?'connecting':'unavailable',gap:this.state.snapshot.recoveryGap,error:this.state.snapshot.error};
+        return {...(this.background?.state(target)??{connection:'idle',gap:false,error:''}),enabled};
+    };
+    toggleListening = (target:MachineTarget) => {
+        const key=targetKey(target),enabled=!isListening(this.listenPrefs,target);
+        this.listenPrefs={...this.listenPrefs,[key]:enabled};
+        try{saveListenPreferences(this.listenPrefs);}catch{this.toastType('error','Could not save listening preference');}
+        if(key===targetKey(this.props.runtime.target)){if(enabled){this.noticeAgentId='';this.knownAlertIds=null;}this.props.runtime.setListening(enabled);}
+        this.background?.sync(this.state.machines,this.props.runtime.target,this.listenPrefs);
+        this.forceUpdate();
+    };
     selectMachine = async (target:MachineTarget) => {
         if(this.state.termNative?.session?.active||this.state.termBusy||this.state.termAiBusy||this.state.planBusy)throw Error('Finish the running command, AI response or action before changing machines.');
+        this.noticeAgentId='';this.knownAlertIds=null;
         this.cancelConnectedAsk();this.terminalAiAbort?.abort();
         saveChat(this.chatTarget, this.state.msgs);
         this.chatTarget=target;
         coding.selectConnection(null);
         this.terminal?.dispose();this.terminal=undefined;
         this.setState({machineOpen:false,confirm:null,msgs:loadChat(target),termAi:[],termQ:'',termError:'',workspace:null,codingPermissionMode:'ask',termMode:'command',termNative:{error:'',alternate:false},globeScope:null,tSel:'',gSel:'',treeSelection:null,alertId:'',planSel:'',cvNodes:[],cvEdges:[]});
-        try {await this.props.runtime.selectTarget(target);}
+        this.background?.sync(this.state.machines,target,this.listenPrefs,this.state.snapshot.connection==='connected'?this.props.runtime.target:undefined);
+        try {await this.props.runtime.selectTarget(target,isListening(this.listenPrefs,target));}
         finally {if(hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh(),target.kind==='ssh'?this.props.runtime.snapshot.connectionIdentity?.id:undefined);this.forceUpdate();}}
     };
     updateSettings = (value: Settings): boolean => {
@@ -618,10 +641,10 @@ export default class App extends React.Component<AppProps, AppState> {
         this.pIdxC = pIdx;
         const palItems = palF.map((p: any, i: any) => ({ ...p, mask: IC(p.icon), bg: i === pIdx ? 'var(--gray-3)' : 'transparent', hover: () => this.setState({ pIdx: i }) }));
         // status
-        const cap = { label: snap.connection === 'connected' ? snap.status?.capture === 'paused' ? 'Paused' : 'Capturing' : snap.connection === 'connecting' ? 'Connecting' : 'Disconnected', c: TONE[snap.connection === 'connected' ? 'success' : 'warning'], ping: 'none', metrics: snap.connection === 'connected' ? 'net ' + fmt(snap.status?.latency?.net_ms) + 'ms · proc ' + fmt(snap.status?.latency?.proc_ms) + 'ms' : snap.error || 'connecting…' };
-        const bm = snap.connection !== 'connected' || snap.status?.capture === 'paused';
+        const cap = { label: snap.connection === 'connected' ? !snap.listening?'Not listening':snap.status?.capture === 'paused' ? 'Paused' : 'Capturing' : snap.connection === 'connecting' ? 'Connecting' : 'Disconnected', c: TONE[snap.connection === 'connected'&&snap.listening ? 'success' : 'warning'], ping: 'none', metrics: snap.connection === 'connected' ? !snap.listening?'Desktop updates stopped · Agent still records':'net ' + fmt(snap.status?.latency?.net_ms) + 'ms · proc ' + fmt(snap.status?.latency?.proc_ms) + 'ms' : snap.error || 'connecting…' };
+        const bm = snap.connection !== 'connected' || !snap.listening || snap.status?.capture === 'paused';
         const hostKeyProblem = (snap.target??LOCAL).kind === 'ssh' && isHostKeyVerificationFailure(snap.error);
-        const banner = { c: TONE.warning, mask: IC('info'), text: hostKeyProblem ? 'SSH identity needs verification. Review the trusted host key before reconnecting.' : snap.connection !== 'connected' ? (snap.error || 'Connecting to the Agent…') + (snap.lastSeen ? ' Last snapshot at ' + this.fmt(snap.lastSeen) + '.' : '') : 'Capture is paused. Nothing new is being recorded.', cta: hostKeyProblem ? 'Review SSH identity' : snap.connection !== 'connected' ? 'Retry' : 'Resume', act: hostKeyProblem ? () => this.go('settings') : snap.connection !== 'connected' ? this.props.runtime.retry : () => this.propose('Resume capture', [{tool:'capture.resume',args:{}}]) };
+        const banner = { c: TONE.warning, mask: IC('info'), text: hostKeyProblem ? 'SSH identity needs verification. Review the trusted host key before reconnecting.' : snap.connection !== 'connected' ? (snap.error || 'Connecting to the Agent…') + (snap.lastSeen ? ' Last snapshot at ' + this.fmt(snap.lastSeen) + '.' : '') : !snap.listening?'This desktop is not listening. The Agent keeps recording locally; displayed observations are the last snapshot.':'Capture is paused. Nothing new is being recorded.', cta: hostKeyProblem ? 'Review SSH identity' : snap.connection !== 'connected' ? 'Retry' : !snap.listening?'Start listening':'Resume', act: hostKeyProblem ? () => this.go('settings') : snap.connection !== 'connected' ? this.props.runtime.retry : !snap.listening?()=>this.toggleListening(snap.target??LOCAL):() => this.propose('Resume capture', [{tool:'capture.resume',args:{}}]) };
         const demos: any[] = [];
         const activeTarget=snap.target??LOCAL;
         const choose=(target:MachineTarget)=>void this.selectMachine(target).catch(e=>this.toastType('error','Machine connection failed',{description:errorText(e)}));
@@ -642,10 +665,10 @@ export default class App extends React.Component<AppProps, AppState> {
         return {
             ...pagesModels(this),
             isSettings: scr === 'settings', openSettings: () => this.go('settings'), navHighlightOpacity: scr === 'settings' ? 0 : 1,
-            settingsPanel: scr === 'settings' ? <SettingsPanel monitoring={<MonitoringSettings snapshot={snap} target={activeTarget} machines={s.machines} native={this.props.runtime.native} rpc={this.props.runtime.rpc} geoDirectory={s.geoDirectory??''} onGeoDirectory={value=>this.setState({geoDirectory:value})} onSaveMachines={this.saveMachines} onConnect={this.selectMachine} onRetry={this.props.runtime.retry} onPickHome={()=>this.setState({screen:'globe',pickingHome:true,gView:'Map'})} onPropose={this.propose} />} settings={s.settings} onChange={this.updateSettings} onClearChat={() => { this.cancelConnectedAsk(); clearInterval(this.typer); saveChat(this.chatTarget, []); this.setState({ msgs: [] }); }} /> : null,
+            settingsPanel: scr === 'settings' ? <SettingsPanel monitoring={<MonitoringSettings snapshot={snap} target={activeTarget} machines={s.machines} native={this.props.runtime.native} rpc={this.props.runtime.rpc} geoDirectory={s.geoDirectory??''} onGeoDirectory={value=>this.setState({geoDirectory:value})} onSaveMachines={this.saveMachines} onConnect={this.selectMachine} onListen={this.toggleListening} listenState={this.listenState} onRetry={this.props.runtime.retry} onPickHome={()=>this.setState({screen:'globe',pickingHome:true,gView:'Map'})} onPropose={this.propose} />} settings={s.settings} onChange={this.updateSettings} onClearChat={() => { this.cancelConnectedAsk(); clearInterval(this.typer); saveChat(this.chatTarget, []); this.setState({ msgs: [] }); }} /> : null,
             assistantModelLabel: assistantLabel(s.settings), aiBusy: s.aiBusy, stopAI: this.cancelConnectedAsk,
             assistantPrivacyLabel: s.settings.assistant.enabled ? 'AI questions sent to ' + (s.settings.endpoints.find(endpoint => endpoint.id === s.settings.assistant.endpointId)?.name || 'selected endpoint') : activeTarget.kind==='ssh'?'Monitoring '+activeTarget.host+' over encrypted SSH':'127.0.0.1 only · nothing leaves this machine',
-            homeTitle: snap.connection !== 'connected' ? 'Agent not connected' : actNow ? actNow + ' things need you' : snap.status?.capture === 'paused' ? 'Capture is paused' : 'Monitoring '+snap.hostname,
+            homeTitle: snap.connection !== 'connected' ? 'Agent not connected' : !snap.listening?'Not listening to '+snap.hostname : actNow ? actNow + ' things need you' : snap.status?.capture === 'paused' ? 'Capture is paused' : 'Monitoring '+snap.hostname,
             noNeedsText: snap.alerts.state !== 'ready' ? 'Alert status is unavailable.' : 'No open alerts in the loaded window.',
             endpointCount: EP.length, flaggedEndpoints: EP.filter(e => e.status === 'flagged').length, processCount: TREE.length,
             signedCount: tree.groups.size, processWatch: snap.alerts.value.filter(a=>['open','acknowledged'].includes(a.alert.status)).length, geoNote: 'Lines connect this computer to observed endpoints; they are not measured network routes. Locations are approximate. Local-network and unknown locations stay in the list.',

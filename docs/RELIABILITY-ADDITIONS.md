@@ -181,6 +181,16 @@ Vitest fixtures cover these cases; the twelve client tests and App typecheck
 pass. A late reply after a mere pause remains valid. The pre-handshake and saturated-socket cases are covered across the new tools.
 Unterminated JSON-RPC frames now stop at the 4 MiB cap and are discarded on disconnect, including a nine-write socket fixture with no side effects. Complete-frame disconnect fixtures now cover all fourteen current reads without event/audit mutation and all nine current direct writes with durable state plus audit where admission succeeds. The covered writes are content import, inventory admission, saved vulnerability-review admission, file reconcile, file stop, Docker reconcile, Docker stop, saved Config Check review, and named lookup update. Docker reconcile uses a controlled local Engine socket fixture and a fresh socket read verifies its saved inventory and audit. A framed authorized-read matrix covers all fourteen current reads. Mid-flight desktop-to-package failure evidence remains pending.
 
+The desktop SSH acceptance fixture now includes a test-only relay that receives
+the completed `lookups.list` or `lookups.update` reply from the Agent and then
+closes before delivering it to the desktop tunnel. The new native test checks
+the lost read, reconnects to confirm unchanged lookup state, then loses a
+completed write reply and reconnects to inspect its saved revision and audit
+record. This is not yet passing package acceptance: the migrated workspace's
+Cargo cache lacks `reqwest` and its restricted network cannot resolve
+crates.io, so the native and package runs have not completed here. P12 remains
+partial until that test passes against a freshly built package.
+
 ## P13 post-effect outcome persistence
 
 The action executor used to ignore a failed post-effect reconciliation write and

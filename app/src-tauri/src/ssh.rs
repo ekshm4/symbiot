@@ -324,6 +324,29 @@ mod live_tests {
         io::{BufRead, BufReader, Write},
         os::unix::net::UnixStream,
     };
+
+    fn rpc(
+        stream: &mut UnixStream,
+        reader: &mut BufReader<UnixStream>,
+        id: u64,
+        method: &str,
+        params: serde_json::Value,
+    ) -> serde_json::Value {
+        writeln!(stream, "{}", serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})).unwrap();
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).unwrap() > 0, "Agent reply missing for {method}");
+        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["id"], id);
+        reply
+    }
+
+    fn connected(tunnel: &Tunnel) -> (UnixStream, BufReader<UnixStream>) {
+        let stream = UnixStream::connect(&tunnel.socket).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        let reader = BufReader::new(stream.try_clone().unwrap());
+        (stream, reader)
+    }
+
     #[test]
     #[ignore = "explicit local SSH fixture required; run tools/dev/check-ssh.py"]
     fn real_ssh_relay_reaches_an_independent_agent_and_rejects_changed_host_keys() {
@@ -377,5 +400,81 @@ mod live_tests {
             Tunnel::start_with(&target, &fixture.join("ssh-bad"), &remote).is_err(),
             "a changed host key must fail closed"
         );
+    }
+
+    #[test]
+    #[ignore = "explicit local SSH fixture required; run tools/dev/check-ssh.py"]
+    fn packaged_agent_reply_loss_over_ssh_keeps_write_inspectable() {
+        let fixture = PathBuf::from(std::env::var("SYMBIOT_TEST_SSH_FIXTURE").expect("run check-ssh.py"));
+        let config: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture.join("fixture.json")).unwrap()).unwrap();
+        let target = SshTarget {
+            host: "127.0.0.1".into(),
+            user: config["user"].as_str().unwrap().into(),
+            port: config["port"].as_u64().unwrap() as u16,
+        };
+        let remote = format!(
+            "{} --relay --socket {}",
+            config["daemon"].as_str().unwrap(),
+            fixture.join("state/symbiotd.sock").display()
+        );
+
+        for (kind, tool, args) in [
+            ("read", "lookups.list", serde_json::json!({})),
+            ("write", "lookups.update", serde_json::json!({
+                "name":"p12_ssh_reply_loss", "kind":"ip", "values":["203.0.113.9"]
+            })),
+        ] {
+            let tunnel = Tunnel::start_with(&target, &fixture.join(format!("ssh-fault-{kind}")), &remote)
+                .expect("authenticated fault-injection SSH relay");
+            let socket = tunnel.socket.clone();
+            let (mut stream, mut reader) = connected(&tunnel);
+            assert!(rpc(&mut stream, &mut reader, 1, "system.hello", serde_json::json!({
+                "protocol":"1.0", "actor":"human:ssh-app"
+            }))["result"].is_object());
+            writeln!(stream, "{}", serde_json::json!({
+                "jsonrpc":"2.0", "id":2, "method":"tools.call",
+                "params":{"tool":tool,"args":args}
+            })).unwrap();
+            let mut lost = String::new();
+            assert_eq!(reader.read_line(&mut lost).unwrap(), 0,
+                "{tool} reply must be lost at the SSH boundary");
+            assert!(fixture.join(format!("fault-{kind}.marker")).is_file(),
+                "{tool} reply must reach the test proxy before it is dropped");
+            drop(reader);
+            drop(stream);
+            drop(tunnel);
+            assert!(!socket.exists(), "the disconnected tunnel must remove its local socket");
+            if kind == "read" {
+                let control = Tunnel::start_with(&target, &fixture.join("ssh-good"), &remote)
+                    .expect("reconnect after lost read reply");
+                let (mut stream, mut reader) = connected(&control);
+                rpc(&mut stream, &mut reader, 1, "system.hello", serde_json::json!({
+                    "protocol":"1.0", "actor":"human:ssh-app"
+                }));
+                let lists = rpc(&mut stream, &mut reader, 2, "tools.call", serde_json::json!({
+                    "tool":"lookups.list", "args":{}
+                }));
+                assert_eq!(lists["result"]["revision"], 0,
+                    "a lost read reply must not change the Agent's lookup state");
+            }
+        }
+
+        let tunnel = Tunnel::start_with(&target, &fixture.join("ssh-good"), &remote)
+            .expect("reconnect to packaged Agent");
+        let (mut stream, mut reader) = connected(&tunnel);
+        rpc(&mut stream, &mut reader, 1, "system.hello", serde_json::json!({
+            "protocol":"1.0", "actor":"human:ssh-app"
+        }));
+        let lists = rpc(&mut stream, &mut reader, 2, "tools.call", serde_json::json!({
+            "tool":"lookups.list", "args":{}
+        }));
+        assert_eq!(lists["result"]["revision"], 1,
+            "do not retry an unknown write; inspect the Agent's saved state");
+        assert!(lists["result"]["lists"].as_array().unwrap().iter().any(|list|
+            list["name"] == "p12_ssh_reply_loss" && list["kind"] == "ip" && list["count"] == 1));
+        let audit = rpc(&mut stream, &mut reader, 3, "audit.query", serde_json::json!({"limit":100}));
+        assert!(audit["result"]["items"].as_array().unwrap().iter().any(|entry|
+            entry["kind"] == "lookups.update" && entry["subject"] == "p12_ssh_reply_loss"));
     }
 }

@@ -13,6 +13,30 @@ function connection() {
 }
 afterEach(() => vi.useRealTimers());
 describe('replacement runtime', () => {
+    it('keeps the Agent connected while listening is off and catches up on resume', async () => {
+        const c=connection(),subscribe=vi.spyOn(c.client,'subscribe'),r=new AppRuntime(async()=>c.client,true);
+        r.setListening(false);r.start();
+        await vi.waitFor(()=>expect(r.snapshot.connection).toBe('connected'));
+        expect(subscribe).not.toHaveBeenCalled();
+        expect(c.rpc.mock.calls.some(([method])=>method==='events.query')).toBe(false);
+        r.setListening(true);
+        await vi.waitFor(()=>expect(r.snapshot.events.state).toBe('ready'));
+        expect(subscribe).toHaveBeenCalledOnce();
+        expect(r.snapshot.events.value.map(row=>row.event.id)).toEqual(['a']);
+        r.setListening(false);const before=c.rpc.mock.calls.length;
+        await r.refresh();expect(c.rpc.mock.calls).toHaveLength(before);
+        expect(r.snapshot.connection).toBe('connected');
+        r.stop();
+    });
+    it('marks an unrecoverable event gap after listening resumes',async()=>{
+        const c=connection(),r=new AppRuntime(async()=>c.client,true);r.start();
+        await vi.waitFor(()=>expect(r.snapshot.events.value.map(row=>row.event.id)).toEqual(['a']));
+        r.setListening(false);
+        c.rpc.mockImplementation(async(method:string)=>method==='system.status'?status:method==='events.query'?{items:[event('d',4)]}:method==='tools.list'?{tools:[]}:{items:[]});
+        r.setListening(true);
+        await vi.waitFor(()=>expect(r.snapshot.events.value.some(row=>row.event.id==='d')).toBe(true));
+        expect(r.snapshot.recoveryGap).toBe(true);r.stop();
+    });
     it('loads observations and never replaces missing values with demo records', async () => { const c = connection(), r = new AppRuntime(async () => c.client, true); r.start(); await vi.waitFor(() => expect(r.snapshot.events.state).toBe('ready')); expect(r.snapshot.hostname).toBe('real-host'); expect(r.snapshot.events.value[0].process?.name).toBe('observed-program'); expect(dataModel(r.snapshot).EP).toEqual([]); expect(dataModel(r.snapshot).HOME).toBeNull(); r.stop(); });
     it('retains the last complete inventory when a partial generation arrives', async () => {
         const c = connection();

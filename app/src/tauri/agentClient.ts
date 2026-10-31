@@ -44,6 +44,7 @@ export interface TauriAgentOptions {
   /** An explicit socket path. Without one the Rust side tries its candidates. */
   socket?: string;
   ssh?: {host:string;user:string;port:number};
+  background?: boolean;
   propagateErrors?: boolean;
 }
 
@@ -62,7 +63,7 @@ export async function connectTauriAgent(
       agent?: { id?: string; hostname?: string; version?: string };
       role?: "owner" | "viewer";
       connection?: {id:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string};
-    }>("agent_connect", { socket: opts.socket ?? null, ...(opts.ssh?{ssh:opts.ssh}:{}) });
+    }>("agent_connect", { socket: opts.socket ?? null, background: opts.background ?? false, ...(opts.ssh?{ssh:opts.ssh}:{}) });
     return new TauriAgentClient(hello);
   } catch (error) {
     if(opts.propagateErrors)throw error;
@@ -80,6 +81,7 @@ export class TauriAgentClient implements AgentClient {
   private current: AgentStatus = OFFLINE;
   private statusCbs = new Set<(s: AgentStatus) => void>();
   private poll: ReturnType<typeof setInterval> | null = null;
+  private statusPollMs = STATUS_POLL_MS;
   /** Subscription id → the batch handler that asked for it. */
   private subs = new Map<string, (items: unknown[], dropped: number) => void>();
   private unlisteners: (() => void)[] = [];
@@ -122,7 +124,7 @@ export class TauriAgentClient implements AgentClient {
     });
 
     void this.refresh();
-    this.poll = setInterval(() => void this.refresh(), STATUS_POLL_MS);
+    this.poll = setInterval(() => void this.refresh(), this.statusPollMs);
   }
 
   /**
@@ -186,6 +188,13 @@ export class TauriAgentClient implements AgentClient {
   onStatus(cb: (s: AgentStatus) => void): () => void {
     this.statusCbs.add(cb);
     return () => this.statusCbs.delete(cb);
+  }
+
+  setStatusPollInterval(ms: number): void {
+    if (this.disposed) return;
+    this.statusPollMs = ms;
+    if (this.poll) clearInterval(this.poll);
+    this.poll = setInterval(() => void this.refresh(), ms);
   }
 
   async queryEvents(q: EventQuery): Promise<Page<SymbiotEvent>> {
@@ -295,5 +304,6 @@ export class TauriAgentClient implements AgentClient {
     this.disposed = true;
     this.revision++;
     this.statusCbs.clear();
+    if (this.connectionId) void invoke('agent_disconnect', { connectionId: this.connectionId }).catch(() => {});
   }
 }

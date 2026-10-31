@@ -8,6 +8,7 @@ export type Rpc = (method: string, params?: object) => Promise<any>;
 export interface Connection extends AgentClient {
     rpc: Rpc;
     dispose(): void;
+    setStatusPollInterval?(ms:number):void;
 }
 export interface Resource<T> {
     value: T;
@@ -18,6 +19,7 @@ export interface Resource<T> {
 export interface InventoryMeta { generation: string; observed_at: string; completeness: "complete" | "incomplete"; skipped_unreadable: number; item_count: number; stale: boolean; }
 export interface Snapshot {
     connection: 'connecting' | 'connected' | 'offline';
+    listening: boolean;
     target?: MachineTarget;
     connectionEpoch?: number;
     hostname: string;
@@ -54,7 +56,7 @@ export interface Snapshot {
 }
 export function resource<T>(value: T): Resource<T> { return { value, state: 'loading', error: '', updated: null }; }
 export function initialSnapshot(): Snapshot {
-    return { connection: 'connecting', hostname: 'this machine', agentId: '', connectionIdentity:null, status: null, error: '', lastSeen: null, dropped: 0, recoveryGap: false,
+    return { connection: 'connecting', listening:true, hostname: 'this machine', agentId: '', connectionIdentity:null, status: null, error: '', lastSeen: null, dropped: 0, recoveryGap: false,
         tools: resource([]), events: resource([]), alerts: resource([]), destinations: resource([]), rollups: resource([]), tree: resource([]), treeMeta: resource(null),
         rules: resource([]), plans: resource([]), reconciliation:resource([]), audit: resource([]), clients: resource([]), config: resource({}), traffic:resource({}), requests:resource([]), policies:resource([]), learning:resource({}), labels:resource({}), terminal:resource({}), checkpoints:resource([]), canvas:resource({}), scope:resource({items:[]}), chain: null };
 }
@@ -99,6 +101,8 @@ export class AppRuntime {
     private listeners = new Set<() => void>();
     private connection: Connection | null = null;
     private disposers: (() => void)[] = [];
+    private eventOff?: () => void;
+    private listening = true;
     private retryTimer?: ReturnType<typeof setTimeout>;
     private pollTimer?: ReturnType<typeof setTimeout>;
     private epoch = 0;
@@ -118,17 +122,26 @@ export class AppRuntime {
     start() { if (!this.stopped)
         return; this.stopped = false; void this.open(); }
     stop() { this.stopped = true; this.epoch++; clearTimeout(this.retryTimer); clearTimeout(this.pollTimer); this.cleanup(); }
-    private cleanup() { for (const off of this.disposers.splice(0))
+    private cleanup() { this.eventOff?.();this.eventOff=undefined;for (const off of this.disposers.splice(0))
         off(); this.connection?.dispose(); this.connection = null; }
+    setListening(enabled:boolean) {
+        if(this.listening===enabled)return;
+        this.listening=enabled;this.patch({listening:enabled});
+        this.connection?.setStatusPollInterval?.(enabled?1000:30000);
+        if(!enabled){clearTimeout(this.pollTimer);this.eventOff?.();this.eventOff=undefined;return;}
+        if(this.connection&&this.snapshot.connection==='connected'){
+            const epoch=this.epoch;this.subscribeEvents(epoch);void this.refresh(epoch).then(()=>{if(!this.stopped&&epoch===this.epoch&&this.listening)this.schedule(epoch);});
+        }
+    }
     retry = () => { if (this.stopped)
         return; clearTimeout(this.retryTimer); clearTimeout(this.pollTimer); this.cleanup(); void this.open(); };
-    async selectTarget(target:MachineTarget) {
+    async selectTarget(target:MachineTarget, listening=true) {
         if(!this.native)throw Error('Remote computers use SSH in the desktop app.');
         if(this.mutations.size)throw Error('Wait for the current action before changing machines.');
-        if(targetKey(target)===targetKey(this.target)&&this.snapshot.connection==='connected')return;
+        if(targetKey(target)===targetKey(this.target)&&this.snapshot.connection==='connected'){this.setListening(listening);return;}
         this.epoch++;clearTimeout(this.retryTimer);clearTimeout(this.pollTimer);this.cleanup();
-        this.target=target;this.sequence=0;this.processScope=null;this.scopeEpoch++;this.polling=false;
-        this.snapshot={...initialSnapshot(),target,hostname:target.kind==='ssh'?target.host:'this machine'};this.publish();
+        this.target=target;this.listening=listening;this.sequence=0;this.processScope=null;this.scopeEpoch++;this.polling=false;
+        this.snapshot={...initialSnapshot(),listening,target,hostname:target.kind==='ssh'?target.host:'this machine'};this.publish();
         if(!this.stopped)await this.open();
         if(this.snapshot.connection==='offline')throw Error(this.snapshot.error);
     }
@@ -144,6 +157,7 @@ export class AppRuntime {
             if (!connection)
                 throw new Error('No Agent socket is reachable. Start symbiotd, then retry.');
             this.connection = connection;
+            connection.setStatusPollInterval?.(this.listening?1000:30000);
             const status = await connection.rpc('system.status');
             if (this.stopped || epoch !== this.epoch)
                 return;
@@ -162,21 +176,24 @@ export class AppRuntime {
                 }
                 this.patch({ status: s, lastSeen: Date.now() });
             }));
-            this.disposers.push(connection.subscribe('events', null, (items, dropped) => {
-                if (this.stopped || epoch !== this.epoch)
-                    return;
-                this.acceptEvents(items as SymbiotEvent[]);
-                if (dropped)
-                    this.patch({ dropped: this.snapshot.dropped + dropped, recoveryGap: true });
-            }));
-            await this.refresh(epoch);
-            if (!this.stopped && epoch === this.epoch)
-                this.schedule(epoch);
+            if(this.listening){
+                this.subscribeEvents(epoch);
+                await this.refresh(epoch);
+                if (!this.stopped && epoch === this.epoch && this.listening)this.schedule(epoch);
+            }
         }
         catch (e) {
             if (epoch === this.epoch && !this.stopped)
                 this.failed(e);
         }
+    }
+    private subscribeEvents(epoch:number){
+        if(this.eventOff||!this.connection||!this.listening)return;
+        this.eventOff=this.connection.subscribe('events',null,(items,dropped)=>{
+            if(this.stopped||epoch!==this.epoch||!this.listening)return;
+            this.acceptEvents(items as SymbiotEvent[]);
+            if(dropped)this.patch({dropped:this.snapshot.dropped+dropped,recoveryGap:true});
+        });
     }
     private failed(error: unknown) {
         this.epoch++;
@@ -191,7 +208,7 @@ export class AppRuntime {
     private schedule(epoch: number) {
         this.pollTimer = setTimeout(async () => {
             await this.refresh(epoch);
-            if (!this.stopped && epoch === this.epoch)
+            if (!this.stopped && epoch === this.epoch && this.listening)
                 this.schedule(epoch);
         }, 3000);
     }
@@ -212,7 +229,7 @@ export class AppRuntime {
         this.patch({ events: { value: mergeEvents(this.snapshot.events.value, valid), state: 'ready', error: '', updated: Date.now() } });
     }
     async refresh(epoch = this.epoch) {
-        if (this.polling || !this.connection || this.snapshot.connection !== 'connected')
+        if (!this.listening || this.polling || !this.connection || this.snapshot.connection !== 'connected')
             return;
         this.polling = true;
         const call = this.connection.rpc;
@@ -221,11 +238,11 @@ export class AppRuntime {
         const load = async (key: keyof Snapshot, fn: () => Promise<any>, map = (v: any) => v.items ?? []) => {
             try {
                 const reply = await fn();
-                if (epoch !== this.epoch || this.stopped || (key==='scope' && scopeEpoch!==this.scopeEpoch))
+                if (epoch !== this.epoch || this.stopped || !this.listening || (key==='scope' && scopeEpoch!==this.scopeEpoch))
                     return;
                 if (key === 'events') {
                     const rows = reply.items ?? [];
-                    if (rows.length === 1000 && this.sequence && Math.min(...rows.map((e: SymbiotEvent) => e.event.sequence)) > this.sequence + 1)
+                    if (rows.length && this.sequence && Math.min(...rows.map((e: SymbiotEvent) => e.event.sequence)) > this.sequence + 1)
                         this.patch({ recoveryGap: true });
                     this.acceptEvents(rows);
                 }
@@ -249,7 +266,7 @@ export class AppRuntime {
                 }
             }
             catch (e) {
-                if (epoch !== this.epoch || this.stopped || (key==='scope' && scopeEpoch!==this.scopeEpoch))
+                if (epoch !== this.epoch || this.stopped || !this.listening || (key==='scope' && scopeEpoch!==this.scopeEpoch))
                     return;
                 const prior = this.snapshot[key] as Resource<unknown>;
                 this.patch({ [key]: { ...prior, state: unavailable(e) ? 'unavailable' : 'error', error: errorText(e) } });

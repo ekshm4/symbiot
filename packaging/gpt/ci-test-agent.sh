@@ -61,7 +61,10 @@ printf '%s\n' \
         symbiot@127.0.0.1 '/usr/lib/symbiot-gpt/symbiot-coding-helper --stdio' \
     | tee /tmp/release-coding-check
 test "$(wc -l < /tmp/release-coding-check)" -eq 6
-! grep -q '"ok":false' /tmp/release-coding-check
+if grep -q '"ok":false' /tmp/release-coding-check; then
+    echo 'The installed coding helper returned an error' >&2
+    exit 1
+fi
 test ! -e /home/symbiot/coding-ci/proof.txt
 
 # A human SSH login shell remains available under the same account.

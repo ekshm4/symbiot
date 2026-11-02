@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 def command(*args,cwd=None):
-    return subprocess.check_output(['rtk', 'proxy', *map(str,args)], text=True,cwd=cwd)
+    return subprocess.check_output([*map(str,args)], text=True,cwd=cwd)
 
 def runtime_dependencies(binaries):
     # Resolve SONAMEs and symbol-version requirements through Debian's package

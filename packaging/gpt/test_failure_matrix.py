@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def command(*args):
-    return subprocess.run(['rtk', 'proxy', *map(str, args)], check=True,
+    return subprocess.run([*map(str, args)], check=True,
                           capture_output=True, text=True)
 
 
@@ -72,7 +72,7 @@ def main(deb):
         config.write_text('')
         state = fixture / 'state'
         log = (fixture / 'daemon.log').open('w')
-        agent = subprocess.Popen(['rtk', 'proxy', str(daemon), '--gpt', '--dev',
+        agent = subprocess.Popen([str(daemon), '--gpt', '--dev',
                                   '--config', str(config)],
                                  cwd=ROOT / 'agent/symbiotd',
                                  env={**os.environ, 'SYMBIOT_DEV_DIR': str(state),

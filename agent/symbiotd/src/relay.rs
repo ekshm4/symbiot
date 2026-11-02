@@ -30,7 +30,9 @@ pub fn run(path: &Path) -> io::Result<()> {
     io::stdout().flush()?;
     std::thread::spawn(move || {
         let _ = pump(io::stdin().lock(), &input);
-        let _ = input.shutdown(std::net::Shutdown::Both);
+        // A finite SSH input may end immediately after a request. Keep the
+        // read half open until the Agent has sent its response.
+        let _ = input.shutdown(std::net::Shutdown::Write);
     });
     let result = pump(&stream, io::stdout().lock());
     let _ = shutdown.shutdown(std::net::Shutdown::Both);

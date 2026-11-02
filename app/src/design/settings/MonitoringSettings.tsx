@@ -4,9 +4,9 @@ import type {ListenState} from '../listening';
 import MachinesPanel from '../MachinesPanel';
 import CaptureSources from './CaptureSources';
 import ConfigPreview from './ConfigPreview';
-import EvidenceExport from './EvidenceExport';
+import EvidenceExport from './EvidenceExportPanel';
 import NoticePreferences from './NoticePreferences';
-import PortableBackup from './PortableBackup';
+import PortableBackup from './PortableBackupPanel';
 
 interface Props {
   snapshot: Snapshot;

@@ -9,7 +9,7 @@ version=${1:?Ubuntu version required}
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config libssl-dev dpkg-dev python3 zstd
+apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config libssl-dev dpkg-dev python3 zstd git
 curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 export PATH="/root/.cargo/bin:$PATH"
 rustup toolchain install nightly --profile minimal --component rust-src

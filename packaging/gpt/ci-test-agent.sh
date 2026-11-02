@@ -21,10 +21,15 @@ bash /release/install-agent.sh --key "$(cat /tmp/release-test-key.pub)" --deb "$
 test "$(wc -l < /home/symbiot/.ssh/authorized_keys)" -eq 1
 
 for attempt in 1 2 3 4 5; do
-    ssh-keyscan -T 2 -p 22 127.0.0.1 2>/dev/null > /tmp/release-known-hosts && [[ -s /tmp/release-known-hosts ]] && break
+    if ssh-keyscan -T 2 -p 22 127.0.0.1 2>/dev/null > /tmp/release-known-hosts && [[ -s /tmp/release-known-hosts ]]; then
+        break
+    fi
+    if [[ $attempt -eq 5 ]]; then
+        echo 'SSH host key was not available after five attempts' >&2
+        exit 1
+    fi
     sleep 1
 done
-test -s /tmp/release-known-hosts
 ssh -F /dev/null -i /tmp/release-test-key -o IdentitiesOnly=yes -o BatchMode=yes \
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/tmp/release-known-hosts \
     symbiot@127.0.0.1 'id -nG; test -S /run/symbiot-gpt/symbiotd.sock && echo socket-ok; symbiot-gpt status' \

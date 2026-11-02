@@ -29,7 +29,8 @@ Architecture: any
 Description: Standalone monitoring Agent
 ''')
         output=command('dpkg-shlibdeps','-O',*map(lambda p:Path(p).resolve(),binaries),cwd=work)
-    lines=[line.removeprefix('shlibs:Depends=') for line in output.splitlines() if line.startswith('shlibs:Depends=')]
+    prefix='shlibs:Depends='
+    lines=[line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
     if len(lines)!=1 or not lines[0] or 'libc6' not in lines[0]:
         raise ValueError('cannot determine Agent runtime dependencies')
     return lines[0]

@@ -37,12 +37,13 @@ ssh -F /dev/null -i /tmp/release-test-key -o IdentitiesOnly=yes -o BatchMode=yes
 grep -q symbiot-gpt /tmp/release-ssh-check
 grep -q socket-ok /tmp/release-ssh-check
 
-# Exercise the installed stdio relay, including its Agent handshake.
+# Exercise the installed stdio relay, including its Agent handshake. The
+# relay stays open for subscriptions, so the probe stops it after five seconds.
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"client":"release-test","actor":"human:ssh-app","client_version":"0.1.0","protocol":"1.0","features":[]}}' \
-    | timeout 15 ssh -F /dev/null -i /tmp/release-test-key -o IdentitiesOnly=yes \
+    | timeout 5 ssh -F /dev/null -i /tmp/release-test-key -o IdentitiesOnly=yes \
         -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/tmp/release-known-hosts \
         symbiot@127.0.0.1 '/usr/lib/symbiot-gpt/symbiotd --relay' \
-    | tee /tmp/release-relay-check
+    | tee /tmp/release-relay-check || [[ $? -eq 124 ]]
 grep -q '"id":1' /tmp/release-relay-check
 grep -q '"result"' /tmp/release-relay-check
 

@@ -3,7 +3,7 @@ import * as D3 from 'd3';
 import * as TopoJSON from 'topojson-client';
 import * as DS from './vendor/design-system';
 import { renderView } from './View';
-import { windowControl, hasNativeTerminal } from './desktop';
+import { windowControl, hasNativeTerminal, isWindowsDesktop } from './desktop';
 import {TerminalController} from './terminalController';
 import * as coding from '../services/coding';
 import * as codingTask from '../services/coding/task';
@@ -292,7 +292,7 @@ export default class App extends React.Component<AppProps, AppState> {
     }
     saveCanvas() { const nodes=this.state.cvNodes.map((n:Row)=>({id:n.id,name:n.name,...(this.state.pos['canvas:'+n.id]??{x:n.x,y:n.y})}));void this.propose('Save Canvas event routing',[{tool:'canvas.save',args:{graph:{nodes,edges:this.state.cvEdges}}}]); }
     async openWorkspace(path: string) {
-        if(!hasNativeTerminal()){this.setState({termError:'Coding workspaces require the desktop app.'});return;}
+        if(!hasNativeTerminal()){this.setState({termError:isWindowsDesktop()?'Coding workspaces are not available in the Windows monitoring desktop.':'Coding workspaces require the desktop app.'});return;}
         const remote=this.state.snapshot.target?.kind==='ssh';
         const connectionId=remote?this.state.snapshot.connectionIdentity?.id:null;
         const activeConnectionId=this.state.snapshot.connectionIdentity?.id??null;
@@ -349,6 +349,7 @@ export default class App extends React.Component<AppProps, AppState> {
         if(!command.trim())return;
         if(intent==='ai'){void this.terminalAsk(command);return;}
         if(intent==='plan'||intent==='build'){void this.codingTask(command,intent);return;}
+        if(isWindowsDesktop()){this.setState({termError:'Terminal commands are not available in the Windows monitoring desktop.'});return;}
         if(this.state.snapshot.target?.kind==='ssh'&&!this.terminal){this.setState({termError:'Remote SSH shell requires the desktop app.'});return;}
         if(this.terminalSubmitting||this.state.confirm||this.state.snapshot.terminal.value.items?.some((c:Row)=>c.state==='running'))return;
         this.terminalSubmitting=true;this.setState({termBusy:true,termError:'',termMode:'command'});
@@ -361,6 +362,7 @@ export default class App extends React.Component<AppProps, AppState> {
         finally{this.terminalSubmitting=false;if(this.mounted)this.setState({termBusy:false});}
     }
     async reviewTerminalCommand(command:string){
+        if(isWindowsDesktop()){this.setState({termError:'Terminal commands are not available in the Windows monitoring desktop.'});return;}
         if(this.state.snapshot.target?.kind==='ssh'){this.setState({termError:'Select This PC before reviewing a terminal command.'});return;}
         try {const session=this.terminal?await this.terminal.ready():null;await this.propose('Review AI-suggested command',[{tool:'terminal.run',args:{command,...(session?{native_session:session.id}:{})}}],undefined,'copilot_draft');}
         catch(e){this.setState({termError:errorText(e)})}

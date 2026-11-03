@@ -14,6 +14,8 @@
     "check:bridge": "node --experimental-strip-types src/dev/bridge-check.ts",
     "app:dev": "../tools/dev/app.sh dev",
     "app:build": "../tools/dev/app.sh build",
+    "app:dev:windows": "tauri dev",
+    "app:build:windows": "tauri build --bundles nsis",
     "live": "node ../tools/dev/run.mjs",
     "live:browser": "node ../tools/dev/run.mjs --browser",
     "test:e2e": "playwright test"

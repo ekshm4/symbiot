@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::ptr;
 use windows_sys::Win32::Security::Credentials::{
-    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW,
+    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_MAX_CREDENTIAL_BLOB_SIZE,
     CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
 };
 
@@ -21,11 +21,17 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn target(id: &str) -> Vec<u16> {
-    format!("Symbiot:AI:{id}").encode_utf16().chain([0]).collect()
+    format!("Symbiot:AI:{id}")
+        .encode_utf16()
+        .chain([0])
+        .collect()
 }
 
 fn vault_error() -> String {
-    format!("Windows Credential Manager failed: {}", std::io::Error::last_os_error())
+    format!(
+        "Windows Credential Manager failed: {}",
+        std::io::Error::last_os_error()
+    )
 }
 
 fn read(id: &str) -> Result<Option<BoundSecret>, String> {
@@ -45,10 +51,12 @@ fn read(id: &str) -> Result<Option<BoundSecret>, String> {
     // CredFree. Copy into an owned value before releasing the API allocation.
     let result = unsafe {
         let item = &*raw;
-        if item.CredentialBlobSize > 12_000 || item.CredentialBlob.is_null() {
+        if item.CredentialBlobSize > CRED_MAX_CREDENTIAL_BLOB_SIZE || item.CredentialBlob.is_null()
+        {
             Err("The saved API key is invalid. Replace it in Settings.".to_string())
         } else {
-            let bytes = std::slice::from_raw_parts(item.CredentialBlob, item.CredentialBlobSize as usize);
+            let bytes =
+                std::slice::from_raw_parts(item.CredentialBlob, item.CredentialBlobSize as usize);
             serde_json::from_slice(bytes)
                 .map_err(|_| "The saved API key is invalid. Replace it in Settings.".to_string())
         }
@@ -66,8 +74,19 @@ pub async fn set(id: &str, url: &str, kind: &str, key: &str) -> Result<(), Strin
         return Err("Enter an API key smaller than 8 KiB.".into());
     }
     let target = target(id);
-    let mut blob = serde_json::to_vec(&BoundSecret { url: url.into(), kind: kind.into(), key: key.into() })
-        .map_err(|_| "Could not prepare the API key for Credential Manager.")?;
+    let mut blob = serde_json::to_vec(&BoundSecret {
+        url: url.into(),
+        kind: kind.into(),
+        key: key.into(),
+    })
+    .map_err(|_| "Could not prepare the API key for Credential Manager.")?;
+    if blob.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE as usize {
+        blob.fill(0);
+        return Err(
+            "The API key and endpoint URL exceed Windows Credential Manager's 2.5 KiB limit."
+                .into(),
+        );
+    }
     let mut credential = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
         TargetName: target.as_ptr() as *mut u16,
@@ -78,15 +97,24 @@ pub async fn set(id: &str, url: &str, kind: &str, key: &str) -> Result<(), Strin
     };
     // SAFETY: all pointers remain valid for the synchronous call and Windows
     // copies the target/blob into the user's vault.
-    let result = if unsafe { CredWriteW(&mut credential, 0) } == 0 { Err(vault_error()) } else { Ok(()) };
+    let result = if unsafe { CredWriteW(&mut credential, 0) } == 0 {
+        Err(vault_error())
+    } else {
+        Ok(())
+    };
     blob.fill(0);
     result
 }
 
 pub async fn lookup(id: &str, url: &str, kind: &str) -> Result<Option<String>, String> {
-    let Some(secret) = read(id)? else { return Ok(None) };
+    let Some(secret) = read(id)? else {
+        return Ok(None);
+    };
     if secret.url != url || secret.kind != kind {
-        return Err("This endpoint changed since its API key was saved. Enter the key again in Settings.".into());
+        return Err(
+            "This endpoint changed since its API key was saved. Enter the key again in Settings."
+                .into(),
+        );
     }
     Ok(Some(secret.key))
 }

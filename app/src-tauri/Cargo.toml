@@ -28,8 +28,13 @@ libc = "0.2"
 symbiot-network = { path = "network" }
 symbiot-coding-core = { path = "../coding-core" }
 tauri-plugin-notification = "2"
-zbus = "5.19"
 tokio = { version = "1", features = ["time"] }
+
+[target.'cfg(unix)'.dependencies]
+zbus = "5.19"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
 
 [profile.release]
 strip = true

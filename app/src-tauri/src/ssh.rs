@@ -1,6 +1,7 @@
 //! Encrypted SSH stdio transport to a fixed Agent relay command. No forwarded
 //! TCP port, remote arbitrary command field or password storage is introduced.
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -111,6 +112,7 @@ impl SshTarget {
         args
     }
 }
+#[cfg(unix)]
 fn pump(mut from: impl Read, mut to: impl Write) -> std::io::Result<()> {
     let mut buffer = [0u8; 8192];
     loop {
@@ -125,6 +127,7 @@ fn pump(mut from: impl Read, mut to: impl Write) -> std::io::Result<()> {
         to.flush()?;
     }
 }
+#[cfg(unix)]
 pub struct Tunnel {
     child: Child,
     directory: PathBuf,
@@ -132,6 +135,7 @@ pub struct Tunnel {
     errors: Arc<Mutex<Vec<u8>>>,
     stopped: Arc<AtomicBool>,
 }
+#[cfg(unix)]
 impl Drop for Tunnel {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Relaxed);
@@ -141,6 +145,7 @@ impl Drop for Tunnel {
         let _ = fs::remove_dir(&self.directory);
     }
 }
+#[cfg(unix)]
 impl Tunnel {
     pub fn diagnostics(&self) -> String {
         self.errors
@@ -354,6 +359,7 @@ mod tests {
     }
 }
 #[cfg(test)]
+#[cfg(unix)]
 mod live_tests {
     use super::*;
     use std::{

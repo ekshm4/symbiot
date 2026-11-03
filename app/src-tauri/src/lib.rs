@@ -14,14 +14,26 @@
 //! What IS here is the part Tauri cannot decide: closing means two different
 //! things (behaviour 5), and hiding needs somewhere to come back from.
 
+#[cfg(unix)]
+pub mod agent;
+#[cfg(windows)]
+#[path = "agent_windows.rs"]
 pub mod agent;
 pub mod ssh;
+#[cfg(unix)]
 pub mod coding;
 pub use symbiot_coding_core::{sandbox, workspace};
+#[cfg(unix)]
 pub mod terminal;
+#[cfg(unix)]
 pub mod remote_coding;
+#[cfg(unix)]
 pub mod remote_shell;
 pub mod ai;
+#[cfg(unix)]
+mod credentials;
+#[cfg(windows)]
+#[path = "credentials_windows.rs"]
 mod credentials;
 use tauri::{
     image::Image,
@@ -96,6 +108,7 @@ fn reveal<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+#[cfg(unix)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -128,6 +141,24 @@ pub fn run() {
             coding::service::coding_undo_warning,
             terminal::term_open, terminal::term_run, terminal::term_input,
             terminal::term_resize, terminal::term_poll, terminal::term_close,
+        ])
+        .run(tauri::generate_context!())
+        .expect("the Symbiot window could not start");
+}
+
+#[cfg(windows)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            install_tray(app.handle())?;
+            Ok(())
+        })
+        .manage(agent::AgentState::default())
+        .invoke_handler(tauri::generate_handler![
+            window_close,
+            endpoint_request, credential_set, credential_has, credential_delete,
+            agent::agent_connect, agent::agent_disconnect, agent::agent_rpc, agent::agent_socket,
         ])
         .run(tauri::generate_context!())
         .expect("the Symbiot window could not start");

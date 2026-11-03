@@ -32,3 +32,4 @@ jobs:
         working-directory: app
       - run: cargo test --locked --manifest-path app/src-tauri/Cargo.toml -p symbiot-network
       - run: cargo check --locked --manifest-path app/coding-core/Cargo.toml
+      - run: cargo check --locked --manifest-path app/src-tauri/Cargo.toml -p symbiot-app

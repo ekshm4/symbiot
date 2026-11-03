@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 const RELAY: &str = "/usr/lib/symbiot-gpt/symbiotd --relay";
-const WINDOWS_RELAY: &str = r"C:\ProgramData\Symbiot\bin\symbiot-relay.exe --stdio";
+const WINDOWS_RELAY: &str = r"C:\ProgramData\Symbiot\bin\symbiotd-windows.exe --relay";
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentPlatform {

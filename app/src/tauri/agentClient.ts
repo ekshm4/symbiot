@@ -43,7 +43,7 @@ interface Push {
 export interface TauriAgentOptions {
   /** An explicit socket path. Without one the Rust side tries its candidates. */
   socket?: string;
-  ssh?: {host:string;user:string;port:number};
+  ssh?: {host:string;user:string;port:number;platform?:'linux'|'windows'};
   background?: boolean;
   propagateErrors?: boolean;
 }
@@ -60,7 +60,7 @@ export async function connectTauriAgent(
 ): Promise<TauriAgentClient | null> {
   try {
     const hello = await invoke<{
-      agent?: { id?: string; hostname?: string; version?: string };
+      agent?: { id?: string; hostname?: string; version?: string; platform?: "linux" | "windows" };
       role?: "owner" | "viewer";
       connection?: {id:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string};
     }>("agent_connect", { socket: opts.socket ?? null, background: opts.background ?? false, ...(opts.ssh?{ssh:opts.ssh}:{}) });
@@ -73,7 +73,7 @@ export async function connectTauriAgent(
 
 export class TauriAgentClient implements AgentClient {
   readonly id: string;
-  readonly info: { hostname: string; version: string; role: "owner" | "viewer"; connection?: {id?:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string} };
+  readonly info: { hostname: string; version: string; role: "owner" | "viewer"; platform?: "linux" | "windows"; connection?: {id?:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string} };
 
   private disposed = false;
   private connectionClosed = false;
@@ -89,7 +89,7 @@ export class TauriAgentClient implements AgentClient {
   private revision = 0;
 
   constructor(hello: {
-    agent?: { id?: string; hostname?: string; version?: string };
+    agent?: { id?: string; hostname?: string; version?: string; platform?: "linux" | "windows" };
     role?: "owner" | "viewer";
     connection?: {id:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string};
   }) {
@@ -99,6 +99,7 @@ export class TauriAgentClient implements AgentClient {
       hostname: hello.agent?.hostname ?? "this machine",
       version: hello.agent?.version ?? "unknown",
       role: hello.role ?? "owner",
+      platform: hello.agent?.platform,
       connection: hello.connection,
     };
 

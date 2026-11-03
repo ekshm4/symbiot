@@ -23,6 +23,7 @@ export interface Snapshot {
     target?: MachineTarget;
     connectionEpoch?: number;
     hostname: string;
+    platform?: 'linux' | 'windows';
     agentId: string;
     connectionIdentity: {id?:string;kind:string;address:string;host_key_verification?:string;verification_detail?:string} | null;
     status: AgentStatus | null;
@@ -166,7 +167,7 @@ export class AppRuntime {
                 this.snapshot = initialSnapshot();
             }
             this.retryDelay = 1000;
-            this.patch({ connection: 'connected', target:this.target, connectionEpoch:epoch, hostname: connection.info.hostname, agentId: connection.id, connectionIdentity:connection.info.connection??null, status, lastSeen: Date.now(), error: '' });
+            this.patch({ connection: 'connected', target:this.target, connectionEpoch:epoch, hostname: connection.info.hostname, platform:connection.info.platform??(this.target.kind==='ssh'?this.target.platform??'linux':undefined), agentId: connection.id, connectionIdentity:connection.info.connection??null, status, lastSeen: Date.now(), error: '' });
             this.disposers.push(connection.onStatus(s => {
                 if (this.stopped || epoch !== this.epoch)
                     return;
@@ -350,7 +351,7 @@ export async function defaultRuntime(): Promise<AppRuntime> {
     return new AppRuntime(async target => {
         if (native) {
             const { connectTauriAgent } = await import('../tauri/agentClient');
-            return connectTauriAgent({propagateErrors:true,...(target.kind==='ssh'?{ssh:{host:target.host,user:target.user,port:target.port}}:{})});
+            return connectTauriAgent({propagateErrors:true,...(target.kind==='ssh'?{ssh:{host:target.host,user:target.user,port:target.port,platform:target.platform??'linux'}}:{})});
         }
         const base = import.meta.env.VITE_SYMBIOT_BRIDGE;
         if (!base)

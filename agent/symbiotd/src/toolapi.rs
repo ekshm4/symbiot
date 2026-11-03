@@ -1358,7 +1358,7 @@ fn dispatch(
                 json!({
                     "protocol": PROTOCOL,
                     "agent": {"id": svc.agent_id, "hostname": svc.hostname,
-                              "version": svc.version},
+                              "version": svc.version, "platform": "linux"},
                     "role": "owner",
                     "features": ["subscriptions"],
                     "remote_operator_enabled": false
@@ -1368,6 +1368,7 @@ fn dispatch(
         "system.ping" => ok(id, json!({"pong": true})),
         "system.status" => {
             let mut status = svc.health.status();
+            status["platform"] = json!("linux");
             let st = svc.write.lock().expect("write");
             status["geo"] = crate::geo::status();
             status["capabilities"] = crate::capabilities::report();

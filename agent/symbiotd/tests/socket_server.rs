@@ -201,6 +201,18 @@ fn hello(s: &mut UnixStream) -> Value {
     read_line(s).expect("a hello reply")
 }
 
+#[test]
+fn hello_and_status_identify_the_linux_platform() {
+    let r = start("platform");
+    let mut c = connect(&r);
+    let greeting = hello(&mut c);
+    assert_eq!(greeting["result"]["agent"]["platform"], "linux");
+    send_line(&mut c, &json!({"jsonrpc":"2.0","id":1,"method":"system.status","params":{}}));
+    let status = read_line(&c).expect("status reply");
+    assert_eq!(status["result"]["platform"], "linux");
+    assert!(status["result"]["capabilities"]["sources"].is_array());
+}
+
 // ----------------------------------------------------------- dispatch rules
 
 #[test]

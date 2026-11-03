@@ -195,7 +195,14 @@ fn connect_sync<R:Runtime>(app:AppHandle<R>,state:&AgentState,terminal:&crate::t
    let handle=app.clone();let generation=conn.connection_id.clone();std::thread::spawn(move||pump(handle,read,waiters,alive,generation));
    let mut hello=send(&conn,"system.hello",&hello_for(&conn)).map_err(|e|{
     if let Some(tunnel)=conn.tunnel.lock().ok().and_then(|t|t.as_ref().map(|v|v.diagnostics())){rpc_error("SSH",format!("SSH could not reach the remote Agent. Check that symbiot-gpt-agent is running, the SSH account belongs to symbiot-gpt, and the installed Agent relay command is allowed. {tunnel}"))}else{e}
-   })?;decorate(&mut hello,&conn);
+   })?;
+   if let Some(target)=conn.target.as_ref(){
+    // Older Linux Agents omit platform. An explicit Windows target must identify
+    // itself; a saved OS never silently follows a different Agent after reuse.
+    let actual=hello.pointer("/agent/platform").and_then(Value::as_str).unwrap_or("linux");
+    if actual!=target.platform_name(){return Err(rpc_error("PLATFORM_MISMATCH",format!("This saved computer is {}, but the Agent reports {actual}. Check its operating system in Settings.",target.platform_name())))}
+   }
+   decorate(&mut hello,&conn);
    if background { state.background.lock().expect("background connections").insert(conn.connection_id.clone(),conn); }
    else { if let Some(old)=guard.as_mut().expect("foreground guard").replace(conn){old.close();} }
    return Ok(hello)
@@ -362,7 +369,7 @@ mod tests {
         assert_eq!(validate_route(&conn,Some("previous"),"actions.confirm",None).unwrap_err()["code"],"STALE_CONNECTION");
         assert!(validate_route(&conn,None,"system.status",None).is_err());
         assert!(validate_route(&conn,Some("current"),"system.status",None).is_ok());
-        conn.target=Some(crate::ssh::SshTarget{host:"server".into(),user:"owner".into(),port:22});
+        conn.target=Some(crate::ssh::SshTarget{host:"server".into(),user:"owner".into(),port:22,platform:crate::ssh::AgentPlatform::Linux});
         assert!(validate_route(&conn,Some("current"),"system.status",None).is_ok());
         assert_eq!(hello_for(&conn)["actor"],"human:ssh-app");
         for(method,params)in [("terminal.session",json!({})),("terminal.run",json!({"command":"id"})),("actions.plan",json!({"steps":[{"tool":"terminal.run","args":{"command":"id"}}]}))]{assert_eq!(validate_route(&conn,Some("current"),method,Some(&params)).unwrap_err()["code"],"LOCAL_TERMINAL_ONLY");}

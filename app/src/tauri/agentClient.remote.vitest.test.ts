@@ -6,12 +6,13 @@ import {connectTauriAgent} from './agentClient';
 beforeEach(()=>{
  vi.useFakeTimers();mocks.invoke.mockReset();mocks.listen.mockReset();mocks.events.clear();
  mocks.listen.mockImplementation(async(name:string,cb:any)=>{mocks.events.set(name,cb);if(name==='symbiot://push')mocks.push=cb;return vi.fn()});
- mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office-agent',hostname:'office'},connection:{id:'generation-2',kind:'ssh',address:'owner@office:22'}}:args?.method==='events.subscribe'?{subscription:'sub-1'}:{capture:'capturing'});
+ mocks.invoke.mockImplementation(async(command:string,args:any)=>command==='agent_connect'?{agent:{id:'office-agent',hostname:'office',platform:'linux'},connection:{id:'generation-2',kind:'ssh',address:'owner@office:22'}}:args?.method==='events.subscribe'?{subscription:'sub-1'}:{capture:'capturing'});
 });
 afterEach(()=>vi.useRealTimers());
 it('pins every request to the connection returned by native SSH setup',async()=>{
  const ssh={host:'office',user:'owner',port:22};const client=await connectTauriAgent({ssh,propagateErrors:true});
  expect(mocks.invoke).toHaveBeenCalledWith('agent_connect',{socket:null,background:false,ssh});
+ expect(client!.info.platform).toBe('linux');
  await client!.rpc('actions.confirm',{plan:'office-plan'});
  expect(mocks.invoke).toHaveBeenCalledWith('agent_rpc',{method:'actions.confirm',params:{plan:'office-plan'},connectionId:'generation-2'});
  client!.dispose();await expect(client!.rpc('system.status')).rejects.toMatchObject({code:'STALE_CONNECTION'});

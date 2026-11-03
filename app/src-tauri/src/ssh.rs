@@ -14,14 +14,36 @@ use std::{
     time::{Duration, Instant},
 };
 const RELAY: &str = "/usr/lib/symbiot-gpt/symbiotd --relay";
+const WINDOWS_RELAY: &str = r"C:\ProgramData\Symbiot\bin\symbiot-relay.exe --stdio";
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentPlatform {
+    #[default]
+    Linux,
+    Windows,
+}
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SshTarget {
     pub host: String,
     pub user: String,
     pub port: u16,
+    #[serde(default)]
+    pub platform: AgentPlatform,
 }
 impl SshTarget {
+    pub fn platform_name(&self) -> &'static str {
+        match self.platform {
+            AgentPlatform::Linux => "linux",
+            AgentPlatform::Windows => "windows",
+        }
+    }
+    pub fn relay_command(&self) -> &'static str {
+        match self.platform {
+            AgentPlatform::Linux => RELAY,
+            AgentPlatform::Windows => WINDOWS_RELAY,
+        }
+    }
     pub fn validate(&self) -> Result<(), String> {
         if self.host.is_empty()
             || self.host.len() > 253
@@ -54,7 +76,7 @@ impl SshTarget {
     pub(crate) fn args(&self, remote_command: &str) -> Vec<String> {
         vec![
             "-F".into(),
-            "/dev/null".into(),
+            if cfg!(windows) { "NUL" } else { "/dev/null" }.into(),
             "-T".into(),
             "-o".into(),
             "BatchMode=yes".into(),
@@ -132,7 +154,7 @@ impl Tunnel {
             .unwrap_or_default()
     }
     pub fn start(target: &SshTarget) -> Result<Self, String> {
-        Self::start_with(target, Path::new("ssh"), RELAY)
+        Self::start_with(target, Path::new("ssh"), target.relay_command())
     }
     fn start_with(
         target: &SshTarget,
@@ -249,7 +271,7 @@ mod tests {
     use super::*;
     #[test]
     fn interactive_shell_keeps_strict_host_verification_and_fixed_command() {
-        let target=SshTarget{host:"example.test".into(),user:"symbiot".into(),port:2222};
+        let target=SshTarget{host:"example.test".into(),user:"symbiot".into(),port:2222,platform:AgentPlatform::Linux};
         let args=target.shell_args();
         assert!(args.iter().any(|v|v=="-tt"));
         assert!(!args.iter().any(|v|v=="-T"));
@@ -269,7 +291,8 @@ mod tests {
             assert!(SshTarget {
                 host: host.into(),
                 user: "owner".into(),
-                port: 22
+                port: 22,
+                platform: AgentPlatform::Linux,
             }
             .validate()
             .is_err());
@@ -278,7 +301,8 @@ mod tests {
             assert!(SshTarget {
                 host: "server".into(),
                 user: user.into(),
-                port: 22
+                port: 22,
+                platform: AgentPlatform::Linux,
             }
             .validate()
             .is_err());
@@ -287,11 +311,22 @@ mod tests {
             assert!(SshTarget {
                 host: host.into(),
                 user: "owner".into(),
-                port: 22
+                port: 22,
+                platform: AgentPlatform::Linux,
             }
             .validate()
             .is_ok());
         }
+    }
+    #[test]
+    fn saved_linux_targets_default_to_existing_relay_and_windows_is_fixed() {
+        let linux: SshTarget = serde_json::from_value(serde_json::json!({"host":"server","user":"owner","port":22})).unwrap();
+        assert_eq!(linux.platform, AgentPlatform::Linux);
+        assert_eq!(linux.relay_command(), RELAY);
+        let windows: SshTarget = serde_json::from_value(serde_json::json!({"host":"server","user":"owner","port":22,"platform":"windows"})).unwrap();
+        assert_eq!(windows.relay_command(), WINDOWS_RELAY);
+        assert_eq!(windows.args(windows.relay_command()).last().map(String::as_str), Some(WINDOWS_RELAY));
+        assert!(serde_json::from_value::<SshTarget>(serde_json::json!({"host":"server","user":"owner","port":22,"platform":"other"})).is_err());
     }
     #[test]
     fn only_the_fixed_relay_runs_and_host_verification_is_required() {
@@ -299,6 +334,7 @@ mod tests {
             host: "server".into(),
             user: "owner".into(),
             port: 2222,
+            platform: AgentPlatform::Linux,
         }
         .args(RELAY);
         for option in [
@@ -358,6 +394,7 @@ mod live_tests {
             host: "127.0.0.1".into(),
             user: config["user"].as_str().unwrap().into(),
             port: config["port"].as_u64().unwrap() as u16,
+            platform: AgentPlatform::Linux,
         };
         let remote = format!(
             "{} --relay --socket {}",
@@ -412,6 +449,7 @@ mod live_tests {
             host: "127.0.0.1".into(),
             user: config["user"].as_str().unwrap().into(),
             port: config["port"].as_u64().unwrap() as u16,
+            platform: AgentPlatform::Linux,
         };
         let remote = format!(
             "{} --relay --socket {}",

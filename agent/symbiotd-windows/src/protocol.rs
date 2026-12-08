@@ -331,26 +331,56 @@ fn failure(id: Value, code: &str, message: &str) -> Value {
 }
 
 fn process_tree(state: &Snapshot, id: &str) -> Value {
-    let children: HashMap<u32, Vec<&Process>> = {
-        let mut map: HashMap<u32, Vec<&Process>> = HashMap::new();
-        for process in &state.processes {
-            map.entry(process.ppid).or_default().push(process);
-        }
-        map
+    let known: HashMap<_, _> = state.processes.iter().map(|p| (p.pid, p)).collect();
+    let parent = |process: &Process| {
+        known.get(&process.ppid).filter(|parent| {
+            process.ppid != 0
+                && process.ppid != process.pid
+                && !matches!((parent.start_ms, process.start_ms),
+                    (Some(parent_start), Some(start)) if parent_start > start)
+        })
     };
-    let known: HashSet<u32> = state.processes.iter().map(|p| p.pid).collect();
-    fn node(process: &Process, children: &HashMap<u32, Vec<&Process>>, depth: usize) -> Value {
-        json!({"pid":process.pid,"start_ms":process.start_ms,"identity_available":process.start_ms.is_some(),
-            "name":process.name,"description":"Windows process snapshot",
-            "children":if depth < 64 { children.get(&process.pid).map(|kids|kids.iter()
-                .map(|child|node(child,children,depth+1)).collect::<Vec<_>>()).unwrap_or_default() }
-                else {Vec::new()}})
+    let mut children: HashMap<u32, Vec<&Process>> = HashMap::new();
+    let mut roots = Vec::new();
+    for process in &state.processes {
+        if let Some(parent) = parent(process) {
+            children.entry(parent.pid).or_default().push(process);
+        } else {
+            roots.push(process);
+        }
     }
-    let roots: Vec<_> = state
-        .processes
-        .iter()
-        .filter(|p| p.ppid == 0 || !known.contains(&p.ppid) || p.ppid == p.pid)
-        .map(|p| node(p, &children, 0))
+
+    fn node(
+        process: &Process,
+        children: &mut HashMap<u32, Vec<&Process>>,
+        visited: &mut HashSet<u32>,
+        depth: usize,
+    ) -> Option<Value> {
+        if !visited.insert(process.pid) {
+            return None;
+        }
+        // Each tree level adds a JSON object and array. Leave room for the RPC envelope.
+        let nested = if depth < 48 {
+            children
+                .remove(&process.pid)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|child| node(child, children, visited, depth + 1))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        Some(json!({"pid":process.pid,"start_ms":process.start_ms,
+            "identity_available":process.start_ms.is_some(),"name":process.name,
+            "description":"Windows process snapshot","children":nested}))
+    }
+
+    let mut visited = HashSet::new();
+    // Emit processes behind a stale cycle or a depth limit as additional roots.
+    let roots: Vec<_> = roots
+        .into_iter()
+        .chain(&state.processes)
+        .filter_map(|process| node(process, &mut children, &mut visited, 0))
         .collect();
     json!({"items":roots,"process_count":state.processes.len(),"complete":true,
         "observed_at":state.observed_at,"inventory":{"generation":format!("{id}:{}",state.generation),
@@ -405,6 +435,35 @@ fn destinations(state: &Snapshot) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_tree_serializes_idle_deep_and_recycled_processes_once() {
+        let process = |pid, ppid| Process {
+            pid,
+            ppid,
+            name: format!("process-{pid}"),
+            start_ms: Some(u64::from(pid)),
+        };
+        let mut processes = vec![process(0, 0), process(1, 0)];
+        processes.extend((2..90).map(|pid| process(pid, pid - 1)));
+        processes.push(process(100, 101));
+        processes.push(process(101, 100));
+        let state = Snapshot {
+            processes,
+            ..Snapshot::default()
+        };
+        let frame = process_tree(&state, "fixture").to_string();
+        let decoded: Value = serde_json::from_str(&frame).expect("bounded JSON depth");
+        fn collect(nodes: &Value, seen: &mut HashSet<u64>) {
+            for node in nodes.as_array().unwrap() {
+                assert!(seen.insert(node["pid"].as_u64().unwrap()));
+                collect(&node["children"], seen);
+            }
+        }
+        let mut seen = HashSet::new();
+        collect(&decoded["items"], &mut seen);
+        assert_eq!(seen.len(), state.processes.len());
+    }
 
     #[test]
     fn a_client_must_identify_itself_before_reading_and_writes_are_unavailable() {

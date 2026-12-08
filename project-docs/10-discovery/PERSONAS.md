@@ -49,7 +49,8 @@ a "not for v1" persona, it's out, even if it's already specced.
 | **Joe, a non-technical Linux owner** | Very few such people run Linux, and they're hard to reach. The vision's "non-coder installs and is protected" stays as the Simple-mode goal (D-025), but v1 design choices favor Amani. | Keep Simple mode as the default; don't test v1 against Joe. |
 | **Sam, a SOC analyst** | Needs fleets, a central manager and SIEM integrations. That's Wazuh's job, and the central manager is rejected (D-048). | Point them to Wazuh. |
 | **Lovers** (eBPF and terminal enthusiasts) | They love the technology and will mislead feature choices (Cagan ch. 35). Welcome them as testers and contributors, but **don't** count them as validation. | Screened out of charter users (`CHARTER-USERS.md` §3). |
-| **Windows and macOS users** | The Agent is Linux-only (D-015, D-052). | Waitlist tag only. |
+| **Windows 10/11 x64 users** | Windows port approved (D-071). | First usable monitoring release in Phase 2. |
+| **macOS users** | Agent deferred until after v1 (D-052). | Waitlist tag only. |
 
 ## 4. How personas cut scope
 

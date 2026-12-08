@@ -212,7 +212,7 @@ for i, n, s in proposed:
     out.append(f"| {i}{' (new)' if i in newids else ''} | {n} | {shown or '—'} |")
 out += ["", "## Settled in the rebuild", "", "| Decision | Status |", "|---|---|"]
 for i, n, s in entries:
-    if i in ("D-044", "D-048", "D-049", "D-052"):
+    if i in ("D-044", "D-048", "D-049", "D-052", "D-071"):
         out.append(f"| {i} — {n} | {s} |")
 out += ["", "## Suggested order", "",
         "1. Platform and safety basics that most sections rely on: D-015 (platforms), D-017 (no unattended auto-response), D-030, D-032, D-042.",

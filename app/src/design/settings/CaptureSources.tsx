@@ -1,5 +1,6 @@
 import type {AgentStatus, ModuleHealth} from '../../contracts/types';
 const names:Record<string,string>={process:'Programs starting and stopping',network:'Network connections',dns:'DNS lookups',syscall:'Security system calls',file:'File activity',device:'USB, disks and network interfaces'};
+type WindowsSource={status:string;reason?:string};
 type Source={id:string;compiled?:boolean;note?:string};
 type ReportedModule=ModuleHealth & {scan_error?:string;monitor_error?:string;notification_loss_incidents?:number;tcp_source?:string;udp_source?:string;lost_samples?:number;read_failures?:number};
 function explanation(source:Source,module?:ReportedModule):string|undefined {
@@ -16,10 +17,21 @@ export default function CaptureSources({status,connected}:{status:AgentStatus|nu
     const caps=(status as (AgentStatus & {capabilities?:{sources?:Source[]}})|null)?.capabilities;
     const sources=Array.isArray(caps?.sources)?caps.sources:[];
     const modules=status?.modules??[];
+    const windowsCaps=caps as (typeof caps & {process?:WindowsSource;tcp?:WindowsSource});
+    const windowsSources = windowsCaps?.process || windowsCaps?.tcp ? [
+        {id:'process', label:'Process snapshots', report:windowsCaps?.process},
+        {id:'tcp', label:'IPv4 TCP connections', report:windowsCaps?.tcp},
+        ...['UDP connections','DNS lookups','File activity','Device events','Windows Event Log'].map(label=>({id:label,label,report:undefined})),
+    ] : [];
+
     return <section aria-label="Monitoring coverage">
         <p>What Symbiot can currently observe on this computer.</p>
         {!connected&&<p role="status">Agent disconnected. The information below is the last received report.</p>}
-        {!sources.length&&<p>Waiting for the Agent’s capture report.</p>}
+        {!sources.length&&!windowsSources.length&&<p>Waiting for the Agent’s capture report.</p>}
+        {windowsSources.length>0&&<ul>{windowsSources.map(({id,label,report})=><li key={id}>
+            <strong>{label}</strong> · {report && report.status!=='unavailable' ? 'Limited coverage' : 'Unavailable'}
+            <p>{report?.reason ?? 'This source is unavailable in the current Windows Agent.'}</p>
+        </li>)}</ul>}
         <ul style={{listStyle:'none',padding:0,display:'grid',gap:14}}>{sources.map(source=>{
             const module=modules.find((m:ModuleHealth)=>m.id==='capture.'+source.id||(source.id==='process'&&/^capture\.(ebpf_process|process_poll)$/.test(m.id))) as ReportedModule|undefined;
             const state=!module?(!source.compiled?'Not available yet':'Status not reported'):module.enabled===false||module.health==='disabled'?'Off':module.health==='ok'?'Monitoring':module.health==='degraded'?'Limited coverage':'Source unavailable';

@@ -55,3 +55,11 @@ to refresh the Windows operator-group membership, and open Symbiot from Start.
 The bundle contains the two existing installers and publishes after the
 installed smoke job passes. The signed unified installer and combined
 uninstall remain Phase 5 deliverables.
+
+## Workspace navigation
+
+Terminal and Coding Agent have separate entry points. Machines opens the
+selected computer's activity through the existing Agent connection and shows
+workspace shortcuts only where supported. Windows Monitoring displays the
+reported process and IPv4 TCP polling limits and the sources still awaiting
+implementation. Native Windows Terminal and Coding remain Phase 3 work.

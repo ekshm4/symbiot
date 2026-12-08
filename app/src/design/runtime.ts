@@ -270,7 +270,11 @@ export class AppRuntime {
                 if (epoch !== this.epoch || this.stopped || !this.listening || (key==='scope' && scopeEpoch!==this.scopeEpoch))
                     return;
                 const prior = this.snapshot[key] as Resource<unknown>;
-                this.patch({ [key]: { ...prior, state: unavailable(e) ? 'unavailable' : 'error', error: errorText(e) } });
+                const unsupported = unavailable(e);
+                const message = unsupported && this.snapshot.platform === 'windows'
+                    ? 'This feature is unavailable on the connected Windows Agent. See Settings → Monitoring for capture coverage.'
+                    : errorText(e);
+                this.patch({ [key]: { ...prior, state: unsupported ? 'unavailable' : 'error', error: message } });
                 if (key === 'tree' && this.snapshot.treeMeta.value) {
                     const priorMeta = this.snapshot.treeMeta;
                     this.patch({ treeMeta: { ...priorMeta, value: { ...priorMeta.value!, stale: true }, state: 'error', error: errorText(e) } });

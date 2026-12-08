@@ -47,14 +47,14 @@ export default function TerminalView({model:m}:{model:Model}) {
  const tail=m.blocks.map(b=>b.id+':'+b.state+':'+b.output.length).join('|');
  useLayoutEffect(()=>{if(m.busy)following.current=true;if(following.current&&feed.current)feed.current.scrollTop=feed.current.scrollHeight;},[tail,m.busy]);
  useLayoutEffect(()=>{if(!m.nativeActive&&!m.busy&&!m.disabled)entry.current?.focus()},[m.nativeActive,m.busy,m.disabled,m.mode]);
- return <section className="tui" data-fullscreen={m.nativeFullScreen} aria-label="Terminal">
+ return <section className="tui" data-fullscreen={m.nativeFullScreen} aria-label={m.codingView ? "Coding Agent" : "Terminal"}>
   <div className="tui-head" hidden={m.nativeFullScreen}>
-   <h1>Terminal</h1><span className="tui-cwd" title={m.cwd}>{m.cwd}</span>
+   <h1>{m.codingView ? "Coding Agent" : "Terminal"}</h1><span>{m.machine}</span>{m.cwd && <span className="tui-cwd" title={m.cwd}>{m.cwd}</span>}
    <span className="tui-dim">{m.shell}</span>
    <span className="tui-head-end tui-dim">{m.native?'history masked':'secrets masked'}</span>
   </div>
   <div className="tui-feed" hidden={!!m.nativeActive&&!m.isAi} ref={feed} onScroll={e=>{const el=e.currentTarget;following.current=el.scrollHeight-el.scrollTop-el.clientHeight<100}}>
-   {m.empty&&<div className="tui-hints"><p>{m.emptyText}</p><p className="tui-dim">Choose Command to run it, or Ask AI for help.</p></div>}
+   {m.empty&&<div className="tui-hints"><p>{m.emptyText}</p><p className="tui-dim">{m.codingView ? "Open a workspace to plan or review changes." : "Choose Command to run it, or Ask AI for help."}</p></div>}
    {m.blocks.map((b:any)=><article key={b.id} className="tui-turn" data-kind={b.kind} data-state={b.state} data-exit={b.exit_code} aria-label={b.kind==='command'?'Command result':b.kind==='task'?'Coding task':'AI response'}>
     <div className="tui-row tui-turn-head">
      <span aria-hidden="true" className="tui-gutter">{GUTTER[b.kind as keyof typeof GUTTER]??'·'}</span>
@@ -78,13 +78,13 @@ export default function TerminalView({model:m}:{model:Model}) {
   {m.native&&<div className="tui-live" hidden={!m.nativeActive||m.isAi}><div className="tui-live-bar" hidden={m.nativeFullScreen}><span className="tui-dim">running <code>{m.nativeCommand}</code></span><span><button onClick={()=>void m.native?.interrupt()}>Send Ctrl+C</button><button onClick={()=>void m.native?.close()}>Close session</button></span></div><NativeTerminalPane controller={m.native} connected={m.nativeConnected} active={m.nativeActive&&!m.isAi} theme={m.nativeTheme}/></div>}
   {m.nativeFullScreen&&<details className="tui-screen-menu"><summary aria-label="Terminal actions" title="Terminal actions">•••</summary><div><button onClick={()=>m.setMode('ai')}>Ask AI</button><button onClick={()=>void m.native?.interrupt()}>Send Ctrl+C</button><button onClick={()=>void m.native?.close()}>Close session</button></div></details>}
   <div className="tui-composer-wrap" hidden={m.nativeFullScreen}>
-   {m.notice&&<p role="status" className="tui-notice">{m.notice}{m.nativeStarting&&<button className="tui-inline-btn" onClick={()=>void m.native?.close()}>Close session</button>}</p>}
+   {m.notice&&<p role="status" className="tui-notice">{m.notice}{m.windowsDesktop&&<button className="tui-inline-btn" onClick={m.settings}>Open Settings</button>}{m.nativeStarting&&<button className="tui-inline-btn" onClick={()=>void m.native?.close()}>Close session</button>}</p>}
    {(m.error||m.nativeError)&&<p id="terminal-error" role="alert" className="tui-error">{m.error||m.nativeError}</p>}
    <div role="group" aria-label="Terminal input mode" className="tui-mode">
-    <button type="button" aria-pressed={!m.isAi} onClick={()=>m.setMode('command')}>Command</button>
-    <button type="button" aria-pressed={m.mode==='ai'} onClick={()=>m.setMode('ai')}>Ask AI</button>
-    <button type="button" aria-pressed={m.mode==='plan'} onClick={()=>m.setMode('plan')}>Plan</button>
-    <button type="button" aria-pressed={m.mode==='build'} onClick={()=>m.setMode('build')}>Build</button>
+    {!m.codingView && <><button type="button" aria-pressed={!m.isAi} onClick={()=>m.setMode('command')}>Command</button>
+    <button type="button" aria-pressed={m.mode==='ai'} onClick={()=>m.setMode('ai')}>Ask AI</button></>}
+    {m.codingView && <><button type="button" aria-pressed={m.mode==='plan'} onClick={()=>m.setMode('plan')}>Plan</button>
+    <button type="button" aria-pressed={m.mode==='build'} onClick={()=>m.setMode('build')}>Build</button></>}
     <span className="tui-dim">{m.detail}</span>
    </div>
    {(m.mode==='plan'||m.mode==='build')&&<div className="tui-workspace">{m.workspace?<><span title={m.workspace.root}>Workspace: {m.workspace.name}{m.remote?' · remote':''}</span><button onClick={m.closeWorkspace}>Close workspace</button></>:<><span>No coding workspace open</span>{m.remote&&<input aria-label="Remote project folder" placeholder="/home/user/project" value={m.remoteWorkspacePath} onChange={m.setRemoteWorkspacePath}/>}<button onClick={m.openWorkspace} disabled={!m.canOpenWorkspace}>{m.remote?'Open remote folder':'Use current folder'}</button></>}</div>}

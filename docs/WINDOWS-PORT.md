@@ -46,7 +46,8 @@ installed smoke test before claiming desktop observation works.
 ## One-download Windows setup
 
 Download the Symbiot-Windows-x64 artifact from a passing Windows portability
-run, extract the entire ZIP, and double-click Install-Symbiot.cmd from the
+run, copy it to a local Windows drive, extract the entire ZIP there, and
+double-click Install-Symbiot.cmd from the
 Windows account that will use Symbiot. Approve the UAC prompt for the Agent.
 Setup then installs the desktop for the current user. Sign out and back in
 to refresh the Windows operator-group membership, and open Symbiot from Start.

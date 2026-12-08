@@ -42,3 +42,15 @@ and limits nesting while retaining processes beyond that limit as roots. The
 local desktop uses a bounded request/reply exchange on an overlapped named
 pipe. SSH keeps its existing streaming transport. Verify both fixes using the
 installed smoke test before claiming desktop observation works.
+
+## One-download Windows setup
+
+Download the Symbiot-Windows-x64 artifact from a passing Windows portability
+run, extract the entire ZIP, and double-click Install-Symbiot.cmd from the
+Windows account that will use Symbiot. Approve the UAC prompt for the Agent.
+Setup then installs the desktop for the current user. Sign out and back in
+to refresh the Windows operator-group membership, and open Symbiot from Start.
+
+The bundle contains the two existing installers and publishes after the
+installed smoke job passes. The signed unified installer and combined
+uninstall remain Phase 5 deliverables.

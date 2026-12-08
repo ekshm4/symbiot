@@ -759,7 +759,7 @@ export default class App extends React.Component<AppProps, AppState> {
             treeShowGlobe:()=>{this.setState({globeScope:{id:tn.id,name:tn.name,processes:tSelItem.identities},gSel:'',gTab:'Endpoints'});this.go('globe');},
             globeScope:s.globeScope,clearGlobeScope:()=>{this.setState({globeScope:null,gSel:''});this.props.runtime.setProcessScope(null);},backToTree:()=>this.go('tree'),
             globeScopeState:snap.scope.state,globeScopeError:snap.scope.error,globeScopeTruncated:snap.scope.value.truncated,
-            geoStatus:(snap.status as any)?.geo,
+            geoStatus:(snap.status as any)?.geo, canChooseHome:snap.platform!=='windows',
             pickingHome:s.pickingHome,homeLocation:this.liveData.HOME,
             chooseHome:()=>this.setState({pickingHome:true,gView:'Map'}),cancelChooseHome:()=>this.setState({pickingHome:false}),
             clearHome:()=>this.propose('Clear this computer’s map location',[{tool:'geo.clear_home',args:{}}]),

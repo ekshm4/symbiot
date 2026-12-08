@@ -58,7 +58,7 @@ try {
     if ($null -ne $worker.ExitCode -and $worker.ExitCode -ne 0) {
         throw "Standard-user smoke test exited with code $($worker.ExitCode)."
     }
-    $result = @{ status = 'pass'; failed_step = ''; details = 'Standard user connected and saw the observed process. Desktop uninstalled.' }
+    $result = @{ status = 'pass'; failed_step = ''; details = 'Standard user saw the observed process and captured TCP endpoint in Globe. Desktop uninstalled.' }
 } catch {
     $result.details = $_.Exception.Message
 } finally {

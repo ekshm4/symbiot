@@ -63,3 +63,13 @@ selected computer's activity through the existing Agent connection and shows
 workspace shortcuts only where supported. Windows Monitoring displays the
 reported process and IPv4 TCP polling limits and the sources still awaiting
 implementation. Native Windows Terminal and Coding remain Phase 3 work.
+
+## Windows Globe
+
+The endpoint list shows real IPv4 TCP snapshots, including local endpoints.
+The Agent uses the same offline City MMDB reader as Linux for map pins. Place
+a supported database in the protected Agent data folder under geo. Without a
+database, public endpoints remain listed with unknown location and local
+endpoints remain labeled local. Windows home location still depends on later Agent support. Per-program
+scoping requires the same PID and start time from the current snapshot. The installed smoke now keeps a
+real loopback TCP connection open and checks for its endpoint in Globe.

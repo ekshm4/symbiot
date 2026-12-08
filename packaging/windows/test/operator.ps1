@@ -2,6 +2,9 @@ $ErrorActionPreference = 'Stop'
 $step = 'pipe'
 $desktop = $null
 $probe = $null
+$listener = $null
+$client = $null
+$accepted = $null
 $failure = $null
 $installDir = Join-Path $PWD 'desktop'
 try {
@@ -83,10 +86,37 @@ try {
     if (-not $found) {
         throw "Probe absent from accessibility tree (window: $sawWindow; Services navigation: $sawServices; program search: $sawSearch; probe exited: $($probe.HasExited))."
     }
+
+    $step = 'globe-observation'
+    # A real loopback TCP connection stays open across polling intervals.
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $client = [Net.Sockets.TcpClient]::new()
+    $client.Connect([Net.IPAddress]::Loopback, $listener.LocalEndpoint.Port)
+    $accepted = $listener.AcceptTcpClient()
+    $globeName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Globe')
+    $globe = $window.FindFirst($scope, $globeName)
+    $navigate = $null
+    if (-not $globe -or -not $globe.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$navigate)) {
+        throw 'Globe navigation is missing.'
+    }
+    $navigate.Invoke()
+    $deadline = [datetime]::UtcNow.AddSeconds(45)
+    $found = $false
+    while ([datetime]::UtcNow -lt $deadline -and -not $found) {
+        foreach ($element in $window.FindAll($scope, [Windows.Automation.Condition]::TrueCondition)) {
+            if ($element.Current.Name -like '*127.0.0.1*') { $found = $true; break }
+        }
+        if (-not $found) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $found) { throw 'Globe did not show the captured loopback TCP endpoint.' }
 } catch {
     $failure = "$step - $($_.Exception.Message)"
 } finally {
     try {
+        if ($accepted) { $accepted.Dispose() }
+        if ($client) { $client.Dispose() }
+        if ($listener) { $listener.Stop() }
         foreach ($process in @($desktop, $probe)) {
             if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id }
         }

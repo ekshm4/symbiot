@@ -107,26 +107,7 @@ impl Record {
 
 /// Behaviour 2: private, loopback and link-local.
 ///
-/// Checked against the stdlib's own classification where it exists, because
-/// hand-rolled range tables are how a "private" check misses a range and
-/// starts geolocating someone's LAN.
-pub fn is_private(ip: &str) -> bool {
-    match ip.parse::<IpAddr>() {
-        Ok(IpAddr::V4(a)) => {
-            a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified()
-        }
-        Ok(IpAddr::V6(a)) => {
-            a.is_loopback()
-                || a.is_unspecified()
-                // fc00::/7 unique-local and fe80::/10 link-local. The stdlib's
-                // helpers for these are still unstable, so the prefixes are
-                // written out.
-                || (a.segments()[0] & 0xfe00) == 0xfc00
-                || (a.segments()[0] & 0xffc0) == 0xfe80
-        }
-        Err(_) => false,
-    }
-}
+pub use crate::geo::is_private;
 
 /// Behaviour 2: which aggregate a private address belongs to.
 pub fn private_bucket(ip: &str) -> &'static str {

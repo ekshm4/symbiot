@@ -2,7 +2,6 @@
 //! Agents use the fixed SSH stdio relay with strict host-key verification.
 
 use std::collections::HashMap;
-use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,7 +17,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 type Waiters = Arc<Mutex<HashMap<u64, Sender<Result<Value, Value>>>>>;
 
 struct Conn {
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    local: Mutex<Option<tokio::io::BufReader<tokio::net::windows::named_pipe::NamedPipeClient>>>,
     child: Mutex<Option<Child>>,
     next_id: AtomicU64,
     waiters: Waiters,
@@ -102,10 +102,14 @@ fn pump<R: Runtime>(
 
 fn send(conn: &Conn, method: &str, params: Value) -> Result<Value, Value> {
     let id = conn.next_id.fetch_add(1, Ordering::Relaxed);
+    let line = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string() + "\n";
+    if conn.target.is_none() {
+        return send_local(conn, id, &line);
+    }
     let (tx, rx) = channel();
     conn.waiters.lock().expect("waiters").insert(id, tx);
-    let line = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string() + "\n";
-    let mut writer = conn.writer.lock().expect("writer");
+    let mut guard = conn.writer.lock().expect("writer");
+    let writer = guard.as_mut().expect("SSH writer");
     if let Err(e) = writer
         .write_all(line.as_bytes())
         .and_then(|_| writer.flush())
@@ -113,7 +117,8 @@ fn send(conn: &Conn, method: &str, params: Value) -> Result<Value, Value> {
         conn.waiters.lock().expect("waiters").remove(&id);
         return Err(error("TRANSPORT", e.to_string()));
     }
-    drop(writer);
+
+    drop(guard);
     match rx.recv_timeout(CALL_TIMEOUT) {
         Ok(value) => value,
         Err(_) => {
@@ -123,9 +128,61 @@ fn send(conn: &Conn, method: &str, params: Value) -> Result<Value, Value> {
     }
 }
 
+fn send_local(conn: &Conn, id: u64, request: &str) -> Result<Value, Value> {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+
+    const MAX_FRAME: usize = 4 * 1024 * 1024;
+    let mut local = conn.local.lock().expect("local pipe");
+    let pipe = local
+        .as_mut()
+        .ok_or_else(|| error("STALE_CONNECTION", "The Agent pipe is closed."))?;
+    // Local v1 monitoring uses request/reply. Do not issue a blocking read before
+    // sending the request on another handle to the same synchronous Windows pipe.
+    let result = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(CALL_TIMEOUT, async {
+            pipe.get_mut().write_all(request.as_bytes()).await?;
+            let mut line = String::new();
+            let count = (&mut *pipe)
+                .take((MAX_FRAME + 1) as u64)
+                .read_line(&mut line)
+                .await?;
+            if count == 0 || count > MAX_FRAME || !line.ends_with('\n') {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Incomplete Agent response",
+                ));
+            }
+            let reply: Value = serde_json::from_str(&line)?;
+            if reply.get("id").and_then(Value::as_u64) != Some(id) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Unexpected Agent response ID",
+                ));
+            }
+            Ok::<_, std::io::Error>(reply)
+        })
+        .await
+    });
+    match result {
+        Ok(Ok(reply)) => match reply.get("error").filter(|value| !value.is_null()) {
+            Some(value) => Err(value.clone()),
+            None => Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
+        },
+        failure => {
+            local.take();
+            conn.alive.store(false, Ordering::Relaxed);
+            match failure {
+                Ok(Err(err)) => Err(error("TRANSPORT", err.to_string())),
+                _ => Err(error("TIMEOUT", "No answer from the Agent in 30 seconds.")),
+            }
+        }
+    }
+}
+
 impl Conn {
     fn close(&self) {
         self.alive.store(false, Ordering::Relaxed);
+        self.local.lock().expect("local pipe").take();
         if let Some(mut child) = self.child.lock().expect("child").take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -208,35 +265,24 @@ fn open_remote(
 
 fn open_local(
     socket: Option<String>,
-) -> Result<
-    (
-        Box<dyn Read + Send>,
-        Box<dyn Write + Send>,
-        Option<Child>,
-        String,
-    ),
-    Value,
-> {
+) -> Result<tokio::io::BufReader<tokio::net::windows::named_pipe::NamedPipeClient>, Value> {
     if socket.as_deref().is_some_and(|s| s != PIPE) {
         return Err(error(
             "INVALID_ARGS",
             "This Windows desktop connects to the fixed local Agent pipe.",
         ));
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(PIPE)
-        .map_err(|e| {
-            error(
-                "NOT_FOUND",
-                format!("Could not open the Windows Agent pipe: {e}"),
-            )
-        })?;
-    let reader = file
-        .try_clone()
-        .map_err(|e| error("TRANSPORT", e.to_string()))?;
-    Ok((Box::new(reader), Box::new(file), None, PIPE.into()))
+    tauri::async_runtime::block_on(async {
+        tokio::net::windows::named_pipe::ClientOptions::new()
+            .open(PIPE)
+            .map(tokio::io::BufReader::new)
+            .map_err(|e| {
+                error(
+                    "NOT_FOUND",
+                    format!("Could not open the Windows Agent pipe: {e}"),
+                )
+            })
+    })
 }
 
 fn decorate(hello: &mut Value, conn: &Conn) {
@@ -267,13 +313,17 @@ pub async fn agent_connect<R: Runtime>(
         } else {
             Some(state.transition.lock().expect("transition"))
         };
-        let (reader, writer, child, address) = match &ssh {
-            Some(target) => open_remote(target)?,
-            None => open_local(socket)?,
+        let (reader, writer, child, address, local) = match &ssh {
+            Some(target) => {
+                let (reader, writer, child, address) = open_remote(target)?;
+                (Some(reader), Some(writer), child, address, None)
+            }
+            None => (None, None, None, PIPE.into(), Some(open_local(socket)?)),
         };
         static GENERATION: AtomicU64 = AtomicU64::new(1);
         let conn = Arc::new(Conn {
             writer: Mutex::new(writer),
+            local: Mutex::new(local),
             child: Mutex::new(child),
             next_id: AtomicU64::new(1),
             waiters: Arc::new(Mutex::new(HashMap::new())),
@@ -290,7 +340,9 @@ pub async fn agent_connect<R: Runtime>(
         let waiters = conn.waiters.clone();
         let alive = conn.alive.clone();
         let id = conn.connection_id.clone();
-        std::thread::spawn(move || pump(handle, reader, waiters, alive, id));
+        if let Some(reader) = reader {
+            std::thread::spawn(move || pump(handle, reader, waiters, alive, id));
+        }
         let mut hello = match send(&conn, "system.hello", hello_params(conn.target.is_some())) {
             Ok(hello) => hello,
             Err(error) => {

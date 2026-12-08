@@ -61,7 +61,8 @@ A section cannot be handed to a build agent while it relies on a Proposed decisi
 | D-044 — Documentation order: frontend → backend → agent | Accepted · 2026-09-29 |
 | D-048 — Central manager, fleet management and clustering | Rejected · 2026-09-29 (reaffirms D-005) |
 | D-049 — Warp Drive-style cloud sync of commands and notebooks | Rejected · 2026-09-29 |
-| D-052 — Windows and macOS Agents | Deferred until after v1 |
+| D-052 — Windows and macOS Agents | Superseded for Windows by D-071. macOS deferred until after v1. |
+| D-071 — Phased Windows x64 port | Accepted · 2026-12-08 |
 
 ## Suggested order
 

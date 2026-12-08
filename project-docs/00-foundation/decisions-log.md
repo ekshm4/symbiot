@@ -623,12 +623,26 @@ Status values: `Accepted` · `Proposed` · `Superseded by D-xxx` · `Rejected`
 - **Why:** P1 — nothing leaves the machine by default.
 
 ### D-052 — Windows and macOS Agents
-- **Status:** Deferred until after v1
+- **Status:** Superseded for Windows by D-071. macOS deferred until after v1.
 - **Decision:** The Agent stays Linux-only with eBPF and BTF (D-015). Wazuh's
   Windows registry, Windows event channel and macOS modules are not specced.
 - **Why:** the capture core is eBPF-first; other platforms need a different
   sensor design.
 - **Revisit:** after v1 ships on Linux.
+
+### D-071 — Phased Windows x64 port
+- **Status:** Accepted · 2026-12-08
+- **Decision:** The owner explicitly authorizes the Windows 10/11 port as a
+  separate implementation task under D-065. This supersedes the Windows scope
+  of D-052 and amends D-015 for Windows. Keep the existing React/Tauri desktop
+  and Rust Agent architecture.
+- **Why:** Validate the existing Windows service and desktop together, then
+  reach Linux feature parity in reviewed phases.
+- **Consequences:** Phase 0 covers planning, feasibility and CI. Phase 1 shares
+  the Agent core. Phase 2 delivers the first usable monitoring release. Phase 3
+  adds terminal and coding workspaces. Phase 4 adds firewall response, privacy
+  proxy and SSH remotes. Phase 5 consolidates packaging, signing and release.
+  Each phase requires owner approval before the next phase begins.
 
 ---
 

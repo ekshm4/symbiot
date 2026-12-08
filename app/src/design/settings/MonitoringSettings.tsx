@@ -71,11 +71,12 @@ export default function MonitoringSettings({ snapshot, target, machines, native,
         <CaptureSources status={snapshot.status} connected={snapshot.connection === 'connected'} />
         <div className="monitor-subsection"><h4>Globe location database</h4>
           <p>{geo?.available ? 'Local database available · ' + (geo.provider ?? 'MMDB') : 'No local City database configured'}. IP locations are approximate; lookups stay on this computer.</p>
+          {snapshot.platform === 'windows' ? <p>For map pins, place a supported City MMDB in <code>{geo?.directory ?? '%PROGRAMDATA%\Symbiot\data\geo'}</code> using an administrator account. Endpoints without a location still appear in the list.</p> : <>
           <p>This computer: {geo?.home?.label ?? 'Map location not set'}. A saved location stays fixed until you change it.</p>
           <div className="settings-actions"><button className="ek-btn" data-variant="secondary" onClick={onPickHome}>Choose location on map</button>{geo?.home && <button className="ek-btn" data-variant="secondary" onClick={() => onPropose('Clear map location', [{ tool: 'geo.clear_home', args: {} }])}>Clear map location</button>}</div>
           <label className="monitor-geo-field">GeoIP folder<input aria-label="GeoIP folder" placeholder={geo?.directory ?? '/var/lib/symbiot/geo'} value={geoDirectory} onChange={event => onGeoDirectory(event.target.value)} /></label>
           <button className="ek-btn" data-variant="secondary" disabled={!geoDirectory} onClick={() => onPropose('Use local GeoIP database', [{ tool: 'geo.configure', args: { directory: geoDirectory } }])}>Use this folder via plan</button>
-          <p>Folder must contain GeoLite2-City.mmdb, GeoIP2-City.mmdb or dbip-city-lite.mmdb; an ASN database is optional.</p>
+          <p>Folder must contain GeoLite2-City.mmdb, GeoIP2-City.mmdb or dbip-city-lite.mmdb; an ASN database is optional.</p></>}
         </div>
       </Detail>
       <Detail title="Configuration & recovery" summary={unknown.length ? unknown.length + ' action outcome' + (unknown.length === 1 ? '' : 's') + ' to review' : 'Preview changes and inspect outcomes'}>

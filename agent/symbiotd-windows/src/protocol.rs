@@ -252,7 +252,7 @@ impl Monitor {
                     "modules":[],"dropped":0,"kill_switch":"off","active_profile":"windows-monitor",
                     "version":env!("CARGO_PKG_VERSION"),"remote_operator_enabled":false,
                     "cloud_sources_enabled":false,"deep_inspection":{"enabled":false,"apps":0},
-                    "route_probes_enabled":false,
+                    "route_probes_enabled":false,"geo":crate::geo::status(),
                     "capabilities":{
                         "process":{"status":if state.process_error.is_none(){"degraded"}else{"unavailable"},
                             "reason":state.process_error.as_deref().unwrap_or("2-second process polling can miss short-lived processes; ETW is not active.")},
@@ -275,7 +275,8 @@ impl Monitor {
                 json!({"tools":[
                     descriptor("system_map.get_process_tree","Process tree","Current Windows process tree (polling snapshot)"),
                     descriptor("network.process_rollup","TCP connections","Current IPv4 TCP connections by process"),
-                    descriptor("destinations.list","Destinations","Current IPv4 remote addresses")
+                    descriptor("destinations.list","Destinations","Current IPv4 remote addresses"),
+                    descriptor("network.group_destinations","Program destinations","Current IPv4 endpoints for selected process identities")
                 ]}),
             ),
             "tools.call" => match params.get("tool").and_then(Value::as_str) {
@@ -286,7 +287,36 @@ impl Monitor {
                     success(id, rollups(&state))
                 }
                 Some("destinations.list") if state.tcp_error.is_none() => {
-                    success(id, destinations(&state))
+                    success(id, destinations(&state, limit(&params["args"]), None))
+                }
+                Some("network.group_destinations")
+                    if state.tcp_error.is_none() && state.process_error.is_none() =>
+                {
+                    let Some(items) = params["args"]["processes"]
+                        .as_array()
+                        .filter(|items| items.len() <= 5000)
+                    else {
+                        return failure(
+                            id,
+                            "INVALID_ARGS",
+                            "Expected at most 5,000 process identities.",
+                        );
+                    };
+                    let mut identities = HashSet::new();
+                    for item in items {
+                        let pid = item["pid"]
+                            .as_u64()
+                            .and_then(|value| u32::try_from(value).ok());
+                        let (Some(pid), Some(start)) = (pid, item["start_ms"].as_u64()) else {
+                            return failure(
+                                id,
+                                "INVALID_ARGS",
+                                "Process identity requires pid and start_ms.",
+                            );
+                        };
+                        identities.insert((pid, start));
+                    }
+                    success(id, destinations(&state, 1000, Some(&identities)))
                 }
                 _ => failure(
                     id,
@@ -331,26 +361,56 @@ fn failure(id: Value, code: &str, message: &str) -> Value {
 }
 
 fn process_tree(state: &Snapshot, id: &str) -> Value {
-    let children: HashMap<u32, Vec<&Process>> = {
-        let mut map: HashMap<u32, Vec<&Process>> = HashMap::new();
-        for process in &state.processes {
-            map.entry(process.ppid).or_default().push(process);
-        }
-        map
+    let known: HashMap<_, _> = state.processes.iter().map(|p| (p.pid, p)).collect();
+    let parent = |process: &Process| {
+        known.get(&process.ppid).filter(|parent| {
+            process.ppid != 0
+                && process.ppid != process.pid
+                && !matches!((parent.start_ms, process.start_ms),
+                    (Some(parent_start), Some(start)) if parent_start > start)
+        })
     };
-    let known: HashSet<u32> = state.processes.iter().map(|p| p.pid).collect();
-    fn node(process: &Process, children: &HashMap<u32, Vec<&Process>>, depth: usize) -> Value {
-        json!({"pid":process.pid,"start_ms":process.start_ms,"identity_available":process.start_ms.is_some(),
-            "name":process.name,"description":"Windows process snapshot",
-            "children":if depth < 64 { children.get(&process.pid).map(|kids|kids.iter()
-                .map(|child|node(child,children,depth+1)).collect::<Vec<_>>()).unwrap_or_default() }
-                else {Vec::new()}})
+    let mut children: HashMap<u32, Vec<&Process>> = HashMap::new();
+    let mut roots = Vec::new();
+    for process in &state.processes {
+        if let Some(parent) = parent(process) {
+            children.entry(parent.pid).or_default().push(process);
+        } else {
+            roots.push(process);
+        }
     }
-    let roots: Vec<_> = state
-        .processes
-        .iter()
-        .filter(|p| p.ppid == 0 || !known.contains(&p.ppid) || p.ppid == p.pid)
-        .map(|p| node(p, &children, 0))
+
+    fn node(
+        process: &Process,
+        children: &mut HashMap<u32, Vec<&Process>>,
+        visited: &mut HashSet<u32>,
+        depth: usize,
+    ) -> Option<Value> {
+        if !visited.insert(process.pid) {
+            return None;
+        }
+        // Each tree level adds a JSON object and array. Leave room for the RPC envelope.
+        let nested = if depth < 48 {
+            children
+                .remove(&process.pid)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|child| node(child, children, visited, depth + 1))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        Some(json!({"pid":process.pid,"start_ms":process.start_ms,
+            "identity_available":process.start_ms.is_some(),"name":process.name,
+            "description":"Windows process snapshot","children":nested}))
+    }
+
+    let mut visited = HashSet::new();
+    // Emit processes behind a stale cycle or a depth limit as additional roots.
+    let roots: Vec<_> = roots
+        .into_iter()
+        .chain(&state.processes)
+        .filter_map(|process| node(process, &mut children, &mut visited, 0))
         .collect();
     json!({"items":roots,"process_count":state.processes.len(),"complete":true,
         "observed_at":state.observed_at,"inventory":{"generation":format!("{id}:{}",state.generation),
@@ -388,23 +448,107 @@ fn rollups(state: &Snapshot) -> Value {
     json!({"items":items})
 }
 
-fn destinations(state: &Snapshot) -> Value {
-    let names = capture::process_names(&state.processes);
-    let mut rows: HashMap<&str, HashSet<u32>> = HashMap::new();
+fn destinations(state: &Snapshot, limit: usize, scope: Option<&HashSet<(u32, u64)>>) -> Value {
+    let processes: HashMap<_, _> = state.processes.iter().map(|p| (p.pid, p)).collect();
+    let mut rows = std::collections::BTreeMap::<&str, Vec<&TcpConnection>>::new();
     for row in &state.tcp {
-        if row.state != "listen" && row.remote_address != "0.0.0.0" {
-            rows.entry(&row.remote_address).or_default().insert(row.pid);
+        if row.state != "listen"
+            && row.remote_address != "0.0.0.0"
+            && scope.is_none_or(|scope| {
+                processes
+                    .get(&row.pid)
+                    .and_then(|process| process.start_ms)
+                    .is_some_and(|start| scope.contains(&(row.pid, start)))
+            })
+        {
+            rows.entry(&row.remote_address).or_default().push(row);
         }
     }
-    let items: Vec<Value> = rows.into_iter().map(|(ip,pids)| json!({"ip":ip,"first_seen":state.observed_at,
-        "last_seen":state.observed_at,"verdict":null,"programs":pids.into_iter().map(|pid|
-            json!({"pid":pid,"executable":names.get(&pid).cloned().unwrap_or_else(||"unknown".into())})).collect::<Vec<_>>() })).collect();
-    json!({"items":items})
+    let truncated = rows.len() > limit;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .take(limit)
+        .map(|(ip, connections)| {
+            let pids: std::collections::BTreeSet<_> =
+                connections.iter().map(|row| row.pid).collect();
+            let programs: Vec<_> = pids
+                .into_iter()
+                .filter_map(|pid| processes.get(&pid))
+                .map(|p| json!({"pid":p.pid,"start_ms":p.start_ms,"executable":p.name}))
+                .collect();
+            let mut item = json!({"ip":ip,"last_seen":state.observed_at,"verdict":null,
+            "times_seen":connections.len(),"programs":programs,"geo":{},
+            "why":"Current IPv4 TCP snapshot. Counts reflect connections in this snapshot."});
+            crate::geo::enrich(&mut item);
+            item
+        })
+        .collect();
+    json!({"items":items,"truncated":truncated})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn globe_keeps_local_endpoints_and_rejects_stale_process_identity() {
+        let state = Snapshot {
+            processes: vec![Process {
+                pid: 7,
+                ppid: 0,
+                name: "probe.exe".into(),
+                start_ms: Some(80),
+            }],
+            tcp: vec![TcpConnection {
+                pid: 7,
+                local_address: "127.0.0.1".into(),
+                local_port: 1234,
+                remote_address: "127.0.0.1".into(),
+                remote_port: 4321,
+                state: "established".into(),
+            }],
+            ..Snapshot::default()
+        };
+        let stale = HashSet::from([(7, 79)]);
+        assert_eq!(destinations(&state, 10, Some(&stale))["items"], json!([]));
+        let current = HashSet::from([(7, 80)]);
+        let observed = destinations(&state, 10, Some(&current));
+        assert_eq!(observed["items"][0]["location_kind"], "local");
+        assert_eq!(
+            observed["items"][0]["programs"][0]["executable"],
+            "probe.exe"
+        );
+        assert!(observed["items"][0]["geo"]["latitude"].is_null());
+    }
+
+    #[test]
+    fn windows_tree_serializes_idle_deep_and_recycled_processes_once() {
+        let process = |pid, ppid| Process {
+            pid,
+            ppid,
+            name: format!("process-{pid}"),
+            start_ms: Some(u64::from(pid)),
+        };
+        let mut processes = vec![process(0, 0), process(1, 0)];
+        processes.extend((2..90).map(|pid| process(pid, pid - 1)));
+        processes.push(process(100, 101));
+        processes.push(process(101, 100));
+        let state = Snapshot {
+            processes,
+            ..Snapshot::default()
+        };
+        let frame = process_tree(&state, "fixture").to_string();
+        let decoded: Value = serde_json::from_str(&frame).expect("bounded JSON depth");
+        fn collect(nodes: &Value, seen: &mut HashSet<u64>) {
+            for node in nodes.as_array().unwrap() {
+                assert!(seen.insert(node["pid"].as_u64().unwrap()));
+                collect(&node["children"], seen);
+            }
+        }
+        let mut seen = HashSet::new();
+        collect(&decoded["items"], &mut seen);
+        assert_eq!(seen.len(), state.processes.len());
+    }
 
     #[test]
     fn a_client_must_identify_itself_before_reading_and_writes_are_unavailable() {

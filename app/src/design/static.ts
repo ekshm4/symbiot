@@ -15,16 +15,16 @@ export const STL: any = { flagged: 'Flagged', watch: 'Watch', ok: 'OK' };
 
 export const DIRS: any = ['Quiet', 'Instrument', 'Glass'];
 
-export const SCREENS: any = { home: 'Home', globe: 'Globe', tree: 'Services tree', core: 'Core', river: 'River', events: 'Event stream', plans: 'Plans', rules: 'Rules', audit: 'Audit log', inspect: 'Deep inspection', privacy: 'Privacy policies', modules: 'Modules', review: 'Review & label', training: 'Training', terminal: 'Terminal', diff: 'Diff & checkpoints', canvas: 'Canvas', settings: 'Settings' };
+export const SCREENS: any = { home: 'Home', globe: 'Globe', tree: 'Services tree', core: 'Core', river: 'River', events: 'Event stream', plans: 'Plans', rules: 'Rules', audit: 'Audit log', inspect: 'Deep inspection', privacy: 'Privacy policies', modules: 'Modules', review: 'Review & label', training: 'Training', terminal: 'Terminal', coding: 'Coding Agent', machines: 'Machines', diff: 'Diff & checkpoints', canvas: 'Canvas', settings: 'Settings' };
 
 export const NAV: any = [
-    { h: 'Overview' }, { id: 'home', icon: 'house' },
+    { h: 'Overview' }, { id: 'home', icon: 'house' }, { id: 'machines', icon: 'laptop' },
     { h: 'See' }, { id: 'globe', icon: 'globe' }, { id: 'tree', icon: 'list-tree' }, { id: 'core', icon: 'cpu' }, { id: 'river', icon: 'waves' }, { id: 'events', icon: 'activity' },
     { h: 'Act' }, { id: 'plans', icon: 'list-checks' }, { id: 'rules', icon: 'shield-check' }, { id: 'audit', icon: 'scroll-text' },
     { h: 'Traffic' }, { id: 'inspect', icon: 'radar' }, { id: 'privacy', icon: 'lock' },
     { h: 'Protect' }, { id: 'modules', icon: 'blocks' },
     { h: 'Learn' }, { id: 'review', icon: 'tags' }, { id: 'training', icon: 'graduation-cap' },
-    { h: 'Build' }, { id: 'terminal', icon: 'square-terminal' }, { id: 'diff', icon: 'git-compare' }, { id: 'canvas', icon: 'workflow' },
+    { h: 'Build' }, { id: 'terminal', icon: 'square-terminal' }, { id: 'coding', icon: 'bot' }, { id: 'diff', icon: 'git-compare' }, { id: 'canvas', icon: 'workflow' },
 ];
 
 export const EV_TYPE_ICON: any = { Network: 'globe', Command: 'terminal', 'Agent run': 'bot', Mic: 'mic', Camera: 'camera', 'Self-audit': 'shield-check' };

@@ -1,7 +1,10 @@
 //! Local-only MMDB enrichment. No downloading, IP discovery, or network lookups.
 use maxminddb::Reader;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::net::IpAddr;
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 struct Databases {
     dir: PathBuf,
@@ -50,16 +53,53 @@ impl Databases {
         }
     }
 }
+/// Checked against the stdlib's own classification where it exists, because
+/// hand-rolled range tables are how a "private" check misses a range and
+/// starts geolocating someone's LAN.
+pub fn is_private(ip: &str) -> bool {
+    match ip.parse::<IpAddr>() {
+        Ok(IpAddr::V4(a)) => {
+            a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified()
+        }
+        Ok(IpAddr::V6(a)) => {
+            a.is_loopback()
+                || a.is_unspecified()
+                // fc00::/7 unique-local and fe80::/10 link-local. The stdlib's
+                // helpers for these are still unstable, so the prefixes are
+                // written out.
+                || (a.segments()[0] & 0xfe00) == 0xfc00
+                || (a.segments()[0] & 0xffc0) == 0xfe80
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(unix)]
+fn default_directory() -> PathBuf {
+    PathBuf::from("/var/lib/symbiot/geo")
+}
+
+#[cfg(windows)]
+fn default_directory() -> PathBuf {
+    std::env::var_os("PROGRAMDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+        .join("Symbiot")
+        .join("data")
+        .join("geo")
+}
+
 fn state() -> &'static Mutex<Databases> {
     static GEO: OnceLock<Mutex<Databases>> = OnceLock::new();
     GEO.get_or_init(|| {
         Mutex::new(Databases::load(
             std::env::var_os("SYMBIOT_GEO_DIR")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/var/lib/symbiot/geo")),
+                .unwrap_or_else(default_directory),
         ))
     })
 }
+#[cfg(unix)]
 pub fn configure(dir: &Path) -> Result<(), String> {
     if !dir.is_absolute() {
         return Err("Choose an absolute directory path".into());
@@ -73,6 +113,7 @@ pub fn configure(dir: &Path) -> Result<(), String> {
     *state().lock().map_err(|e| e.to_string())? = next;
     Ok(())
 }
+#[cfg(unix)]
 pub fn initialize(path: Option<&Path>) {
     if let Some(path) = path {
         if let Ok(text) = std::fs::read_to_string(path) {
@@ -105,6 +146,7 @@ fn database_status(db: &Databases) -> Value {
         "provider":provider,"database_type":metadata.map(|m| &m.database_type),"build_epoch":metadata.map(|m| m.build_epoch),"attribution":attribution,
         "note":"IP locations are approximate. Lookups stay on this machine. Supported City databases: GeoLite2, GeoIP2 and DB-IP Lite. No data is downloaded automatically."})
 }
+#[cfg(unix)]
 pub fn validate_home(value: &Value) -> Result<Value, String> {
     let latitude = value["latitude"].as_f64().filter(|v| v.is_finite() && (-90.0..=90.0).contains(v)).ok_or("Latitude must be between -90 and 90")?;
     let longitude = value["longitude"].as_f64().filter(|v| v.is_finite() && (-180.0..=180.0).contains(v)).ok_or("Longitude must be between -180 and 180")?;
@@ -120,7 +162,7 @@ pub fn enrich(record: &mut Value) {
     let Some(ip) = record["ip"].as_str().map(str::to_owned) else {
         return;
     };
-    if crate::destinations::is_private(&ip)
+    if is_private(&ip)
         || record["aggregate"] == true
         || ip.starts_with("local network")
     {

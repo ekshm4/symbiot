@@ -1,7 +1,7 @@
 export type Theme = 'light' | 'dark';
 export type ExperienceMode = 'Simple' | 'Pro';
 export type DemoState = 'live' | 'loading' | 'paused' | 'offline' | 'empty';
-export type Screen = 'home' | 'globe' | 'tree' | 'core' | 'river' | 'events' | 'plans' | 'rules' | 'audit' | 'inspect' | 'privacy' | 'modules' | 'review' | 'training' | 'terminal' | 'diff' | 'canvas' | 'alert' | 'settings';
+export type Screen = 'home' | 'globe' | 'tree' | 'core' | 'river' | 'events' | 'plans' | 'rules' | 'audit' | 'inspect' | 'privacy' | 'modules' | 'review' | 'training' | 'terminal' | 'coding' | 'machines' | 'diff' | 'canvas' | 'alert' | 'settings';
 
 export interface AppProps {
   runtime: import('./runtime').AppRuntime;

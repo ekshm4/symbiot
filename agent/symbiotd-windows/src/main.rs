@@ -1,6 +1,8 @@
 #![cfg(windows)]
 
 mod capture;
+#[path = "../../symbiotd/src/geo.rs"]
+mod geo;
 mod pipe;
 mod protocol;
 

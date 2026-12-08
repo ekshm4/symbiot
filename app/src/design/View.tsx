@@ -150,7 +150,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
         </>}
 
         {!!(vals.showContent) && <>
-    {!!vals.resourceNotice && <div role="status" style={{padding:'10px 14px',marginBottom:'16px',borderRadius:'var(--sym-r)',background:'var(--warning-bg)',color:'var(--warning-text)'}}>{vals.resourceNotice}</div>}
+    {!!vals.resourceNotice && <div role="status" style={{padding:'10px 14px',marginBottom:'16px',borderRadius:'var(--sym-r)',background:'var(--warning-bg)',color:'var(--warning-text)'}}>{vals.resourceNotice}{vals.resourceNotice.includes('unavailable on the connected Windows Agent')&&<button className="ek-btn" onClick={vals.openMonitoring}>Monitoring settings</button>}</div>}
     {!!vals.unavailable && <section aria-label={vals.screenLabel} style={{padding:'24px',background:'var(--sym-panel)',borderRadius:'var(--sym-r)',boxShadow:'var(--sym-shadow)'}}><h1 style={{margin:'0 0 12px',fontSize:'var(--sym-title)',letterSpacing:'-0.02em'}}>{vals.screenLabel}</h1><p style={{color:'var(--text-secondary)',maxWidth:560}}>{vals.unavailable}</p><DS.Button variant="secondary" size="sm" onClick={vals.goLive}>Check Agent again</DS.Button></section>}
         <div style={{ "flex": "1", "minHeight": "0", "display": "flex", "flexDirection": "column", "opacity": vals.contentOp, "transition": "opacity 300ms ease" } as React.CSSProperties}>
             {!!(vals.isHome) && <>
@@ -230,8 +230,8 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             <h1 style={{ "margin": "0 4px", "fontSize": "var(--sym-title)", "fontWeight": "600", "letterSpacing": "-0.02em" } as React.CSSProperties}>{"Globe"}</h1>
 
             {!!vals.globeScope && <div className="tree-scope" role="status"><strong>App: {renderText(vals.globeScope.name)}</strong><span>{vals.globeScopeState==='loading'?'Loading app destinations…':vals.globeScopeState==='error'?vals.globeScopeError:'Showing this app and its background helpers.'}</span>{!!vals.globeScopeTruncated && <span>First 1,000 destinations shown.</span>}<div><DS.Button variant="ghost" size="sm" onClick={vals.clearGlobeScope}>Show all apps</DS.Button><DS.Button variant="ghost" size="sm" onClick={vals.backToTree}>Back to tree</DS.Button></div></div>}
-            {!vals.geoStatus?.available && <div className="tree-scope">Map locations need a local GeoIP database. All observed destinations remain listed.<DS.Button variant="ghost" size="sm" onClick={vals.openSettings}>Location settings</DS.Button></div>}
-            {!vals.homeLocation && !vals.pickingHome && <div className="tree-scope">Set this computer’s map location to see connection lines.<DS.Button variant="ghost" size="sm" onClick={vals.chooseHome}>Choose on map</DS.Button></div>}
+            {!vals.geoStatus?.available && <div className="tree-scope">Map pins need a local City database. Observed endpoints are still listed.<DS.Button variant="ghost" size="sm" onClick={vals.openSettings}>Location settings</DS.Button></div>}
+            {!vals.homeLocation && !vals.pickingHome && <div className="tree-scope">Set this computer’s map location to see connection lines.{vals.canChooseHome && <DS.Button variant="ghost" size="sm" onClick={vals.chooseHome}>Choose on map</DS.Button>}</div>}
             {vals.pickingHome && <div className="tree-scope" role="status">Click the map where this computer should appear. You’ll review the change before it is saved.<DS.Button variant="ghost" size="sm" onClick={vals.cancelChooseHome}>Cancel</DS.Button></div>}
             {!!vals.homeLocation && !vals.pickingHome && <div className="tree-scope"><span>This computer · {renderText(vals.geoStatus?.home?.label)} · approximate saved location</span><DS.Button variant="ghost" size="sm" onClick={vals.chooseHome}>Change location</DS.Button></div>}
             <DS.Tabs items={vals.gTabs} value={vals.gTab} onChange={vals.setGTab}></DS.Tabs>
@@ -982,6 +982,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             </div>
             </>}
 
+            {vals.machinesPanel && <section aria-label="Machines"><h1>Machines</h1>{vals.machinesPanel}</section>}
             {!!vals.isTerminal && <TerminalView model={vals.term}/>}
 
             {!!(vals.isDiff) && <>

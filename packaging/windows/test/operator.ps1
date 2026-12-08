@@ -45,23 +45,29 @@ try {
     $desktop = Start-Process $exe[0].FullName -PassThru
     $deadline = [datetime]::UtcNow.AddSeconds(60)
     $found = $false
+    $sawWindow = $false
+    $sawServices = $false
+    $sawSearch = $false
     $openServices = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Services tree')
     $searchPrograms = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Search apps and programs')
     while ([datetime]::UtcNow -lt $deadline -and -not $found) {
         $desktop.Refresh()
         if ($desktop.HasExited) { throw 'Desktop exited during smoke test.' }
         if ($desktop.MainWindowHandle) {
+            $sawWindow = $true
             $window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
             $scope = [Windows.Automation.TreeScope]::Descendants
             $services = $window.FindFirst($scope, $openServices)
             $search = $window.FindFirst($scope, $searchPrograms)
             if ($search) {
+                $sawSearch = $true
                 $value = $null
                 if ($search.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
                     $value.Current.Value -ne $probeName) {
                     $value.SetValue($probeName)
                 }
             } elseif ($services) {
+                $sawServices = $true
                 $invoke = $null
                 if ($services.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
                     $invoke.Invoke()
@@ -74,7 +80,9 @@ try {
         }
         if (-not $found) { Start-Sleep -Seconds 1 }
     }
-    if (-not $found) { throw 'Observed test process was absent from the desktop accessibility tree.' }
+    if (-not $found) {
+        throw "Probe absent from accessibility tree (window: $sawWindow; Services navigation: $sawServices; program search: $sawSearch; probe exited: $($probe.HasExited))."
+    }
 } catch {
     $failure = "$step - $($_.Exception.Message)"
 } finally {
@@ -99,3 +107,4 @@ if ($failure) {
     Set-Content failure.txt $failure
     exit 1
 }
+Set-Content success.txt 'Desktop observation and uninstall verified.'

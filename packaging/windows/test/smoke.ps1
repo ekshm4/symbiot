@@ -42,14 +42,20 @@ try {
     & icacls.exe $work.FullName '/grant' "${account}:(OI)(CI)M" | Out-Null
     if ($LASTEXITCODE) { throw 'Could not grant the test operator access to the smoke directory.' }
     $credential = [pscredential]::new($account, $password)
-    $worker = Start-Process (Get-Command powershell.exe).Source -Credential $credential -LoadUserProfile -PassThru -WorkingDirectory $work.FullName -ArgumentList '-NoProfile -NonInteractive -File operator.ps1'
+    $worker = Start-Process (Get-Command powershell.exe).Source -Credential $credential -LoadUserProfile -PassThru -WorkingDirectory $work.FullName -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File operator.ps1'
+    # Retain the cross-user process handle before the worker exits.
+    $null = $worker.Handle
     if (-not $worker.WaitForExit(240000)) {
         & taskkill.exe /PID $worker.Id /T /F | Out-Null
         throw 'Standard-user smoke test timed out.'
     }
-    if ($worker.ExitCode -ne 0) {
-        $workerError = Join-Path $work 'failure.txt'
-        if (Test-Path $workerError) { throw (Get-Content $workerError -Raw) }
+    $workerError = Join-Path $work 'failure.txt'
+    if (Test-Path $workerError) { throw (Get-Content $workerError -Raw) }
+    if (-not (Test-Path (Join-Path $work 'success.txt'))) {
+        $exitCode = if ($null -eq $worker.ExitCode) { 'unavailable' } else { $worker.ExitCode }
+        throw "Standard-user worker did not report a result (exit code: $exitCode). Check whether Windows PowerShell could load operator.ps1 under the test account."
+    }
+    if ($null -ne $worker.ExitCode -and $worker.ExitCode -ne 0) {
         throw "Standard-user smoke test exited with code $($worker.ExitCode)."
     }
     $result = @{ status = 'pass'; failed_step = ''; details = 'Standard user connected and saw the observed process. Desktop uninstalled.' }

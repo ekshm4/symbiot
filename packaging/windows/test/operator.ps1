@@ -1,0 +1,93 @@
+$ErrorActionPreference = 'Stop'
+$step = 'pipe'
+$desktop = $null
+$probe = $null
+$failure = $null
+$installDir = Join-Path $PWD 'desktop'
+try {
+    $identity = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ($identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Desktop smoke test requires a standard user.'
+    }
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'SymbiotAgent', [IO.Pipes.PipeDirection]::InOut)
+    try {
+        $pipe.Connect(10000)
+        $reader = [IO.StreamReader]::new($pipe)
+        $writer = [IO.StreamWriter]::new($pipe, [Text.UTF8Encoding]::new($false))
+        $writer.AutoFlush = $true
+        $writer.WriteLine('{"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"protocol":"1.0"}}')
+        $hello = $reader.ReadLineAsync()
+        if (-not $hello.Wait(10000)) { throw 'Agent handshake timed out.' }
+        $reply = $hello.Result | ConvertFrom-Json
+        if ($reply.id -ne 1 -or $reply.result.protocol -ne '1.0' -or $reply.result.agent.platform -ne 'windows') {
+            throw 'Unexpected Agent handshake.'
+        }
+        $writer.WriteLine('{"jsonrpc":"2.0","id":2,"method":"system.status","params":{}}')
+        $status = $reader.ReadLineAsync()
+        if (-not $status.Wait(10000)) { throw 'Agent status timed out.' }
+        $reply = $status.Result | ConvertFrom-Json
+        if ($reply.id -ne 2 -or $reply.result.platform -ne 'windows') { throw 'Unexpected Agent status.' }
+    } finally {
+        $pipe.Dispose()
+    }
+
+    $step = 'install-desktop'
+    $setup = Start-Process "$PWD\setup.exe" -ArgumentList "/S /D=$installDir" -Wait -PassThru
+    if ($setup.ExitCode -ne 0) { throw "Desktop installer exited with code $($setup.ExitCode)." }
+    $exe = @(Get-ChildItem $installDir -Filter '*.exe' | Where-Object Name -ne 'uninstall.exe')
+    if ($exe.Count -ne 1) { throw 'Expected one installed desktop executable.' }
+
+    $step = 'desktop-observation'
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $probeName = 'SymbiotSmokeProbe'
+    Copy-Item "$env:SystemRoot\System32\ping.exe" "$PWD\$probeName.exe"
+    $probe = Start-Process "$PWD\$probeName.exe" -ArgumentList '-t 127.0.0.1' -WindowStyle Hidden -PassThru
+    $desktop = Start-Process $exe[0].FullName -PassThru
+    $deadline = [datetime]::UtcNow.AddSeconds(60)
+    $found = $false
+    $openServices = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Services')
+    while ([datetime]::UtcNow -lt $deadline -and -not $found) {
+        $desktop.Refresh()
+        if ($desktop.HasExited) { throw 'Desktop exited during smoke test.' }
+        if ($desktop.MainWindowHandle) {
+            $window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
+            $scope = [Windows.Automation.TreeScope]::Descendants
+            $services = $window.FindFirst($scope, $openServices)
+            if ($services) {
+                $invoke = $null
+                if ($services.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+                    $invoke.Invoke()
+                }
+            }
+            $elements = $window.FindAll($scope, [Windows.Automation.Condition]::TrueCondition)
+            foreach ($element in $elements) {
+                if ($element.Current.Name -like "*$probeName*") { $found = $true; break }
+            }
+        }
+        if (-not $found) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $found) { throw 'Observed test process was absent from the desktop accessibility tree.' }
+} catch {
+    $failure = "$step - $($_.Exception.Message)"
+} finally {
+    try {
+        foreach ($process in @($desktop, $probe)) {
+            if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id }
+        }
+        $uninstaller = Join-Path $installDir 'uninstall.exe'
+        if (Test-Path $uninstaller) {
+            $uninstall = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0 -or (Test-Path $uninstaller)) {
+                throw 'Desktop uninstall failed.'
+            }
+        } elseif (Test-Path $installDir) {
+            throw 'Desktop installation exists without an uninstaller.'
+        }
+    } catch {
+        $failure = "$failure Cleanup - $($_.Exception.Message)"
+    }
+}
+if ($failure) {
+    Set-Content failure.txt $failure
+    exit 1
+}

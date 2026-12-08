@@ -1,15 +1,16 @@
 name: Windows portability
 
 on:
+  workflow_dispatch:
   push:
-    branches: [gpt/terminal-remote-coding]
+    branches: [gpt/terminal-remote-coding, windows/port]
     paths:
       - 'app/**'
       - 'agent/symbiotd-windows/**'
       - 'packaging/windows/**'
       - '.github/workflows/windows-portability.yml'
   pull_request:
-    branches: [main]
+    branches: [main, windows/port]
     paths:
       - 'app/**'
       - 'agent/symbiotd-windows/**'
@@ -64,4 +65,36 @@ jobs:
           path: |
             agent/symbiotd-windows/target/release/symbiotd-windows.exe
             packaging/windows/install-agent.ps1
+          if-no-files-found: error
+
+  windows-smoke:
+    runs-on: windows-latest
+    needs: [portable-components, windows-agent]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: symbiot-windows-desktop-${{ github.sha }}
+          path: smoke/desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: symbiot-windows-agent-${{ github.sha }}
+          path: smoke/agent
+      - name: Verify installed desktop and Agent
+        shell: pwsh
+        run: ./packaging/windows/test/smoke.ps1 -DesktopArtifact smoke/desktop -AgentArtifact smoke/agent
+      - name: Record infrastructure failure
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path smoke-result.json)) {
+            @{status='fail'; failed_step='smoke-infrastructure'; details='Smoke checks did not produce a result. See preceding job steps.'} |
+              ConvertTo-Json -Compress | Set-Content smoke-result.json -Encoding utf8
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-result
+          path: smoke-result.json
           if-no-files-found: error

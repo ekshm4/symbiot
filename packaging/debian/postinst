@@ -1,0 +1,39 @@
+#!/bin/sh
+# install-and-service behaviour 1: group, the installing user, directories,
+# then enable and start the service.
+set -e
+
+case "$1" in
+    configure)
+        # The group that owns the tool API socket. local-socket-server
+        # behaviour 2 refuses anyone not root and not in it.
+        if ! getent group symbiot >/dev/null; then
+            addgroup --system symbiot
+        fi
+
+        # Add the human who ran the install. SUDO_USER is who invoked sudo;
+        # without this they would install Symbiot and then be unable to talk to
+        # it, which is the failure D-071 and S10 both ran into.
+        if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+            if id "$SUDO_USER" >/dev/null 2>&1; then
+                adduser "$SUDO_USER" symbiot >/dev/null 2>&1 || true
+                echo "symbiot: added $SUDO_USER to group symbiot."
+                echo "symbiot: log out and back in for that to take effect."
+            fi
+        fi
+
+        install -d -m 0755 -o root -g root /etc/symbiot
+        # 0700: the store holds captured events and the key.
+        install -d -m 0700 -o root -g root /var/lib/symbiot
+        install -d -m 0700 -o root -g root /var/lib/symbiot/keys
+
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+            systemctl enable symbiotd.service || true
+            systemctl start symbiotd.service || true
+        fi
+        ;;
+esac
+
+#DEBHELPER#
+exit 0

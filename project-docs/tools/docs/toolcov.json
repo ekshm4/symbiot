@@ -1,0 +1,1426 @@
+{
+ "tools": {
+  "config.get": {
+   "effect": "read",
+   "spec": "03-agent/01-runtime/config-system"
+  },
+  "config.set": {
+   "effect": "write",
+   "spec": "03-agent/01-runtime/config-system"
+  },
+  "storage.stats": {
+   "effect": "read",
+   "spec": "03-agent/01-runtime/encrypted-storage"
+  },
+  "system.status": {
+   "effect": "read",
+   "spec": "03-agent/01-runtime/health-and-metrics"
+  },
+  "capture.pause": {
+   "effect": "write",
+   "spec": "03-agent/01-runtime/health-and-metrics"
+  },
+  "capture.resume": {
+   "effect": "write",
+   "spec": "03-agent/01-runtime/health-and-metrics"
+  },
+  "system.modules": {
+   "effect": "read",
+   "spec": "03-agent/01-runtime/module-loader"
+  },
+  "system.set_module_enabled": {
+   "effect": "write",
+   "spec": "03-agent/01-runtime/module-loader"
+  },
+  "lookups.list": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/enrichment"
+  },
+  "lookups.update": {
+   "effect": "write",
+   "spec": "03-agent/03-event-pipeline/enrichment"
+  },
+  "geo.status": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/enrichment"
+  },
+  "routes.status": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/hop-path-routes"
+  },
+  "routes.get": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/hop-path-routes"
+  },
+  "routes.probe_now": {
+   "effect": "write",
+   "spec": "03-agent/03-event-pipeline/hop-path-routes"
+  },
+  "destinations.list": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/known-destinations-cache"
+  },
+  "destinations.get": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/known-destinations-cache"
+  },
+  "destinations.set_verdict": {
+   "effect": "write",
+   "spec": "03-agent/03-event-pipeline/known-destinations-cache"
+  },
+  "mitre.lookup": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/mitre-tagging"
+  },
+  "network.process_rollup": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/process-network-rollup"
+  },
+  "network.process_destinations": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/process-network-rollup"
+  },
+  "rules.list": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "rules.get": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "rules.validate": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "rules.test": {
+   "effect": "read",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "rules.save": {
+   "effect": "write",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "rules.set_enabled": {
+   "effect": "write",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "rules.delete": {
+   "effect": "destructive",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "alerts.set_status": {
+   "effect": "write",
+   "spec": "03-agent/03-event-pipeline/rules-engine"
+  },
+  "audit.query": {
+   "effect": "read",
+   "spec": "03-agent/04-action-executor/audit-log"
+  },
+  "audit.verify": {
+   "effect": "read",
+   "spec": "03-agent/04-action-executor/audit-log"
+  },
+  "actions.undo_step": {
+   "effect": "write",
+   "spec": "03-agent/04-action-executor/destructive-actions"
+  },
+  "profiles.list": {
+   "effect": "read",
+   "spec": "03-agent/04-action-executor/execution-profiles"
+  },
+  "profiles.set_active": {
+   "effect": "write",
+   "spec": "03-agent/04-action-executor/execution-profiles"
+  },
+  "profiles.save": {
+   "effect": "write",
+   "spec": "03-agent/04-action-executor/execution-profiles"
+  },
+  "profiles.delete": {
+   "effect": "write",
+   "spec": "03-agent/04-action-executor/execution-profiles"
+  },
+  "actions.report": {
+   "effect": "read",
+   "spec": "03-agent/04-action-executor/plan-confirm-execute"
+  },
+  "dns_watch.list_recent": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/dns-watch"
+  },
+  "dns_watch.explain_domain": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/dns-watch"
+  },
+  "dns_watch.allow_domain": {
+   "effect": "write",
+   "spec": "03-agent/05-detection-modules/dns-watch"
+  },
+  "file_watch.list_paths": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/file-watch"
+  },
+  "file_watch.add_path": {
+   "effect": "write",
+   "spec": "03-agent/05-detection-modules/file-watch"
+  },
+  "file_watch.remove_path": {
+   "effect": "write",
+   "spec": "03-agent/05-detection-modules/file-watch"
+  },
+  "file_watch.get_changes": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/file-watch"
+  },
+  "file_watch.baseline_scan": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/file-watch"
+  },
+  "file_watch.get_diff": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/file-watch"
+  },
+  "kernel_watch.list_recent": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/kernel-watch"
+  },
+  "kernel_watch.get_watch_set": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/kernel-watch"
+  },
+  "threat_intel.list_feeds": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/threat-intel"
+  },
+  "threat_intel.import_list": {
+   "effect": "write",
+   "spec": "03-agent/05-detection-modules/threat-intel"
+  },
+  "threat_intel.update_feeds": {
+   "effect": "write",
+   "spec": "03-agent/05-detection-modules/threat-intel"
+  },
+  "threat_intel.remove_list": {
+   "effect": "write",
+   "spec": "03-agent/05-detection-modules/threat-intel"
+  },
+  "threat_intel.lookup": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/threat-intel"
+  },
+  "threat_scan.scan_path": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/threat-scan"
+  },
+  "threat_scan.scan_process": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/threat-scan"
+  },
+  "threat_scan.run_rootkit_check": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/threat-scan"
+  },
+  "threat_scan.list_engines": {
+   "effect": "read",
+   "spec": "03-agent/05-detection-modules/threat-scan"
+  },
+  "threat_scan.add_yara_rules": {
+   "effect": "write",
+   "spec": "03-agent/05-detection-modules/threat-scan"
+  },
+  "compliance.list_frameworks": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/compliance-mapping"
+  },
+  "compliance.report": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/compliance-mapping"
+  },
+  "compliance.export": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/compliance-mapping"
+  },
+  "config_check.list_policies": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/config-check"
+  },
+  "config_check.run_policy": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/config-check"
+  },
+  "config_check.get_results": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/config-check"
+  },
+  "config_check.get_score": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/config-check"
+  },
+  "config_check.explain_check": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/config-check"
+  },
+  "config_check.add_policy": {
+   "effect": "write",
+   "spec": "03-agent/06-assessment-modules/config-check"
+  },
+  "dependency_scan.scan_project": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/dependency-scan"
+  },
+  "dependency_scan.check_package": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/dependency-scan"
+  },
+  "dependency_scan.list_findings": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/dependency-scan"
+  },
+  "secret_scan.scan_path": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/secret-scan"
+  },
+  "secret_scan.scan_repo": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/secret-scan"
+  },
+  "secret_scan.list_findings": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/secret-scan"
+  },
+  "secret_scan.suppress": {
+   "effect": "write",
+   "spec": "03-agent/06-assessment-modules/secret-scan"
+  },
+  "secret_scan.fix_permissions": {
+   "effect": "write",
+   "spec": "03-agent/06-assessment-modules/secret-scan"
+  },
+  "secret_scan.install_git_hook": {
+   "effect": "write",
+   "spec": "03-agent/06-assessment-modules/secret-scan"
+  },
+  "system_map.get_inventory": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/system-map"
+  },
+  "system_map.get_process_tree": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/system-map"
+  },
+  "system_map.list_ports": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/system-map"
+  },
+  "system_map.list_packages": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/system-map"
+  },
+  "system_map.owning_package": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/system-map"
+  },
+  "system_map.get_diff": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/system-map"
+  },
+  "vuln_check.import_db": {
+   "effect": "write",
+   "spec": "03-agent/06-assessment-modules/vuln-check"
+  },
+  "vuln_check.status": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/vuln-check"
+  },
+  "vuln_check.list_findings": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/vuln-check"
+  },
+  "vuln_check.summary": {
+   "effect": "read",
+   "spec": "03-agent/06-assessment-modules/vuln-check"
+  },
+  "cloud.list_sources": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/cloud-integrations"
+  },
+  "cloud.test_source": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/cloud-integrations"
+  },
+  "cloud.enable_source": {
+   "effect": "write",
+   "spec": "03-agent/07-collection-modules/cloud-integrations"
+  },
+  "cloud.disable_source": {
+   "effect": "write",
+   "spec": "03-agent/07-collection-modules/cloud-integrations"
+  },
+  "container_watch.list_containers": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/container-watch"
+  },
+  "container_watch.list_images": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/container-watch"
+  },
+  "container_watch.remove_images": {
+   "effect": "destructive",
+   "spec": "03-agent/07-collection-modules/container-watch"
+  },
+  "cron_watch.list_entries": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/cron-watch"
+  },
+  "cron_watch.get_history": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/cron-watch"
+  },
+  "health_probes.disk_usage": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/health-probes"
+  },
+  "health_probes.snapshot": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/health-probes"
+  },
+  "log_stream.list_sources": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/log-stream"
+  },
+  "log_stream.add_file": {
+   "effect": "write",
+   "spec": "03-agent/07-collection-modules/log-stream"
+  },
+  "log_stream.remove_file": {
+   "effect": "write",
+   "spec": "03-agent/07-collection-modules/log-stream"
+  },
+  "log_stream.test_decoder": {
+   "effect": "read",
+   "spec": "03-agent/07-collection-modules/log-stream"
+  },
+  "kill_switch.engage": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/kill-switch"
+  },
+  "kill_switch.release": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/kill-switch"
+  },
+  "kill_switch.status": {
+   "effect": "read",
+   "spec": "03-agent/08-response-modules/kill-switch"
+  },
+  "kill_switch.set_allowlist": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/kill-switch"
+  },
+  "quarantine.isolate_process": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/quarantine"
+  },
+  "quarantine.release_process": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/quarantine"
+  },
+  "quarantine.quarantine_file": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/quarantine"
+  },
+  "quarantine.restore_file": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/quarantine"
+  },
+  "quarantine.list": {
+   "effect": "read",
+   "spec": "03-agent/08-response-modules/quarantine"
+  },
+  "quarantine.purge": {
+   "effect": "destructive",
+   "spec": "03-agent/08-response-modules/quarantine"
+  },
+  "response.block_ip": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.unblock_ip": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.block_domain": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.list_blocks": {
+   "effect": "read",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.stop_process": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.kill_process": {
+   "effect": "destructive",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.lock_user": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.unlock_user": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.remove_file": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "response.restart_service": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/response"
+  },
+  "usb_guard.list_devices": {
+   "effect": "read",
+   "spec": "03-agent/08-response-modules/usb-guard"
+  },
+  "usb_guard.allow_device": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/usb-guard"
+  },
+  "usb_guard.deny_device": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/usb-guard"
+  },
+  "usb_guard.set_mode": {
+   "effect": "write",
+   "spec": "03-agent/08-response-modules/usb-guard"
+  },
+  "usb_guard.list_rules": {
+   "effect": "read",
+   "spec": "03-agent/08-response-modules/usb-guard"
+  },
+  "privacy.set_doh": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/doh-enforcement"
+  },
+  "privacy.doh_status": {
+   "effect": "read",
+   "spec": "03-agent/09-traffic-and-privacy/doh-enforcement"
+  },
+  "privacy.list_policies": {
+   "effect": "read",
+   "spec": "03-agent/09-traffic-and-privacy/header-policies"
+  },
+  "privacy.save_policy": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/header-policies"
+  },
+  "privacy.set_policy_enabled": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/header-policies"
+  },
+  "privacy.set_policy_mode": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/header-policies"
+  },
+  "privacy.preview_policy": {
+   "effect": "read",
+   "spec": "03-agent/09-traffic-and-privacy/header-policies"
+  },
+  "privacy.delete_policy": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/header-policies"
+  },
+  "traffic.enable_app": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/local-proxy"
+  },
+  "traffic.disable_app": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/local-proxy"
+  },
+  "traffic.list_apps": {
+   "effect": "read",
+   "spec": "03-agent/09-traffic-and-privacy/local-proxy"
+  },
+  "traffic.enable_interception": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/tls-interception"
+  },
+  "traffic.disable_interception": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/tls-interception"
+  },
+  "traffic.bypass_domain": {
+   "effect": "write",
+   "spec": "03-agent/09-traffic-and-privacy/tls-interception"
+  },
+  "traffic.ca_status": {
+   "effect": "read",
+   "spec": "03-agent/09-traffic-and-privacy/tls-interception"
+  },
+  "traffic.list_requests": {
+   "effect": "read",
+   "spec": "03-agent/09-traffic-and-privacy/traffic-inspection"
+  },
+  "traffic.get_request": {
+   "effect": "read",
+   "spec": "03-agent/09-traffic-and-privacy/traffic-inspection"
+  },
+  "media.enable_virtual_mic": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/audio-routing"
+  },
+  "media.disable_virtual_mic": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/audio-routing"
+  },
+  "media.set_audio_options": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/audio-routing"
+  },
+  "media.set_audio_routing": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/audio-routing"
+  },
+  "media.list_audio_devices": {
+   "effect": "read",
+   "spec": "03-agent/10-media-pipeline/audio-routing"
+  },
+  "media.access_log": {
+   "effect": "read",
+   "spec": "03-agent/10-media-pipeline/device-access-log"
+  },
+  "media.set_video_effect": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/video-effects"
+  },
+  "media.enable_virtual_camera": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/virtual-camera"
+  },
+  "media.disable_virtual_camera": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/virtual-camera"
+  },
+  "media.camera_status": {
+   "effect": "read",
+   "spec": "03-agent/10-media-pipeline/virtual-camera"
+  },
+  "media.set_camera_options": {
+   "effect": "write",
+   "spec": "03-agent/10-media-pipeline/virtual-camera"
+  },
+  "ml.score_event": {
+   "effect": "read",
+   "spec": "03-agent/11-ml-engine/anomaly-scoring"
+  },
+  "ml.dataset_health": {
+   "effect": "read",
+   "spec": "03-agent/11-ml-engine/dataset-gate-and-export"
+  },
+  "ml.export_dataset": {
+   "effect": "read",
+   "spec": "03-agent/11-ml-engine/dataset-gate-and-export"
+  },
+  "ml.set_label": {
+   "effect": "write",
+   "spec": "03-agent/11-ml-engine/label-store"
+  },
+  "ml.suggest_labels": {
+   "effect": "write (suggestions only)",
+   "spec": "03-agent/11-ml-engine/label-store"
+  },
+  "ml.list_suggestions": {
+   "effect": "read",
+   "spec": "03-agent/11-ml-engine/label-store"
+  },
+  "ml.accept_suggestions": {
+   "effect": "write",
+   "spec": "03-agent/11-ml-engine/label-store"
+  },
+  "ml.label_stats": {
+   "effect": "read",
+   "spec": "03-agent/11-ml-engine/label-store"
+  },
+  "ml.train": {
+   "effect": "write",
+   "spec": "03-agent/11-ml-engine/model-training"
+  },
+  "ml.cancel_training": {
+   "effect": "write",
+   "spec": "03-agent/11-ml-engine/model-training"
+  },
+  "ml.training_status": {
+   "effect": "read",
+   "spec": "03-agent/11-ml-engine/model-training"
+  },
+  "ml.list_models": {
+   "effect": "read",
+   "spec": "03-agent/11-ml-engine/model-versions"
+  },
+  "ml.activate_model": {
+   "effect": "write",
+   "spec": "03-agent/11-ml-engine/model-versions"
+  },
+  "ml.retire_model": {
+   "effect": "write",
+   "spec": "03-agent/11-ml-engine/model-versions"
+  },
+  "ml.delete_model": {
+   "effect": "destructive",
+   "spec": "03-agent/11-ml-engine/model-versions"
+  },
+  "pairing.list_clients": {
+   "effect": "read",
+   "spec": "03-agent/12-tool-api/pairing-and-auth"
+  },
+  "pairing.revoke_client": {
+   "effect": "write",
+   "spec": "03-agent/12-tool-api/pairing-and-auth"
+  }
+ },
+ "cov": {
+  "config.get": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/route-probing-settings",
+   "01-frontend/11-settings/storage-and-retention"
+  ],
+  "config.set": [
+   "01-frontend/07-canvas-builder",
+   "01-frontend/07-canvas-builder/drafted-commands",
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/route-probing-settings",
+   "01-frontend/11-settings/storage-and-retention",
+   "02-backend/03-coding-runtime",
+   "02-backend/03-coding-runtime/workspace"
+  ],
+  "storage.stats": [
+   "01-frontend/01-ui-shell",
+   "01-frontend/01-ui-shell/agent-health-strip",
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/storage-and-retention"
+  ],
+  "system.status": [
+   "01-frontend/01-ui-shell",
+   "01-frontend/01-ui-shell/agent-health-strip",
+   "01-frontend/01-ui-shell/status-bar",
+   "01-frontend/03-user-layer",
+   "01-frontend/03-user-layer/onboarding",
+   "01-frontend/07-canvas-builder",
+   "01-frontend/07-canvas-builder/node-detail-modal",
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/core"
+  ],
+  "capture.pause": [
+   "01-frontend/01-ui-shell",
+   "01-frontend/01-ui-shell/status-bar"
+  ],
+  "capture.resume": [
+   "01-frontend/01-ui-shell",
+   "01-frontend/01-ui-shell/status-bar"
+  ],
+  "system.modules": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "system.set_module_enabled": [
+   "01-frontend/07-canvas-builder",
+   "01-frontend/07-canvas-builder/drafted-commands",
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/compliance-view",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "lookups.list": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-intel-lists"
+  ],
+  "lookups.update": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-intel-lists"
+  ],
+  "geo.status": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe"
+  ],
+  "routes.status": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/route-probing-settings"
+  ],
+  "routes.get": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe-panels"
+  ],
+  "routes.probe_now": [
+   "01-frontend/11-settings/route-probing-settings"
+  ],
+  "destinations.list": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe",
+   "01-frontend/09-visual-views/globe-panels"
+  ],
+  "destinations.get": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe-panels"
+  ],
+  "destinations.set_verdict": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe-panels"
+  ],
+  "mitre.lookup": [
+   "01-frontend/03-user-layer",
+   "01-frontend/03-user-layer/details-view",
+   "02-backend/02-ai-engine",
+   "02-backend/02-ai-engine/explain-this"
+  ],
+  "network.process_rollup": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/watched-apps-ui",
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe-panels",
+   "01-frontend/09-visual-views/services-tree"
+  ],
+  "network.process_destinations": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe-panels"
+  ],
+  "rules.list": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/rules-ui"
+  ],
+  "rules.get": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/rules-ui"
+  ],
+  "rules.validate": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/rules-ui",
+   "02-backend/02-ai-engine",
+   "02-backend/02-ai-engine/copilot"
+  ],
+  "rules.test": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/rules-ui"
+  ],
+  "rules.save": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/rules-ui"
+  ],
+  "rules.set_enabled": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/rules-ui"
+  ],
+  "rules.delete": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/rules-ui"
+  ],
+  "alerts.set_status": [
+   "01-frontend/03-user-layer",
+   "01-frontend/03-user-layer/alert-cards"
+  ],
+  "audit.query": [
+   "01-frontend/04-action-confirm-ui",
+   "01-frontend/04-action-confirm-ui/audit-viewer",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "audit.verify": [
+   "01-frontend/04-action-confirm-ui",
+   "01-frontend/04-action-confirm-ui/audit-viewer"
+  ],
+  "actions.undo_step": [
+   "02-backend/01-agent-connections",
+   "02-backend/01-agent-connections/agent-client"
+  ],
+  "profiles.list": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/execution-profiles-ui"
+  ],
+  "profiles.set_active": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/execution-profiles-ui"
+  ],
+  "profiles.save": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/execution-profiles-ui"
+  ],
+  "profiles.delete": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/execution-profiles-ui"
+  ],
+  "actions.report": [
+   "02-backend/01-agent-connections",
+   "02-backend/01-agent-connections/agent-client",
+   "02-backend/02-ai-engine",
+   "02-backend/02-ai-engine/operator"
+  ],
+  "dns_watch.list_recent": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/dns-watch-view"
+  ],
+  "dns_watch.explain_domain": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/dns-watch-view",
+   "02-backend/02-ai-engine"
+  ],
+  "dns_watch.allow_domain": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/dns-watch-view"
+  ],
+  "file_watch.list_paths": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/file-changes-view"
+  ],
+  "file_watch.add_path": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/file-changes-view"
+  ],
+  "file_watch.remove_path": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/file-changes-view"
+  ],
+  "file_watch.get_changes": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/file-changes-view"
+  ],
+  "file_watch.baseline_scan": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/file-changes-view"
+  ],
+  "file_watch.get_diff": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/file-changes-view"
+  ],
+  "kernel_watch.list_recent": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/kernel-watch-view"
+  ],
+  "kernel_watch.get_watch_set": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/kernel-watch-view"
+  ],
+  "threat_intel.list_feeds": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-intel-lists"
+  ],
+  "threat_intel.import_list": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-intel-lists"
+  ],
+  "threat_intel.update_feeds": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-intel-lists"
+  ],
+  "threat_intel.remove_list": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-intel-lists"
+  ],
+  "threat_intel.lookup": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-intel-lists",
+   "02-backend/02-ai-engine"
+  ],
+  "threat_scan.scan_path": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-scan-results"
+  ],
+  "threat_scan.scan_process": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/services-tree",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-scan-results"
+  ],
+  "threat_scan.run_rootkit_check": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-scan-results"
+  ],
+  "threat_scan.list_engines": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-scan-results"
+  ],
+  "threat_scan.add_yara_rules": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/threat-scan-results"
+  ],
+  "compliance.list_frameworks": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/compliance-view"
+  ],
+  "compliance.report": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/compliance-view"
+  ],
+  "compliance.export": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/compliance-view"
+  ],
+  "config_check.list_policies": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "config_check.run_policy": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "config_check.get_results": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "config_check.get_score": [
+   "01-frontend/03-user-layer",
+   "01-frontend/03-user-layer/onboarding",
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "config_check.explain_check": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "config_check.add_policy": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "dependency_scan.scan_project": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "dependency_scan.check_package": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui",
+   "02-backend/03-coding-runtime",
+   "02-backend/03-coding-runtime/coding-tools"
+  ],
+  "dependency_scan.list_findings": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "secret_scan.scan_path": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui",
+   "02-backend/03-coding-runtime",
+   "02-backend/03-coding-runtime/git-integration"
+  ],
+  "secret_scan.scan_repo": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "secret_scan.list_findings": [
+   "01-frontend/03-user-layer",
+   "01-frontend/03-user-layer/onboarding",
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "secret_scan.suppress": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "secret_scan.fix_permissions": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "secret_scan.install_git_hook": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "system_map.get_inventory": [
+   "01-frontend/07-canvas-builder",
+   "01-frontend/07-canvas-builder/node-graph",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/system-inventory-view"
+  ],
+  "system_map.get_process_tree": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/services-tree"
+  ],
+  "system_map.list_ports": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/system-inventory-view"
+  ],
+  "system_map.list_packages": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/system-inventory-view"
+  ],
+  "system_map.owning_package": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/system-inventory-view"
+  ],
+  "system_map.get_diff": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/system-inventory-view"
+  ],
+  "vuln_check.import_db": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "vuln_check.status": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "vuln_check.list_findings": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "vuln_check.summary": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "cloud.list_sources": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/cloud-integrations-settings"
+  ],
+  "cloud.test_source": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/cloud-integrations-settings"
+  ],
+  "cloud.enable_source": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/cloud-integrations-settings"
+  ],
+  "cloud.disable_source": [
+   "01-frontend/11-settings",
+   "01-frontend/11-settings/cloud-integrations-settings"
+  ],
+  "container_watch.list_containers": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/containers-view"
+  ],
+  "container_watch.list_images": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/containers-view"
+  ],
+  "container_watch.remove_images": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/containers-view"
+  ],
+  "cron_watch.list_entries": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/cron-history-view"
+  ],
+  "cron_watch.get_history": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/cron-history-view"
+  ],
+  "health_probes.disk_usage": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "health_probes.snapshot": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "log_stream.list_sources": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/log-sources-view"
+  ],
+  "log_stream.add_file": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/log-sources-view"
+  ],
+  "log_stream.remove_file": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/log-sources-view"
+  ],
+  "log_stream.test_decoder": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/log-sources-view"
+  ],
+  "kill_switch.engage": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "kill_switch.release": [
+   "01-frontend/01-ui-shell",
+   "01-frontend/01-ui-shell/status-bar",
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "kill_switch.status": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "kill_switch.set_allowlist": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "quarantine.isolate_process": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/services-tree",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault",
+   "01-frontend/10-module-detail-views/threat-scan-results"
+  ],
+  "quarantine.release_process": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "quarantine.quarantine_file": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault",
+   "01-frontend/10-module-detail-views/threat-scan-results"
+  ],
+  "quarantine.restore_file": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "quarantine.list": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "quarantine.purge": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.block_ip": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/globe-panels",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault",
+   "01-frontend/10-module-detail-views/log-sources-view"
+  ],
+  "response.unblock_ip": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.block_domain": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/traffic-inspector-ui",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.list_blocks": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.stop_process": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/services-tree",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.kill_process": [
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/services-tree",
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.lock_user": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.unlock_user": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.remove_file": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "response.restart_service": [
+   "01-frontend/10-module-detail-views",
+   "01-frontend/10-module-detail-views/blocks-and-quarantine-vault"
+  ],
+  "usb_guard.list_devices": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "usb_guard.allow_device": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "usb_guard.deny_device": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "usb_guard.set_mode": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "usb_guard.list_rules": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/modules-ui"
+  ],
+  "privacy.set_doh": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/doh-settings-ui"
+  ],
+  "privacy.doh_status": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/doh-settings-ui"
+  ],
+  "privacy.list_policies": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/privacy-policies-ui"
+  ],
+  "privacy.save_policy": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/privacy-policies-ui"
+  ],
+  "privacy.set_policy_enabled": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/privacy-policies-ui"
+  ],
+  "privacy.set_policy_mode": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/privacy-policies-ui"
+  ],
+  "privacy.preview_policy": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/privacy-policies-ui",
+   "02-backend/02-ai-engine",
+   "02-backend/02-ai-engine/copilot"
+  ],
+  "privacy.delete_policy": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/privacy-policies-ui"
+  ],
+  "traffic.enable_app": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/watched-apps-ui"
+  ],
+  "traffic.disable_app": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/watched-apps-ui"
+  ],
+  "traffic.list_apps": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/watched-apps-ui"
+  ],
+  "traffic.enable_interception": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/deep-inspection-consent",
+   "01-frontend/08-feature-views/privacy-policies-ui"
+  ],
+  "traffic.disable_interception": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/deep-inspection-consent"
+  ],
+  "traffic.bypass_domain": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/deep-inspection-consent"
+  ],
+  "traffic.ca_status": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/deep-inspection-consent"
+  ],
+  "traffic.list_requests": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/traffic-inspector-ui"
+  ],
+  "traffic.get_request": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/traffic-inspector-ui"
+  ],
+  "media.enable_virtual_mic": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.disable_virtual_mic": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.set_audio_options": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.set_audio_routing": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.list_audio_devices": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.access_log": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.set_video_effect": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.enable_virtual_camera": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.disable_virtual_camera": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.camera_status": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "media.set_camera_options": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/media-controls-ui"
+  ],
+  "ml.score_event": [],
+  "ml.dataset_health": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.export_dataset": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.set_label": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.suggest_labels": [
+   "02-backend/02-ai-engine",
+   "02-backend/02-ai-engine/copilot"
+  ],
+  "ml.list_suggestions": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.accept_suggestions": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.label_stats": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.train": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.cancel_training": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.training_status": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.list_models": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui",
+   "01-frontend/09-visual-views",
+   "01-frontend/09-visual-views/core"
+  ],
+  "ml.activate_model": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.retire_model": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "ml.delete_model": [
+   "01-frontend/08-feature-views",
+   "01-frontend/08-feature-views/ml-labeling-ui"
+  ],
+  "pairing.list_clients": [
+   "01-frontend/02-connections-ui",
+   "01-frontend/02-connections-ui/paired-devices-ui"
+  ],
+  "pairing.revoke_client": [
+   "01-frontend/02-connections-ui",
+   "01-frontend/02-connections-ui/paired-devices-ui"
+  ]
+ }
+}

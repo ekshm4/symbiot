@@ -1,0 +1,34 @@
+
+html,body{margin:0;height:100%;overflow:hidden}
+a{color:var(--text-primary)}a:hover{color:var(--text-secondary)}
+[data-sym]{--sym-brand:oklch(0.56 0.1 185);--sym-bg:var(--gray-2);--sym-panel:var(--white);--sym-r:10px;--sym-shadow:var(--shadow-sm);--sym-num:var(--font-sans);--sym-lab:var(--font-sans);--sym-lab-size:12px;--sym-lab-case:none;--sym-lab-track:0;--sym-title:22px;--sym-side-bg:var(--gray-2);--sym-side-fg:var(--gray-12);--sym-side-mute:var(--gray-10);--sym-side-hl:var(--white);--sym-side-hl-shadow:var(--shadow-sm);--sym-side-hover:var(--black-a4);--sym-side-m:0px;--sym-side-r:0px;--sym-side-line:var(--black-a8);
+--surface-page:var(--white);--surface-card:var(--white);--text-primary:var(--gray-12);--text-secondary:var(--gray-11);--text-tertiary:var(--gray-9);--focus-ring:var(--gray-8);--surface-overlay:var(--black-a40);
+--shadow-border:0 0 0 1px var(--black-a8);--shadow-sm:0 0 0 1px var(--black-a8),0 1px 2px var(--black-a4);--shadow-popover:0 0 0 1px var(--black-a8),0 8px 24px var(--black-a12),0 2px 6px var(--black-a4);--shadow-modal:0 0 0 1px var(--black-a8),0 16px 48px var(--black-a24)}
+[data-sym][data-theme="dark"]{--gray-1:#111;--gray-2:#161616;--gray-3:#1f1f1f;--gray-4:#262626;--gray-5:#2e2e2e;--gray-6:#363636;--gray-7:#444;--gray-8:#5c5c5c;--gray-9:#6e6e6e;--gray-10:#7b7b7b;--gray-11:#b4b4b4;--gray-12:#eee;--white:#121212;--black-a4:rgba(255,255,255,.03);--black-a8:rgba(255,255,255,.09);--black-a12:rgba(0,0,0,.4);--black-a24:rgba(0,0,0,.6);--black-a40:rgba(0,0,0,.6);
+--success-bg:hsl(150,100%,6%);--success-border:hsl(147,100%,12%);--success-text:hsl(150,86%,65%);--info-bg:hsl(215,100%,6%);--info-border:hsl(223,43%,17%);--info-text:hsl(216,87%,65%);--warning-bg:hsl(64,100%,6%);--warning-border:hsl(60,100%,9%);--warning-text:hsl(46,87%,65%);--error-bg:hsl(358,76%,10%);--error-border:hsl(357,89%,16%);--error-text:hsl(358,100%,81%);--sym-brand:oklch(0.78 0.11 185);color-scheme:dark}
+[data-sym][data-dir="instrument"]{--sym-bg:var(--white);--sym-r:4px;--sym-shadow:0 0 0 1px var(--black-a8);--sym-num:var(--font-mono);--sym-lab:var(--font-mono);--sym-lab-size:11px;--sym-lab-case:uppercase;--sym-lab-track:.06em;--sym-title:20px;--sym-side-bg:var(--white);--sym-side-hl:var(--gray-3);--sym-side-hl-shadow:none}
+[data-sym][data-dir="glass"]{--sym-bg:var(--gray-3);--sym-r:14px;--sym-shadow:var(--shadow-popover);--sym-title:28px;--sym-side-bg:#0a0a0a;--sym-side-fg:rgba(255,255,255,.88);--sym-side-mute:rgba(255,255,255,.45);--sym-side-hl:rgba(255,255,255,.1);--sym-side-hl-shadow:0 0 0 1px rgba(255,255,255,.08) inset;--sym-side-hover:rgba(255,255,255,.05);--sym-side-m:8px;--sym-side-r:14px;--sym-side-line:transparent}
+[data-sym][data-dir="glass"][data-theme="dark"]{--sym-bg:var(--gray-1);--sym-side-bg:#000}
+[data-sym][data-theme="dark"] .ek-toast{border-color:var(--gray-5)}
+[data-sym][data-theme="dark"] .ek-btn[data-variant="primary"]:hover:not(:disabled){background:#cfcfcf}
+[data-sym] .proto-picker{bottom:56px}
+[data-sym] *{scrollbar-width:thin;scrollbar-color:var(--gray-6) transparent}
+[data-sym] *::-webkit-scrollbar{width:10px;height:10px}
+[data-sym] *::-webkit-scrollbar-track{background:transparent}
+[data-sym] *::-webkit-scrollbar-thumb{background:var(--gray-6);border-radius:999px;border:3px solid transparent;background-clip:padding-box;transition:background-color 150ms ease}
+[data-sym] *::-webkit-scrollbar-thumb:hover{background-color:var(--gray-8)}
+[data-sym] *::-webkit-scrollbar-thumb:active{background-color:var(--gray-9)}
+[data-sym] *::-webkit-scrollbar-corner{background:transparent}
+[data-sym] aside *::-webkit-scrollbar{width:8px}
+[data-sym][data-dir="glass"] aside *{scrollbar-color:rgba(255,255,255,.18) transparent}
+[data-sym][data-dir="glass"] aside *::-webkit-scrollbar-thumb{background-color:rgba(255,255,255,.18)}
+[data-sym][data-dir="glass"] aside *::-webkit-scrollbar-thumb:hover{background-color:rgba(255,255,255,.32)}
+@keyframes symIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes symDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes symPing{from{transform:scale(1);opacity:.55}to{transform:scale(2.8);opacity:0}}
+@keyframes symDash{to{stroke-dashoffset:-20}}
+@keyframes symFlow{from{transform:translateX(-10px)}to{transform:translateX(100cqw)}}
+@keyframes symShimmer{0%,100%{opacity:.5}50%{opacity:1}}
+@keyframes symSpin{to{transform:rotate(360deg)}}
+@keyframes symCaret{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){[data-sym] *{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}

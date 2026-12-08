@@ -1,0 +1,45 @@
+flowchart TB
+  k1["eBPF probes<br/>process · network · DNS · syscall · file"]
+  k2["fanotify · udev<br/>file access · USB · camera · mic"]
+  k3["Modules<br/>logs · Docker · cron · proxy · scans"]
+
+  RED["Redactor<br/>secrets stripped before anything is written"]
+
+  subgraph PIPE["03 Event pipeline"]
+    Q["Queue<br/>bounded · rate-limited · drops counted"]
+    NRM["Normalize<br/>event-schema v1"]
+    ENR["Enrich<br/>GeoIP · ASN · IOC lists · first-seen"]
+    KDC["Known-destinations cache<br/>verdict · times seen · last seen"]:::new
+    PNR["Process ↔ network rollup<br/>connections per process"]:::new
+    HOP["Hop-path routes<br/>needs privacy review"]:::proposed
+    ST[("Encrypted store<br/>SQLite + SQLCipher")]
+    RUL["Rules engine + MITRE tags"]
+    ML["ML anomaly scoring<br/>isolation forest"]
+    AL[("Alerts<br/>+ label candidates")]
+  end
+
+  k1 & k2 & k3 -->|raw observations| RED
+  RED -->|redacted events| Q
+  Q --> NRM --> ENR --> ST
+  ENR --> KDC
+  ENR --> PNR
+  ENR -.-> HOP
+  ST --> RUL
+  ST --> ML
+  RUL --> AL
+  ML -->|anomaly scores| AL
+  RUL -.->|propose only, never execute| EX["04 Action executor"]
+
+  API["12 Tool API<br/>live subscriptions + queries"]
+  ST -->|events| API
+  AL -->|alerts| API
+  KDC -->|Globe endpoints| API
+  PNR -->|Globe processes| API
+  HOP -.->|hop chain, if present| API
+
+  API -->|Unix socket| APP["Symbiot App"]
+  API -->|Unix socket| CLI["symbiot CLI"]
+  API -->|mTLS · paired| RAPP["Remote App"]
+
+  classDef new stroke:#17A398,stroke-width:2px,stroke-dasharray:6 4
+  classDef proposed stroke:#D98E2B,stroke-width:2px,stroke-dasharray:3 3

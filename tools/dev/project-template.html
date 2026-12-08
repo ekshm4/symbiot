@@ -1,0 +1,337 @@
+<title>Symbiot Project Progress</title>
+<style>
+/* Layout: the gate statement first, because it governs how to read everything
+   under it; then phases, spikes, decisions, what is unverified, and the
+   measured totals last as evidence rather than as headline. */
+:root {
+  --bg: #f6f5f2;
+  --surface: #fffefb;
+  --sunk: #eceae4;
+  --line: #d9d5cc;
+  --fg: #1b1a17;
+  --muted: #6a665d;
+  --accent: #27566b;
+  --pass: #2f7a4f;
+  --partial: #8a6512;
+  --fail: #a8322a;
+  --open: #6b4a86;
+  --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-body: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161a;
+    --surface: #1c1f24;
+    --sunk: #23272e;
+    --line: #333841;
+    --fg: #e9e7e2;
+    --muted: #9c988f;
+    --accent: #7fb6ce;
+    --pass: #5fbf85;
+    --partial: #d6a93f;
+    --fail: #e8766c;
+    --open: #b795d6;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14161a;
+  --surface: #1c1f24;
+  --sunk: #23272e;
+  --line: #333841;
+  --fg: #e9e7e2;
+  --muted: #9c988f;
+  --accent: #7fb6ce;
+  --pass: #5fbf85;
+  --partial: #d6a93f;
+  --fail: #e8766c;
+  --open: #b795d6;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 980px; margin: 0 auto; padding-inline: 16px; padding-block: 36px 72px; }
+h1 { font-family: var(--font-display); font-size: clamp(1.9rem, 5vw, 2.6rem); font-weight: 500; letter-spacing: -0.015em; margin: 0 0 6px; text-wrap: balance; }
+.sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 30px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+
+/* The gate. The project's own rule is that nothing is build-ready until it
+   passes, so it is stated before any progress figure. */
+.gate { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--accent); padding: 18px 20px; margin-bottom: 34px; }
+.gate h2 { font-family: var(--font-display); font-size: 1.2rem; font-weight: 500; margin: 0 0 8px; }
+.gate p { margin: 0 0 10px; }
+.gate p:last-child { margin: 0; }
+.gate .quote { font-family: var(--font-mono); font-size: 0.85rem; background: var(--sunk); padding: 10px 12px; overflow-wrap: anywhere; }
+
+h2.sec { font-family: var(--font-display); font-size: 1.35rem; font-weight: 500; margin: 0 0 4px; }
+section { margin-bottom: 42px; }
+.secnote { color: var(--muted); font-size: 0.88rem; margin: 0 0 16px; max-width: 62ch; }
+
+/* Phase rail: three increments in order, each with its own stated status. */
+.phases { display: grid; gap: 10px; }
+.phase { background: var(--surface); border: 1px solid var(--line); padding: 14px 16px; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; min-width: 0; }
+.phase .n { font-family: var(--font-mono); font-size: 1.5rem; color: var(--muted); grid-row: span 3; align-self: start; font-variant-numeric: tabular-nums; }
+.phase .t { font-weight: 600; min-width: 0; }
+.phase .st { font-size: 0.86rem; min-width: 0; overflow-wrap: anywhere; }
+.phase .g { color: var(--muted); font-size: 0.86rem; min-width: 0; }
+.phase.notstarted { border-left: 3px solid var(--partial); }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.id { font-family: var(--font-mono); white-space: nowrap; }
+td.q { min-width: 16rem; }
+td.pm { color: var(--muted); font-size: 0.85rem; min-width: 14rem; }
+
+.tag { display: inline-block; font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 7px; border: 1px solid; white-space: nowrap; }
+.tag.pass { color: var(--pass); border-color: color-mix(in srgb, var(--pass) 45%, transparent); }
+.tag.partial { color: var(--partial); border-color: color-mix(in srgb, var(--partial) 45%, transparent); background: color-mix(in srgb, var(--partial) 9%, transparent); }
+.tag.fail { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 45%, transparent); }
+.tag.open { color: var(--open); border-color: color-mix(in srgb, var(--open) 45%, transparent); }
+.tag.other { color: var(--muted); border-color: var(--line); }
+
+.counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.count { background: var(--surface); border: 1px solid var(--line); padding: 7px 12px; font-size: 0.86rem; }
+.count b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+ul.plain li { background: var(--surface); border: 1px solid var(--line); padding: 11px 13px; min-width: 0; }
+ul.plain li .h { font-weight: 600; font-size: 0.92rem; }
+ul.plain li .d { color: var(--muted); font-size: 0.86rem; overflow-wrap: anywhere; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--line); padding: 13px 15px; min-width: 0; }
+.tile .n { font-family: var(--font-mono); font-size: 1.55rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tile .k { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 3px; }
+.tile.good .n { color: var(--pass); }
+.tile.bad .n { color: var(--fail); }
+
+footer { color: var(--muted); font-size: 0.84rem; border-top: 1px solid var(--line); padding-top: 14px; }
+footer code { font-family: var(--font-mono); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:wght@400;500&family=Inter+Tight:wght@400;600&family=IBM+Plex+Mono&display=swap">
+
+<div class="wrap">
+  <h1>Symbiot Project Progress</h1>
+  <p class="sub" id="sub"></p>
+
+  <div class="gate" id="gate"></div>
+
+  <section>
+    <h2 class="sec">Increments</h2>
+    <p class="secnote">The three planned increments, each with the status written in
+    its own <code>INCREMENT.md</code>.</p>
+    <div class="phases" id="phases"></div>
+  </section>
+
+  <section>
+    <h2 class="sec">Feasibility spikes</h2>
+    <p class="secnote">Twelve spikes, each answering one question that could have
+    invalidated the design. Verdicts are read from each spike branch's own
+    <code>RESULT.md</code>, not restated here.</p>
+    <div class="counts" id="spikecounts"></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Spike</th><th>Verdict</th><th>Question</th><th>Pass mark</th></tr></thead>
+        <tbody id="spikes"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">Decisions</h2>
+    <p class="secnote">A section cannot be handed to a build agent while it relies on a
+    Proposed decision. The Proposed ones below are the work that is waiting on a
+    person, not on code.</p>
+    <div class="counts" id="deccounts"></div>
+    <ul class="plain" id="decopen"></ul>
+  </section>
+
+  <section>
+    <h2 class="sec">Known not verified</h2>
+    <p class="secnote">Read from <code>BUILD-STATUS.md</code>. Each entry names
+    something that is not proven and why, rather than leaving it absent.</p>
+    <ul class="plain" id="unverified"></ul>
+  </section>
+
+  <section>
+    <h2 class="sec">Specification volume</h2>
+    <p class="secnote">Markdown documents per top-level section. A count of documents,
+    which is not a count of specs or of behaviours — it says how much there is to
+    build against, not how much is built.</p>
+    <div class="tiles" id="specs"></div>
+  </section>
+
+  <section>
+    <h2 class="sec">What has actually run</h2>
+    <p class="secnote" id="mnote"></p>
+    <div class="tiles" id="measured"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+const DATA = /*DATA*/null/*DATA*/;
+
+const el = (t, c, txt) => {
+  const n = document.createElement(t);
+  if (c) n.className = c;
+  if (txt !== undefined) n.textContent = txt;
+  return n;
+};
+
+// Verdict and status words map onto four visual states; anything unrecognised
+// stays neutral rather than being guessed into a colour.
+function kind(word) {
+  const w = (word || "").toLowerCase();
+  if (w.startsWith("pass") || w === "accepted") return "pass";
+  if (w.startsWith("partial") || w === "deferred") return "partial";
+  if (w.startsWith("fail") || w === "rejected") return "fail";
+  if (w === "proposed") return "open";
+  return "other";
+}
+
+document.getElementById("sub").textContent =
+  [`Generated ${DATA.generated}`, DATA.branch, DATA.commit].filter(Boolean).join(" · ");
+
+// ---- the gate
+const g = document.getElementById("gate");
+g.append(el("h2", null, "Is the build formally open?"));
+if (DATA.gate) {
+  g.append(el("p", null,
+    "No. The increments index states that no increment is active yet, so the " +
+    "specs are not build-ready by the project's own rule:"));
+  g.append(el("div", "quote", DATA.gate));
+  g.append(el("p", null,
+    "Code for increment 0 exists anyway, and is on a branch rather than main. " +
+    "Treat everything below as work done ahead of the gate, not as a shipped increment."));
+} else {
+  g.append(el("p", null,
+    "Could not read the gate statement from 20-increments/README.md, so this page " +
+    "cannot tell you whether the build is formally open. Check that file directly."));
+}
+
+// ---- increments
+const ph = document.getElementById("phases");
+DATA.increments.forEach((inc, i) => {
+  const notStarted = /not started/i.test(inc.status);
+  const d = el("div", "phase" + (notStarted ? " notstarted" : ""));
+  d.append(el("div", "n", String(i)));
+  d.append(el("div", "t", inc.title));
+  const st = el("div", "st");
+  const firstWord = (inc.status.split("·")[0] || "").trim();
+  st.append(el("span", "tag " + (notStarted ? "partial" : kind(firstWord)),
+               firstWord || "status unstated"));
+  if (inc.status.includes("·")) {
+    st.append(document.createTextNode(" " + inc.status.slice(inc.status.indexOf("·") + 1).trim()));
+  }
+  d.append(st);
+  d.append(el("div", "g", [inc.size, inc.goal].filter(Boolean).join(" — ")));
+  ph.append(d);
+});
+
+// ---- spikes
+const sTally = {};
+for (const s of DATA.spikes) {
+  const k = kind(s.verdict);
+  sTally[k] = (sTally[k] || 0) + 1;
+}
+const sc = document.getElementById("spikecounts");
+const LABEL = { pass: "pass", partial: "partial", fail: "fail", open: "open", other: "unclear" };
+for (const k of ["pass", "partial", "fail", "other"]) {
+  if (!sTally[k]) continue;
+  const c = el("div", "count");
+  c.append(el("b", null, String(sTally[k])), document.createTextNode(" " + LABEL[k]));
+  sc.append(c);
+}
+const sb = document.getElementById("spikes");
+for (const s of DATA.spikes) {
+  const tr = el("tr");
+  tr.append(el("td", "id", s.id));
+  const v = el("td");
+  v.append(el("span", "tag " + kind(s.verdict), s.verdict));
+  tr.append(v);
+  tr.append(el("td", "q", s.question || "—"));
+  tr.append(el("td", "pm", s.passmark || "—"));
+  sb.append(tr);
+}
+
+// ---- decisions
+const dc = document.getElementById("deccounts");
+const order = ["Accepted", "Proposed", "Rejected", "Deferred"];
+const seen = Object.keys(DATA.decisions.counts);
+for (const k of order.concat(seen.filter(x => !order.includes(x)))) {
+  const n = DATA.decisions.counts[k];
+  if (!n) continue;
+  const c = el("div", "count");
+  c.append(el("span", "tag " + kind(k), k), document.createTextNode(" "), el("b", null, String(n)));
+  dc.append(c);
+}
+const dl = document.getElementById("decopen");
+if (DATA.decisions.open.length === 0) {
+  dl.append(el("li", null, "No Proposed decisions — nothing is blocked on a decision."));
+} else {
+  for (const d of DATA.decisions.open) {
+    const li = el("li");
+    li.append(el("div", "h", d.id));
+    li.append(el("div", "d", d.title));
+    dl.append(li);
+  }
+}
+
+// ---- unverified
+const ul = document.getElementById("unverified");
+if (DATA.build.unverified.length === 0) {
+  ul.append(el("li", null, "Nothing listed as unverified."));
+} else {
+  for (const u of DATA.build.unverified) {
+    const li = el("li");
+    li.append(el("div", "h", u.what));
+    li.append(el("div", "d", u.why));
+    ul.append(li);
+  }
+}
+
+// ---- specs
+const sp = document.getElementById("specs");
+for (const s of DATA.specs) {
+  const t = el("div", "tile");
+  t.append(el("div", "n", String(s.docs)), el("div", "k", s.section));
+  sp.append(t);
+}
+
+// ---- measured
+const m = DATA.measured;
+const mt = document.getElementById("measured");
+if (!m) {
+  document.getElementById("mnote").textContent =
+    "No measured results on disk. Run tools/dev/progress.py first; this section " +
+    "reports only what that script observed.";
+} else {
+  document.getElementById("mnote").textContent =
+    `From the run tools/dev/progress.py measured on ${m.generated}. ` +
+    `Unit and integration tests across ${m.builds} build configurations, plus ` +
+    `acceptance checks from complete guest runs only.`;
+  mt.append(
+    tileOf(m.tests, "tests run"),
+    tileOf(m.tests_failing, "tests failing", m.tests_failing ? "bad" : "good"),
+    tileOf(m.checks, "acceptance checks"),
+    tileOf(m.checks_failing, "checks failing", m.checks_failing ? "bad" : "good"),
+    tileOf(`${m.runs}/${m.runs_total}`, "complete guest runs"),
+  );
+}
+function tileOf(n, k, cls) {
+  const d = el("div", "tile" + (cls ? " " + cls : ""));
+  d.append(el("div", "n", String(n)), el("div", "k", k));
+  return d;
+}
+
+document.getElementById("foot").textContent =
+  "Regenerate with tools/dev/project.py, which reads the spike branches, the decisions " +
+  "log, the increment files and BUILD-STATUS.md. Test and acceptance totals come from " +
+  "tools/dev/progress.py.";
+</script>

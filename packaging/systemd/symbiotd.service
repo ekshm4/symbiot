@@ -1,0 +1,77 @@
+# install-and-service behaviour 3, plus the hardening D-072 proposes.
+#
+# S10 measured the unit this spec describes at `systemd-analyze security` 7.9
+# EXPOSED, with eight further directives available. Those eight are included
+# below and marked, because "7.9 EXPOSED" is not a number to ship when the
+# fix is free — see 10-discovery/FEASIBILITY-SPIKES.md §3 (S10) and D-072.
+#
+# ProtectControlGroups is deliberately NOT set: S4 showed per-program blocking
+# works through `socket cgroupv2`, which needs cgroup writes (D-075), so
+# setting it would break a response path this Agent is specified to have.
+
+[Unit]
+Description=Symbiot Agent — sees everything on this machine, shares nothing
+# No man page is shipped yet, and pointing Documentation= at one that does
+# not exist makes `systemd-analyze verify` fail on every machine.
+Documentation=https://github.com/ekshm4/symbiot-docs
+After=network.target
+# The Agent is useful before the network is up and must not wait for it.
+Wants=network.target
+
+[Service]
+Type=notify
+# process-and-privileges behaviour 7: READY=1 is sent only once the tool API
+# socket is listening, so anything ordered After= this unit can connect.
+NotifyAccess=main
+ExecStart=/usr/bin/symbiotd
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2s
+WatchdogSec=30s
+TimeoutStopSec=10s
+
+# --- behaviour 3: exactly the runtime keep-set -------------------------------
+# process-and-privileges behaviour 3. S10 verified the running process matches
+# this list exactly, and S11 established that CAP_NET_RAW is NOT needed —
+# route probing uses UDP with IP_RECVERR, which needs no capability at all.
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_KILL CAP_SYS_RESOURCE CAP_CHOWN CAP_FOWNER
+AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_KILL CAP_SYS_RESOURCE CAP_CHOWN CAP_FOWNER
+NoNewPrivileges=yes
+
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/symbiot /run/symbiot /etc/symbiot
+RuntimeDirectory=symbiot
+RuntimeDirectoryMode=0750
+StateDirectory=symbiot
+StateDirectoryMode=0700
+
+# --- D-072: the eight directives S10 found unused ----------------------------
+PrivateTmp=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+# MemoryDenyWriteExecute MUST stay off: loading eBPF needs a writable+executable
+# mapping, so setting it would stop capture entirely. It is listed rather than
+# omitted so nobody "hardens" it later without knowing why it is absent.
+
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+
+# `bpf` and `perf_event_open` are named EXPLICITLY, and that is the whole point
+# of this comment. The obvious spelling is `SystemCallFilter=@system-service
+# @bpf`, and `@bpf` IS NOT A SYSTEMD SYSCALL GROUP: systemd logs "Unknown
+# system call group, ignoring" and carries on with @system-service alone, which
+# does not include either syscall (both are in @privileged). The unit would have
+# loaded, started, and then blocked every eBPF program load — capture silently
+# dead, with the hardening that caused it looking correct.
+# `systemd-analyze verify` is what surfaced it.
+SystemCallFilter=@system-service bpf perf_event_open
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

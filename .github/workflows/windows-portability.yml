@@ -1,0 +1,67 @@
+name: Windows portability
+
+on:
+  push:
+    branches: [gpt/terminal-remote-coding]
+    paths:
+      - 'app/**'
+      - 'agent/symbiotd-windows/**'
+      - 'packaging/windows/**'
+      - '.github/workflows/windows-portability.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'agent/symbiotd-windows/**'
+      - 'packaging/windows/**'
+      - '.github/workflows/windows-portability.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  portable-components:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      - run: cargo test --locked --manifest-path app/src-tauri/Cargo.toml -p symbiot-network
+      - run: cargo check --locked --manifest-path app/coding-core/Cargo.toml
+      - run: cargo check --locked --manifest-path app/src-tauri/Cargo.toml -p symbiot-app
+      - run: npm run app:build:windows
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbiot-windows-desktop-${{ github.sha }}
+          path: app/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  windows-agent:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'packaging/windows/install-agent.ps1'), [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
+      - run: cargo test --locked --manifest-path agent/symbiotd-windows/Cargo.toml
+      - run: cargo build --locked --release --manifest-path agent/symbiotd-windows/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbiot-windows-agent-${{ github.sha }}
+          path: |
+            agent/symbiotd-windows/target/release/symbiotd-windows.exe
+            packaging/windows/install-agent.ps1
+          if-no-files-found: error

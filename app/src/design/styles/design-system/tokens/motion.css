@@ -1,0 +1,12 @@
+:root{
+--ease-out:cubic-bezier(0.23,1,0.32,1);/* @kind other */
+--ease-in-out:cubic-bezier(0.77,0,0.175,1);/* @kind other */
+--ease-drawer:cubic-bezier(0.32,0.72,0,1);/* @kind other */
+--ease-hover:ease;/* @kind other */
+--ease-linear:linear;/* @kind other */
+--duration-press:160ms;/* @kind other */--duration-press-fast:100ms;/* @kind other */--duration-tooltip:125ms;/* @kind other */--duration-popover:200ms;/* @kind other */--duration-tabs:250ms;/* @kind other */--duration-modal:250ms;/* @kind other */
+--duration-toast:400ms;/* @kind other */--duration-drawer:500ms;/* @kind other */--duration-reveal:600ms;/* @kind other */--duration-hold:2s;/* @kind other */--duration-release:200ms;/* @kind other */--duration-hover:150ms;/* @kind other */
+--stagger-step:50ms;/* @kind other */
+--scale-press:0.97;/* @kind other */--scale-enter:0.95;/* @kind other */--scale-modal:0.96;/* @kind other */--scale-tooltip:0.97;/* @kind other */
+--swipe-velocity:0.11;/* @kind other */
+}

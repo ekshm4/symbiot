@@ -1,0 +1,112 @@
+# Rules that ship with Symbiot.
+#
+# Every one of these can actually fire on what THIS build captures — process
+# start/exit from the /proc poller and network connect/listen/close from the
+# /proc/net poller. That constraint is the point: a default rule set full of
+# rules whose events do not exist yet is a set that looks like protection and
+# is not, and the first time a user noticed would be the first time they
+# needed it.
+#
+# What is deliberately NOT here, and why:
+#
+#   * anything needing GeoIP ("a new country for this program") — no .mmdb
+#     ships, so `destination.geo.*` is absent and the rule would never match;
+#   * anything needing DNS ("a lookup for a domain on a blocklist") — DNS
+#     capture needs the kernel probe;
+#   * anything needing file or syscall events — not captured yet;
+#   * anything needing an IoC list — none ships, and `lists.*` is empty.
+#
+# Each `summary.*` line is a template filled from the event (D-022: the Agent
+# never writes this prose with a model) and follows `plain-language-guide.md`:
+# what happened, why it matters, what to do, under 20 words each, naming the
+# specific program or address rather than a category of thing.
+
+- id: program-ran-from-tmp
+  category: process
+  match:
+    all:
+      - { field: event.category, op: eq, value: process }
+      - { field: event.action, op: eq, value: exec }
+      - { field: process.executable, op: starts_with, value: /tmp/ }
+  output:
+    severity: 3
+    category: malware
+    confidence: medium
+    summary:
+      what: "{process.name} ran from /tmp, a folder anything can write to."
+      why: "Installed software does not live in /tmp. Malware often does."
+      todo: "If you did not just run this yourself, treat it as suspicious."
+    technical: "exec from world-writable path: {process.executable} (pid {process.pid})"
+    # One alert per executable, not per run: a script in a loop would
+    # otherwise fill the inbox with the same finding.
+    group_key: "tmp-exec:{process.executable}"
+
+- id: program-ran-from-a-hidden-system-directory
+  category: process
+  match:
+    all:
+      - { field: event.category, op: eq, value: process }
+      - { field: event.action, op: eq, value: exec }
+      - { field: process.executable, op: regex, value: "/\\.[^/]+/" }
+      # NOT under a home directory.
+      #
+      # This started as "any hidden directory, minus a list of known
+      # developer paths (.local, .cargo, .npm, …)". Run against a real
+      # machine it raised ONE alert with a group count of 68, all of them
+      # npm running out of `~/.volta` — a Node version manager that was not
+      # on the list, and never could be: there is always another tool.
+      #
+      # The right reading is that a dot-directory under $HOME is not hiding
+      # anything. That is what dotfiles ARE, and every version manager,
+      # language toolchain and editor plugin lives in one. A dot-directory
+      # under /opt, /var, /usr or /tmp is a different thing entirely: those
+      # paths have no dotfile convention, so a dot there is concealment.
+      #
+      # Narrowing the rule to where the signal actually is beats widening an
+      # exception list the author has to keep up to date — and a rule that
+      # fires 68 times on an ordinary afternoon is a rule the user turns off
+      # in the first hour, which means it is not there for the case that
+      # mattered.
+      - not: { field: process.executable, op: starts_with, value: "/home/" }
+      - not: { field: process.executable, op: starts_with, value: "/root/" }
+  output:
+    severity: 3
+    category: persistence
+    confidence: medium
+    summary:
+      what: "{process.name} ran from a hidden folder in a system directory."
+      why: "System folders have no reason to hide anything. Malware does."
+      todo: "Check what {process.executable} is before you keep it."
+    technical: "exec from a dot-directory outside $HOME: {process.executable}"
+    group_key: "hidden-exec:{process.executable}"
+
+- id: new-listening-port
+  category: network
+  match:
+    all:
+      - { field: event.action, op: eq, value: listen }
+      # Loopback listeners are how most local software works — a database, a
+      # dev server, a language server. Only a port reachable from outside
+      # this machine is worth a line in the inbox.
+      - not: { field: source.ip, op: starts_with, value: "127." }
+      - not: { field: source.ip, op: eq, value: "::1" }
+  output:
+    severity: 3
+    category: misconfiguration
+    confidence: medium
+    summary:
+      # Phrased to read correctly when the program is NOT known. The /proc
+      # poller can only attribute sockets belonging to the user it runs as,
+      # so a root service's listener arrives as `process.name: unknown` —
+      # and "unknown is accepting connections" reads like a bug. Naming the
+      # port first is also the right emphasis: the open port is the finding,
+      # the program is the detail.
+      what: "Port {source.port} is open to other machines (program: {process.name})."
+      why: "Anything on your network can connect to it."
+      todo: "If you did not mean to share this, stop the program or firewall the port."
+    technical: "new listener {source.ip}:{source.port} by {process.executable} (pid {process.pid})"
+    group_key: "listener:{source.ip}:{source.port}"
+    suggested_actions:
+      - tool: response.block_ip
+        args: { direction: in }
+        label: Block incoming

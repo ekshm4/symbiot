@@ -1,0 +1,16 @@
+flowchart TB
+  S(["systemd starts symbiotd"]) --> L{"Lock free?"}
+  L -->|no| X3["exit 3 · already running"]
+  L -->|yes| K{"Kernel ≥ 5.15 with BTF?"}
+  K -->|no| X4["exit 4 · plain reason"]
+  K -->|yes| ORD["Start in order<br/>config → encrypted storage → redactor → pipeline → executor"]
+  ORD --> M["Modules start · eBPF probes attach"]
+  M --> CAP["Drop to a fixed capability set<br/>verified from /proc/self/status"]
+  CAP --> T["Tool API socket listening"]
+  T --> RDY["Tell systemd READY=1 · watchdog pings"]
+  RDY --> RUNNING(["Protecting this machine"])
+  RUNNING -->|every 30 s| SP["Self-check: probes attached?<br/>re-attach + ACT NOW alert if not"]
+  SP --> RUNNING
+  RUNNING -->|SIGHUP| RL["Reload config, no restart"]
+  RL --> RUNNING
+  RUNNING -->|SIGTERM| SD["Shut down in reverse order<br/>≤ 5 s, else exit 5"]

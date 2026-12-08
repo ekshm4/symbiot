@@ -1,0 +1,21 @@
+/* Neutral-first palette. Gray steps follow the 12-step scale the skills reference (--gray-3, --gray-4). */
+:root{
+--gray-1:#fcfcfc;--gray-2:#f9f9f9;--gray-3:#f0f0f0;--gray-4:#e8e8e8;--gray-5:#e0e0e0;--gray-6:#d9d9d9;
+--gray-7:#cecece;--gray-8:#bbbbbb;--gray-9:#8d8d8d;--gray-10:#838383;--gray-11:#646464;--gray-12:#202020;
+--white:#ffffff;--black:#0a0a0a;
+--white-a4:rgba(255,255,255,.04);--white-a8:rgba(255,255,255,.08);--white-a12:rgba(255,255,255,.12);--white-a40:rgba(255,255,255,.4);--white-a55:rgba(255,255,255,.55);--white-a85:rgba(255,255,255,.85);
+--black-a4:rgba(0,0,0,.04);--black-a8:rgba(0,0,0,.08);--black-a12:rgba(0,0,0,.12);--black-a24:rgba(0,0,0,.24);--black-a40:rgba(0,0,0,.4);
+--glass-dark:rgba(10,10,10,.82);
+/* Sonner richColors */
+--success-bg:hsl(143,85%,96%);--success-border:hsl(145,92%,87%);--success-text:hsl(140,100%,27%);
+--info-bg:hsl(208,100%,97%);--info-border:hsl(221,91%,93%);--info-text:hsl(210,92%,45%);
+--warning-bg:hsl(49,100%,97%);--warning-border:hsl(49,91%,84%);--warning-text:hsl(31,92%,45%);
+--error-bg:hsl(359,100%,97%);--error-border:hsl(359,100%,94%);--error-text:hsl(360,100%,45%);
+/* semantic aliases */
+--surface-page:var(--white);--surface-subtle:var(--gray-2);--surface-card:var(--white);--surface-hover:var(--gray-3);--surface-active:var(--gray-4);
+--surface-inverse:var(--gray-12);--surface-overlay:var(--black-a40);
+--text-primary:var(--gray-12);--text-secondary:var(--gray-11);--text-tertiary:var(--gray-9);--text-inverse:var(--white);
+--border-subtle:var(--gray-4);--border-default:var(--gray-6);
+--focus-ring:var(--gray-8);
+--danger:var(--error-text);
+}

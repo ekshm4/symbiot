@@ -1,0 +1,8 @@
+[package]
+name = "symbiot-coding-helper"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+symbiot-coding-core = { path = "../coding-core" }
+serde_json = "1"

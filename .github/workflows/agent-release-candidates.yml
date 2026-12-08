@@ -1,0 +1,62 @@
+name: Agent release candidates
+on:
+  push:
+    branches: [gpt/agent-release-v0.1.0, gpt/terminal-remote-coding]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'agent/**'
+      - 'packaging/gpt/**'
+      - '.github/workflows/agent-release-candidates.yml'
+permissions:
+  contents: read
+jobs:
+  desktop-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      - run: cargo check --locked
+        working-directory: app/src-tauri
+  ubuntu-agent:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['20.04', '22.04', '24.04', '26.04']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate scripts
+        run: |
+          bash -n packaging/gpt/install-agent.sh packaging/gpt/ci-build-agent.sh packaging/gpt/ci-test-agent.sh
+          if command -v shellcheck >/dev/null; then shellcheck packaging/gpt/*.sh; fi
+      - name: Build on matching Ubuntu version
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD,dst=/src" -w /src \
+            "ubuntu:${{ matrix.ubuntu }}" bash packaging/gpt/ci-build-agent.sh '${{ matrix.ubuntu }}'
+      - name: Install and check in a fresh image
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD/target/gpt-packages,dst=/release" \
+            --mount "type=bind,src=$PWD/packaging/gpt/install-agent.sh,dst=/release/install-agent.sh,readonly" \
+            --mount "type=bind,src=$PWD/packaging/gpt/ci-test-agent.sh,dst=/release/ci-test-agent.sh,readonly" \
+            "ubuntu:${{ matrix.ubuntu }}" bash /release/ci-test-agent.sh '${{ matrix.ubuntu }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbiot-gpt-agent-ubuntu-${{ matrix.ubuntu }}-amd64
+          path: |
+            target/gpt-packages/symbiot-gpt-agent_*_ubuntu${{ matrix.ubuntu }}_amd64.deb
+            target/gpt-packages/symbiot-gpt-agent_*_ubuntu${{ matrix.ubuntu }}_amd64.deb.sha256
+          if-no-files-found: error

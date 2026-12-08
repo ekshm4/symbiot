@@ -32,3 +32,13 @@ Extract protocol framing and method dispatch, normalized event types, store and 
 ## Phase 0 two-package install
 
 Download the desktop and Agent artifacts for the same commit. On a disposable x64 Windows machine, run the supplied Agent install script elevated with the intended standard user as the operator. Sign out and back in to refresh group membership, then install and start the desktop as that user. Confirm the connected state and an observed process in Services. The baseline has polling coverage for processes and IPv4 TCP. Keep the test PC disabled unless a dedicated host is configured.
+
+## Installed monitoring repair
+
+The Windows process snapshot includes PID 0 with parent PID 0. Treating that
+as an ordinary parent link duplicated subtrees and could produce JSON deeper
+than the desktop parser accepts. The Agent now emits each observed PID once
+and limits nesting while retaining processes beyond that limit as roots. The
+local desktop uses a bounded request/reply exchange on an overlapped named
+pipe. SSH keeps its existing streaming transport. Verify both fixes using the
+installed smoke test before claiming desktop observation works.

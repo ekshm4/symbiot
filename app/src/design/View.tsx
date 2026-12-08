@@ -150,7 +150,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
         </>}
 
         {!!(vals.showContent) && <>
-    {!!vals.resourceNotice && <div role="status" style={{padding:'10px 14px',marginBottom:'16px',borderRadius:'var(--sym-r)',background:'var(--warning-bg)',color:'var(--warning-text)'}}>{vals.resourceNotice}</div>}
+    {!!vals.resourceNotice && <div role="status" style={{padding:'10px 14px',marginBottom:'16px',borderRadius:'var(--sym-r)',background:'var(--warning-bg)',color:'var(--warning-text)'}}>{vals.resourceNotice}{vals.resourceNotice.includes('unavailable on the connected Windows Agent')&&<button className="ek-btn" onClick={vals.openMonitoring}>Monitoring settings</button>}</div>}
     {!!vals.unavailable && <section aria-label={vals.screenLabel} style={{padding:'24px',background:'var(--sym-panel)',borderRadius:'var(--sym-r)',boxShadow:'var(--sym-shadow)'}}><h1 style={{margin:'0 0 12px',fontSize:'var(--sym-title)',letterSpacing:'-0.02em'}}>{vals.screenLabel}</h1><p style={{color:'var(--text-secondary)',maxWidth:560}}>{vals.unavailable}</p><DS.Button variant="secondary" size="sm" onClick={vals.goLive}>Check Agent again</DS.Button></section>}
         <div style={{ "flex": "1", "minHeight": "0", "display": "flex", "flexDirection": "column", "opacity": vals.contentOp, "transition": "opacity 300ms ease" } as React.CSSProperties}>
             {!!(vals.isHome) && <>
@@ -982,6 +982,7 @@ export function renderView(vals: Record<string, any>): React.ReactNode {
             </div>
             </>}
 
+            {vals.machinesPanel && <section aria-label="Machines"><h1>Machines</h1>{vals.machinesPanel}</section>}
             {!!vals.isTerminal && <TerminalView model={vals.term}/>}
 
             {!!(vals.isDiff) && <>

@@ -18,6 +18,7 @@ import { errorText, isHostKeyVerificationFailure, type Snapshot, type Row } from
 import './styles/pseudo.css';
 import './styles/tree.css';
 import SettingsPanel from './settings/SettingsPanel';
+import MachinesPanel from './MachinesPanel';
 import MonitoringSettings from './settings/MonitoringSettings';
 import { observeActNowAlerts } from './desktopNoticeTracker';
 import { sendGenericDesktopNotice } from './desktopNotifications';
@@ -97,7 +98,7 @@ export default class App extends React.Component<AppProps, AppState> {
             view: { tree: { x: 0, y: 0, k: 1 }, core: { x: 0, y: 0, k: 1 }, canvas: { x: 0, y: 0, k: 1 } },
             insQ: '', insTab: 'all', insSel: 's3', tlsOn: false, polOn: { 0: true, 1: true, 2: true }, polSel: 0,
             modSel: '', modOn: {}, fixed: {},
-            labels: {}, revQ: '', activeModel: 'v3', blocks: [], termQ: '', termMode:'command', workspace:null, remoteWorkspacePath:'', codingPermissionMode:'ask', termBusy:false, termAiBusy:false, termAi:[], termError: '', cpSel: 'cp4', restored: 'cp4',
+            labels: {}, revQ: '', activeModel: 'v3', blocks: [], termQ: '', termMode:s.screen==='coding'?'plan':'command', workspace:null, remoteWorkspacePath:'', codingPermissionMode:'ask', termBusy:false, termAiBusy:false, termAi:[], termError: '', cpSel: 'cp4', restored: 'cp4',
             cvNodes: [],
             cvEdges: [], cvSel: null, connFrom: null, connPt: null, stripOpen: false,
             alertId: '', confirm: null, pos: {}, vpAnim: false, vpGrab: false, hDot: null,
@@ -214,7 +215,15 @@ export default class App extends React.Component<AppProps, AppState> {
             this.cuRaf = requestAnimationFrame(step); };
         this.cuRaf = requestAnimationFrame(step);
     }
-    go(screen: any) { this.cancelConnectedAsk(); this.setState({ screen, palOpen: false }); }
+    go(screen: any) {
+        this.cancelConnectedAsk();
+        this.setState((state: AppState) => {
+            const coding = state.termMode === 'plan' || state.termMode === 'build';
+            const termMode = screen === 'coding' && !coding ? 'plan' :
+                screen === 'terminal' && coding ? 'command' : state.termMode;
+            return { screen, termMode, palOpen: false };
+        });
+    }
     saveMachines = (machines:SavedMachine[]) => {const saved=saveMachines(machines);for(const old of this.state.machines as SavedMachine[])if(!saved.some(m=>m.id===old.id))delete this.listenPrefs[targetKey(old.target)];try{saveListenPreferences(this.listenPrefs);}catch{}this.setState({machines:saved},()=>this.background?.sync(saved,this.props.runtime.target,this.listenPrefs));};
     listenState = (target:MachineTarget):ListenState => {
         const enabled=isListening(this.listenPrefs,target);
@@ -230,14 +239,14 @@ export default class App extends React.Component<AppProps, AppState> {
         this.forceUpdate();
     };
     selectMachine = async (target:MachineTarget) => {
-        if(this.state.termNative?.session?.active||this.state.termBusy||this.state.termAiBusy||this.state.planBusy)throw Error('Finish the running command, AI response or action before changing machines.');
+        if(this.state.termNative?.session?.active||this.state.termBusy||this.state.termAiBusy||this.state.planBusy||this.state.confirm)throw Error('Finish the running command, AI response or action before changing machines.');
         this.noticeAgentId='';this.knownAlertIds=null;
         this.cancelConnectedAsk();this.terminalAiAbort?.abort();
         saveChat(this.chatTarget, this.state.msgs);
         this.chatTarget=target;
         coding.selectConnection(null);
         this.terminal?.dispose();this.terminal=undefined;
-        this.setState({machineOpen:false,confirm:null,msgs:loadChat(target),termAi:[],termQ:'',termError:'',workspace:null,codingPermissionMode:'ask',termMode:'command',termNative:{error:'',alternate:false},globeScope:null,tSel:'',gSel:'',treeSelection:null,alertId:'',planSel:'',cvNodes:[],cvEdges:[]});
+        this.setState({machineOpen:false,confirm:null,msgs:loadChat(target),termAi:[],termQ:'',termError:'',workspace:null,remoteWorkspacePath:'',codingPermissionMode:'ask',termMode:this.state.screen==='coding'?'plan':'command',termNative:{error:'',alternate:false},globeScope:null,tSel:'',gSel:'',treeSelection:null,alertId:'',planSel:'',cvNodes:[],cvEdges:[]});
         this.background?.sync(this.state.machines,target,this.listenPrefs,this.state.snapshot.connection==='connected'?this.props.runtime.target:undefined);
         try {await this.props.runtime.selectTarget(target,isListening(this.listenPrefs,target));}
         finally {if(hasNativeTerminal()){this.terminal=new TerminalController(value=>{if(this.mounted)this.setState({termNative:value})},()=>void this.props.runtime.refresh(),target.kind==='ssh'?this.props.runtime.snapshot.connectionIdentity?.id:undefined);this.forceUpdate();}}
@@ -304,7 +313,7 @@ export default class App extends React.Component<AppProps, AppState> {
         catch(e){if((this.props.runtime.snapshot.connectionIdentity?.id??null)!==activeConnectionId)return;
             coding.selectConnection(null);if(this.mounted)this.setState({termError:errorText(e)});}
     }
-    closeWorkspace(){coding.selectConnection(null);this.setState({workspace:null,termMode:'ai'});}
+    closeWorkspace(){coding.selectConnection(null);this.setState({workspace:null,termMode:'plan'});}
     async codingTask(goal:string,phase:'plan'|'build') {
         if(this.state.termAiBusy||!this.state.workspace)return;
         const id=crypto.randomUUID(),started=new Date().toISOString();
@@ -650,7 +659,7 @@ export default class App extends React.Component<AppProps, AppState> {
         const demos: any[] = [];
         const activeTarget=snap.target??LOCAL;
         const choose=(target:MachineTarget)=>void this.selectMachine(target).catch(e=>this.toastType('error','Machine connection failed',{description:errorText(e)}));
-        const machines = [{name:'This PC',sub:activeTarget.kind==='local'?snap.hostname+' · '+snap.connection:'Local Agent',mark:activeTarget.kind==='local'?'✓':'',pick:()=>choose(LOCAL)},...s.machines.map((m:SavedMachine)=>({id:m.id,name:m.name,sub:m.target.user+'@'+m.target.host,mark:targetKey(activeTarget)===targetKey(m.target)?'✓':'',pick:()=>choose(m.target)})),{name:'Manage computers…',sub:'Add a standalone Agent through SSH',pick:()=>{this.setState({machineOpen:false});this.go('settings')}}];
+        const machines = [{name:'This PC',sub:activeTarget.kind==='local'?snap.hostname+' · '+snap.connection:'Local Agent',mark:activeTarget.kind==='local'?'✓':'',pick:()=>choose(LOCAL)},...s.machines.map((m:SavedMachine)=>({id:m.id,name:m.name,sub:m.target.user+'@'+m.target.host,mark:targetKey(activeTarget)===targetKey(m.target)?'✓':'',pick:()=>choose(m.target)})),{name:'Manage computers…',sub:'Add a standalone Agent through SSH',pick:()=>{this.setState({machineOpen:false});this.go('machines')}}];
         const CTX = [['machine', snap.hostname, 'laptop', 'Machine']];
         const SUGG: Record<string, string[]> = { home: ['Explain the current capture status', 'Summarize the open alerts', 'What can this Agent do?'] };
         const ctxAll = [{ id: 'screen', label: (SCREENS[scr] || 'Alert detail') + (scr === 'home' ? ' · ' + needCount + ' alerts' : ''), icon: 'layout-grid', group: 'View' }].concat(CTX.map((c: any) => ({ id: c[0], label: c[0] === 'machine' ? 'machine · ' + snap.hostname : c[1], icon: c[2], group: c[3] })));
@@ -667,6 +676,14 @@ export default class App extends React.Component<AppProps, AppState> {
         return {
             ...pagesModels(this),
             isSettings: scr === 'settings', openSettings: () => this.go('settings'), navHighlightOpacity: scr === 'settings' ? 0 : 1,
+            machinesPanel: scr === 'machines' ? <MachinesPanel machines={s.machines} target={activeTarget} snapshot={snap}
+                onSave={this.saveMachines} onConnect={this.selectMachine} onListen={this.toggleListening} listenState={this.listenState}
+                native={this.props.runtime.native} workspaceActions={hasNativeTerminal()}
+                onOpen={async (target, screen) => {
+                    if (targetKey(target) !== targetKey(activeTarget) || snap.connection !== 'connected')
+                        await this.selectMachine(target);
+                    this.go(screen);
+                }} /> : null,
             settingsPanel: scr === 'settings' ? <SettingsPanel monitoring={<MonitoringSettings snapshot={snap} target={activeTarget} machines={s.machines} native={this.props.runtime.native} rpc={this.props.runtime.rpc} geoDirectory={s.geoDirectory??''} onGeoDirectory={value=>this.setState({geoDirectory:value})} onSaveMachines={this.saveMachines} onConnect={this.selectMachine} onListen={this.toggleListening} listenState={this.listenState} onRetry={this.props.runtime.retry} onPickHome={()=>this.setState({screen:'globe',pickingHome:true,gView:'Map'})} onPropose={this.propose} />} settings={s.settings} onChange={this.updateSettings} onClearChat={() => { this.cancelConnectedAsk(); clearInterval(this.typer); saveChat(this.chatTarget, []); this.setState({ msgs: [] }); }} /> : null,
             assistantModelLabel: assistantLabel(s.settings), aiBusy: s.aiBusy, stopAI: this.cancelConnectedAsk,
             assistantPrivacyLabel: s.settings.assistant.enabled ? 'AI questions sent to ' + (s.settings.endpoints.find(endpoint => endpoint.id === s.settings.assistant.endpointId)?.name || 'selected endpoint') : activeTarget.kind==='ssh'?'Monitoring '+activeTarget.host+' over encrypted SSH':'127.0.0.1 only · nothing leaves this machine',
@@ -674,7 +691,7 @@ export default class App extends React.Component<AppProps, AppState> {
             noNeedsText: snap.alerts.state !== 'ready' ? 'Alert status is unavailable.' : 'No open alerts in the loaded window.',
             endpointCount: EP.length, flaggedEndpoints: EP.filter(e => e.status === 'flagged').length, processCount: TREE.length,
             signedCount: tree.groups.size, processWatch: snap.alerts.value.filter(a=>['open','acknowledged'].includes(a.alert.status)).length, geoNote: 'Lines connect this computer to observed endpoints; they are not measured network routes. Locations are approximate. Local-network and unknown locations stay in the list.',
-            riverCount: lanes.reduce((n, l) => n + l.n, 0), resourceNotice: this.resourceNotice(),
+            riverCount: lanes.reduce((n, l) => n + l.n, 0), resourceNotice: this.resourceNotice(), openMonitoring: () => this.go('settings'),
             theme: s.theme, dirKey, pro, screenLabel: SCREENS[scr] || 'Alert detail', screenTitle: SCREENS[scr] || 'Alert detail',
             machineLabel: activeTarget.kind==='ssh'?(s.machines.find((m:SavedMachine)=>targetKey(m.target)===targetKey(activeTarget))?.name??activeTarget.host)+' · '+snap.hostname:snap.hostname, machines, machine: s.machine, machineOpenAttr: s.machineOpen ? '' : null,
             toggleMachine: () => this.setState((st: any) => ({ machineOpen: !st.machineOpen, demoOpen: false })),
@@ -872,7 +889,16 @@ export default class App extends React.Component<AppProps, AppState> {
     resourceNotice(): string {
         const snap: Snapshot = this.state.snapshot;
         const keys: Record<string, string[]> = { home: ['alerts','events'], globe: this.state.globeScope?['scope','rollups']:['destinations','rollups'], tree: ['tree'], river: ['events'], events: ['events'], rules: ['rules'], audit: ['audit'], plans: ['plans'], review: ['events','labels'], inspect:['destinations','requests','traffic'],privacy:['policies','traffic'],training:['learning'],terminal:['terminal'],diff:['checkpoints'],canvas:['canvas'] };
-        return (keys[this.state.screen] ?? []).map(k => { const r = snap[k as keyof Snapshot] as any; return r?.state === 'loading' ? 'Loading ' + k + '…' : r?.state === 'error' || r?.state === 'unavailable' ? k + ': ' + r.error + (r.updated ? ' · showing last snapshot' : '') : ''; }).filter(Boolean).join(' · ');
+        const notices = (keys[this.state.screen] ?? []).map(key => {
+            const resource = snap[key as keyof Snapshot] as {state?:string;error?:string;updated?:number}|undefined;
+            if (resource?.state === 'loading') return 'Loading ' + key + '…';
+            if (resource?.state === 'unavailable' && snap.platform === 'windows')
+                return 'Some features on this screen are unavailable on the connected Windows Agent.';
+            if (resource?.state === 'error' || resource?.state === 'unavailable')
+                return key + ': ' + resource.error + (resource.updated ? ' · showing last snapshot' : '');
+            return '';
+        });
+        return [...new Set(notices.filter(Boolean))].join(' · ');
     }
     vpApi(vp: keyof AppState["view"], W: number, H: number) {
         const s = this.state, v = s.view[vp];

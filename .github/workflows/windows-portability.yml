@@ -1,15 +1,16 @@
 name: Windows portability
 
 on:
+  workflow_dispatch:
   push:
-    branches: [gpt/terminal-remote-coding]
+    branches: [gpt/terminal-remote-coding, windows/port]
     paths:
       - 'app/**'
       - 'agent/symbiotd-windows/**'
       - 'packaging/windows/**'
       - '.github/workflows/windows-portability.yml'
   pull_request:
-    branches: [main]
+    branches: [main, windows/port]
     paths:
       - 'app/**'
       - 'agent/symbiotd-windows/**'
@@ -64,4 +65,74 @@ jobs:
           path: |
             agent/symbiotd-windows/target/release/symbiotd-windows.exe
             packaging/windows/install-agent.ps1
+          if-no-files-found: error
+
+  windows-smoke:
+    runs-on: windows-latest
+    needs: [portable-components, windows-agent]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: symbiot-windows-desktop-${{ github.sha }}
+          path: smoke/desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: symbiot-windows-agent-${{ github.sha }}
+          path: smoke/agent
+      - name: Verify installed desktop and Agent
+        shell: pwsh
+        run: ./packaging/windows/test/smoke.ps1 -DesktopArtifact smoke/desktop -AgentArtifact smoke/agent
+      - name: Record infrastructure failure
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path smoke-result.json)) {
+            @{status='fail'; failed_step='smoke-infrastructure'; details='Smoke checks did not produce a result. See preceding job steps.'} |
+              ConvertTo-Json -Compress | Set-Content smoke-result.json -Encoding utf8
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-result
+          path: smoke-result.json
+          if-no-files-found: error
+
+  windows-install-bundle:
+    runs-on: windows-latest
+    needs: windows-smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: symbiot-windows-desktop-${{ github.sha }}
+          path: bundle-input/desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: symbiot-windows-agent-${{ github.sha }}
+          path: bundle-input/agent
+      - name: Assemble Windows install bundle
+        shell: pwsh
+        run: |
+          $files = @{
+            'Symbiot-Desktop-Setup.exe' = @(Get-ChildItem bundle-input/desktop -Recurse -File -Filter '*.exe')
+            'symbiotd-windows.exe' = @(Get-ChildItem bundle-input/agent -Recurse -File -Filter 'symbiotd-windows.exe')
+            'install-agent.ps1' = @(Get-ChildItem bundle-input/agent -Recurse -File -Filter 'install-agent.ps1')
+          }
+          $bundle = New-Item -ItemType Directory bundle
+          foreach ($name in $files.Keys) {
+            if ($files[$name].Count -ne 1) { throw "Expected exactly one source for $name." }
+            Copy-Item -LiteralPath $files[$name][0].FullName -Destination (Join-Path $bundle $name)
+          }
+          $launcher = 'packaging/windows/Install-Symbiot.ps1'
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $launcher), [ref]$tokens, [ref]$errors)
+          if ($errors) { throw ($errors | Out-String) }
+          Copy-Item $launcher, 'packaging/windows/Install-Symbiot.cmd' -Destination $bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Symbiot-Windows-x64
+          path: bundle/
           if-no-files-found: error

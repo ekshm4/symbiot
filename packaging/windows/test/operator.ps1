@@ -45,7 +45,8 @@ try {
     $desktop = Start-Process $exe[0].FullName -PassThru
     $deadline = [datetime]::UtcNow.AddSeconds(60)
     $found = $false
-    $openServices = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Services')
+    $openServices = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Services tree')
+    $searchPrograms = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Search apps and programs')
     while ([datetime]::UtcNow -lt $deadline -and -not $found) {
         $desktop.Refresh()
         if ($desktop.HasExited) { throw 'Desktop exited during smoke test.' }
@@ -53,7 +54,14 @@ try {
             $window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
             $scope = [Windows.Automation.TreeScope]::Descendants
             $services = $window.FindFirst($scope, $openServices)
-            if ($services) {
+            $search = $window.FindFirst($scope, $searchPrograms)
+            if ($search) {
+                $value = $null
+                if ($search.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
+                    $value.Current.Value -ne $probeName) {
+                    $value.SetValue($probeName)
+                }
+            } elseif ($services) {
                 $invoke = $null
                 if ($services.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
                     $invoke.Invoke()
